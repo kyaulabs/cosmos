@@ -1,0 +1,94 @@
+name: Linux prototype
+
+on:
+  workflow_call:
+    outputs:
+      digest:
+        value: ${{ jobs.native.outputs.digest }}
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: Arch Linux x86-64
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    container:
+      image: archlinux@sha256:9ab5aada7a50a0605f5ec839d8f8ea9213b64739cc9a0e4785d63f3b076eff28 # base-devel
+    env:
+      LANG: C.UTF-8
+    outputs:
+      digest: ${{ steps.package.outputs.digest }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Prepare the Arch build container
+        run: |
+          set -euo pipefail
+          pacman -Syu --needed --noconfirm git wayland wayland-protocols libxkbcommon cairo pango \
+            freetype2 systemd openssh fish noto-fonts dbus kwin mesa python
+          dbus-uuidgen --ensure=/etc/machine-id
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Build and test the model, UI, tray and offline previews
+        working-directory: prototypes/native
+        run: |
+          set -euo pipefail
+          make -j2 all test preview
+          test "$(ls -A dist)" = cosmos
+          test -x dist/cosmos
+          for name in overview server settings tray; do
+            test -s "build/wayland/preview/$name.png"
+          done
+          expected=$(awk -F'"' '/^#define COSMOS_VERSION /{print $2}' src/version.h)
+          test "$(dist/cosmos --version)" = "COSMOS $expected"
+          readelf -d dist/cosmos > build/dependencies.txt
+          if grep -Ei 'NEEDED.*lib(Qt|gtk)' build/dependencies.txt; then exit 1; fi
+
+      - name: Present a frame to virtual KWin
+        run: |
+          set -euo pipefail
+          useradd -m cosmos-test
+          install -m755 prototypes/native/dist/cosmos /tmp/cosmos
+          cd /tmp
+          runuser -u cosmos-test -- dbus-run-session -- bash -eu <<'KWIN'
+          export XDG_RUNTIME_DIR
+          XDG_RUNTIME_DIR=$(mktemp -d)
+          export QT_QUICK_BACKEND=software LIBGL_ALWAYS_SOFTWARE=1
+          kwin_wayland --virtual --socket wayland-cosmos --width 1440 --height 920 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true' EXIT
+          export WAYLAND_DISPLAY=wayland-cosmos
+          for _ in {1..200}; do
+            kill -0 "$pid"
+            if test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"; then break; fi
+            sleep 0.1
+          done
+          timeout 20 /tmp/cosmos --smoke
+          KWIN
+
+      - name: Verify ELF, privacy and version
+        id: package
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ $GITHUB_REF_TYPE == tag ]]; then args=(--tag "$GITHUB_REF_NAME"); fi
+          python -B .github/scripts/release.py --linux prototypes/native/dist/cosmos "${args[@]}"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        with:
+          name: cosmos-linux-${{ github.run_id }}
+          path: prototypes/native/dist/cosmos
+          retention-days: 2
+          overwrite: true
+          if-no-files-found: error

@@ -1,22 +1,22 @@
 # COSMOS product and engineering plan
 
-Check the Windows tray to decide whether the fleet needs attention. If it does, open one window, identify the affected server and see the evidence. Manage the local inventory without installing a remote agent.
+Check the system tray to decide whether the fleet needs attention. If it does, open one window, identify the affected server and see the evidence. Manage the local inventory without installing a remote agent.
 
-The current prototype runs on Windows. The [Wayland proposal](wayland.md) describes a possible Linux build. See the [walkthrough](../prototypes/native/README.md) for the build and first-run flow. This document separates behavior you can try today from proposed release work.
+The prototype runs on Windows x64 and [Arch Linux with KDE Plasma on Wayland](wayland.md). See the [walkthrough](../prototypes/native/README.md) for the build and first-run flow. This document separates behavior you can try today from proposed release work.
 
 ## 1. Product decisions
 
 | Area | Prototype behavior | Proposed first release |
 | --- | --- | --- |
-| Delivery | One x64 Windows executable with static C++ library linkage and embedded artwork | Keep the same distribution model. Add signed release builds and an import audit. |
+| Delivery | One native executable per desktop with embedded artwork and fonts | Keep the same distribution model. Add signed release builds and an import audit. |
 | UI | Win32, Direct2D, DirectWrite, native text fields and folder picker | Add UI Automation, system contrast support and full keyboard navigation. |
 | Data | Per-user settings and separate Demo and Live SSH inventories | Add optional bounded history with a retention policy. |
-| SSH | Existing MSYS2 installation and login shell. Fish is the default. Bash is selectable. | Keep the selector and add diagnostics for the selected shell, agent and trust failures. |
+| SSH | MSYS2 on Windows and system OpenSSH on Linux. Fish is the default. Bash is selectable. | Keep the selector and add diagnostics for the selected shell, agent and trust failures. |
 | Monitoring | Linux identity, running kernel, systemd units, SSH availability and Arch repository packages | Improve freshness, distinguish required units and support opt-in AUR checks. |
 | Management | Add, edit, remove, group, pause, resume and refresh server records | Add bulk assignment, maintenance windows and configuration backup. Keep remote checks read-only. |
 | Background | Tray icon, notifications and a single running instance per session | Optional start at sign-in, event history, alert grouping and policies per host. |
 
-The executable owns its UI and scheduler. Windows supplies the graphics and shell APIs. The selected MSYS2 installation supplies the SSH client, user configuration and agent environment. No web server, browser engine, bundled SSH implementation, application service or companion executable is required.
+The executable owns its UI and scheduler. Windows supplies Direct2D and DirectWrite. Arch supplies Wayland, Cairo, Pango and D-Bus. Both builds use the local SSH client and agent. No web server, browser engine, bundled SSH implementation, application service or companion executable is required.
 
 ## 2. Design review
 
@@ -40,7 +40,7 @@ For the design review, try one small window and one maximized window. Compare ho
 ## 3. Inventory and connection workflow
 
 1. First launch opens Demo. Later launches reopen the saved workspace. Switching to live mode suspends the demo list. Switching back cancels the active live check and stops scheduling live work.
-2. Choose the MSYS2 root and a login shell. Validate the two local executable paths. A successful path check only confirms the files exist.
+2. Choose the MSYS2 root on Windows. Choose the login shell on either platform. Validate the two local executable paths. A successful path check only confirms the files exist.
 3. Enter a display name, SSH alias or address, optional username and optional port. Leaving both overrides blank preserves SSH config decisions. Group membership is many-to-many. A remote VM is one record with two labels.
 4. Choose units to observe. Start with `nftables`, `sshd`, `unbound`, `nginx`, `mariadb`, `postgresql` and `docker`. Each server can have its own list. Accept names with or without the `.service` suffix.
 5. Run a short SSH test and require a Linux response. Preserve the draft on failure. Keep the old record active until an edit passes validation. After success, queue a full probe and the first package check.
@@ -65,7 +65,7 @@ The rollup measures elapsed local process and SSH check time. It includes shell 
 | --- | --- | --- |
 | Online | SSH returned the expected Linux response | Inspect individual unit and update results separately. |
 | Offline | OpenSSH reported a timeout or network route failure | Check the route and host. The remote machine may still be powered on. |
-| Access | Authentication failed, the host key needs verification or the connection was refused | Repair access in MSYS2, then use Refresh. Automatic login retries are suspended. |
+| Access | Authentication failed, the host key needs verification or the connection was refused | Repair access in your SSH client, then use Refresh. Automatic login retries are suspended. |
 | Unknown | DNS, shell, collector or overall timeout failure | Inspect the reason. Avoid interpreting a missing agent as a fleet outage. |
 | Paused | Explicit user action | Keep historical data visible and exclude the host from current alerts. |
 
@@ -91,7 +91,7 @@ Use the original icon with a dark-edged disc in the lower-right corner. Select a
 2. **Yellow** covers access and collector problems, inactive or failed services, or pending repository updates if enabled.
 3. **Clear** keeps the original icon when no alerts are active. The tooltip distinguishes zero servers, paused servers and an online fleet.
 
-Click the icon or a notification to open COSMOS. Right-click for Open, Check now, Notifications, Test notification or Exit. Close and Minimize hide the window while monitoring continues. Opening a second copy restores the first window. Restore the tray registration after Explorer restarts. If Windows cannot register an icon, leave the ordinary window controls usable.
+On Windows, click the icon or a notification to open COSMOS. Right-click for Open, Check now, Notifications, Test notification or Exit. Close and Minimize hide the window while monitoring continues. Opening a second copy restores the first window. Restore the tray registration after Explorer restarts. If Windows cannot register an icon, leave the ordinary window controls usable.
 
 Live notifications compare successive observations. A server becoming unreachable, a change in access, a failed unit, recovery or a higher package count after the baseline can trigger an alert. A steady problem keeps its badge without repeated banners. Muting leaves visual indicators active. Demo data drives the badge for review without emitting incident alerts. The first hide can display a local tray reminder.
 
@@ -107,18 +107,20 @@ All paths below are relative to [the native prototype](../prototypes/native/).
 | `src/graphics.hpp`, `src/art.hpp` | Direct2D device resources, DirectWrite, WIC, icons, charts and procedural artwork |
 | `src/views.hpp`, `src/panels.hpp` | Tables, details, forms, settings and layout |
 | `src/model.hpp`, `src/app.hpp` | Inventory, validation, sample data, state transitions and scheduling |
-| `src/profile.hpp` | Profile validation, Windows user protection and local file replacement |
+| `src/profile.hpp` | Profile serialization, validation and Windows data protection |
+| `src/wayland/` | Linux window, drawing, input, tray, file storage and processes |
+| `src/fonts.hpp` | In-memory typeface loading for both desktops |
 | `src/monitor.hpp` | Process supervision, SSH arguments, output decoding and structured parsing |
 | `src/tray.hpp` | Badge priority, icon composition, Windows notification area and change detection |
 | `tests/` | Collector fixtures, hidden-window interaction tests and opt-in integration checks |
 
 The UI thread draws snapshots and accepts edits. A single worker currently serializes SSH commands to limit simultaneous YubiKey requests. It uses a supervised child process, capped output and separate stdout and stderr. Cancellation closes the job. For larger inventories, introduce fair scheduling and independent deadlines so a slow repository check cannot delay reachability checks for the whole fleet. Measure actual token behavior before allowing parallel authentication.
 
-**Trust boundary** — Run only the selected local MSYS2 installation. Start its [login environment](https://www.msys2.org/wiki/Launchers/) with a fixed argument-forwarding script. Validate connection fields and unit tokens. Honor the user's existing SSH alias configuration. Use [OpenSSH batch mode and strict host-key checking](https://man.openbsd.org/ssh_config), disable agent and port forwarding for these probes and never accept an unknown or changed host key automatically. The user owns MSYS2 profiles, SSH config and any configured jump hosts. COSMOS stores no private key, GPG material, PIN or SSH password. A key requiring a touch for every signature may make frequent unattended checks impractical. Show that explicitly and allow a slower cadence or pause.
+**Trust boundary** — Use the system OpenSSH binary on Arch and the selected MSYS2 installation on Windows. Start the local [login environment](https://www.msys2.org/wiki/Launchers/) with a fixed argument-forwarding script. Validate connection fields and unit tokens. Honor the user's existing SSH alias configuration. Use [OpenSSH batch mode and strict host-key checking](https://man.openbsd.org/ssh_config), disable agent and port forwarding for these probes and never accept an unknown or changed host key automatically. The user owns MSYS2 profiles, SSH config and any configured jump hosts. COSMOS stores no private key, GPG material, PIN or SSH password. A key requiring a touch for every signature may make frequent unattended checks impractical. Show that explicitly and allow a slower cadence or pause.
 
 ## 7. Local storage
 
-Version 0.0.2 saves one versioned [local profile](../prototypes/native/README.md#local-profile) per Windows user. The app resolves Local AppData through Windows, encrypts the profile with DPAPI and flushes a temporary file in the same directory before replacing the saved copy. A failed read leaves the file untouched and starts a temporary Demo session. Preview generation runs without a profile.
+Windows saves one versioned [local profile](../prototypes/native/README.md#local-profile) per Windows user. The app resolves Local AppData through Windows, encrypts the profile with DPAPI and flushes a temporary file in the same directory before replacing the saved copy. A failed read leaves the file untouched and starts a temporary Demo session. On Arch, [the Linux profile](wayland.md) uses owner-only permissions and atomic replacement. Preview generation skips profile access on both platforms.
 
 | Record | Fields to retain |
 | --- | --- |
@@ -136,6 +138,6 @@ Each workspace supports eight groups and up to 1,024 servers. Validate all recor
 | **1 · Durable inventory** | Restart without losing edits. Preserve a truncated profile and start safely in Demo. A removed or changed host cannot receive a late result from an old job. |
 | **2 · Reliable checks** | Test offline, blocked authentication, changed host keys, suspend/resume, unsupported Linux tools, aliased units, package failure and slow hosts. Failed checks never erase valid history. |
 | **3 · Alerts and history** | Prove red priority, muted behavior, alert grouping, recovery and Explorer restart. Test several hours in the tray with a touch-required token and a disconnected VPN. |
-| **4 · Release readiness** | Test clean x64 Windows machines, 100–200% DPI, keyboard and screen reader flows, high contrast, resource use and long-running handle counts. Verify the release folder contains only COSMOS.exe and Windows supplies every imported DLL. |
+| **4 · Release readiness** | Test clean x64 Windows machines, 100–200% DPI, keyboard and screen reader flows, high contrast, resource use and long-running handle counts. Check Plasma scaling, tray registration and desktop notifications. Verify one executable per platform and inspect its library dependencies. |
 
 The first release should prioritize reliable visibility. Remote service control, privileged package installation, terminal embedding, network discovery and a cloud backend are outside the proposed scope. Each remote action would need its own explicit design and permissions.
