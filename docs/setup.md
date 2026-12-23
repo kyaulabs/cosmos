@@ -37,9 +37,9 @@ Run the applicable checks from the root of the checkout.
 ```fish
 git diff --check
 git diff --cached --check
-commitlint --from origin/develop --to HEAD
+bash .github/scripts/lint-commits.sh origin/develop HEAD
 gitleaks git --redact --no-banner .
-shellcheck .github/hooks/*
+shellcheck .github/hooks/* .github/scripts/*.sh
 env GITHUB_REPOSITORY=kyaulabs/cosmos python3 .github/scripts/check-policy.py
 markdownlint-cli2 --no-modules '*.md' 'docs/**/*.md' 'adr/**/*.md' 'prototypes/**/*.md' '.github/**/*.md'
 actionlint
