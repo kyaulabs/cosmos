@@ -1,33 +1,24 @@
 #pragma once
 #include "model.hpp"
+enum Align { Start, End, Center };
+#ifdef _WIN32
 #include <d2d1.h>
-#include <dwrite.h>
+#include <dwrite_3.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 #include <stdexcept>
 using Microsoft::WRL::ComPtr;
 using Pt = D2D1_POINT_2F;
 using RegionF = D2D1_RECT_F;
+inline RegionF at(float x, float y, float w, float h);
 using namespace D2D1;
 inline void require(HRESULT hr) {
     if (FAILED(hr))
         throw std::runtime_error("DirectX operation failed");
 }
-inline RegionF at(float x, float y, float w, float h) {
-    return RectF(x, y, x + w, y + h);
-}
-inline bool inside(RegionF r, float x, float y) {
-    return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
-}
-inline Color mix(Color a, Color b, float t) {
-    t = std::clamp(t, 0.f, 1.f);
-    auto channel = [&](int n) {
-        return unsigned(((a >> n) & 255) * (1 - t) + ((b >> n) & 255) * t + .5f) << n;
-    };
-    return channel(0) | channel(8) | channel(16);
-}
-enum Align { Start, End, Center };
-struct Canvas {
+#include "fonts.hpp"
+struct Drawing {
+    Fonts typefaces;
     ComPtr<ID2D1Factory> d2;
     ComPtr<IDWriteFactory> dw;
     ComPtr<IWICImagingFactory> wic;
@@ -43,6 +34,7 @@ struct Canvas {
         require(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, d2.GetAddressOf()));
         require(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                     reinterpret_cast<IUnknown **>(dw.GetAddressOf())));
+        typefaces.load(dw.Get());
         require(
             CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic)));
         require(d2->CreateStrokeStyle(StrokeStyleProperties(D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND,
@@ -120,9 +112,10 @@ struct Canvas {
             return;
         auto &f = fonts[int(size * 10) * 10000 + weight * 10 + mono];
         if (!f) {
-            require(dw->CreateTextFormat(mono ? L"Cascadia Mono" : L"Segoe UI", nullptr,
-                                         DWRITE_FONT_WEIGHT(weight), DWRITE_FONT_STYLE_NORMAL,
-                                         DWRITE_FONT_STRETCH_NORMAL, size, L"en-us", &f));
+            require(dw->CreateTextFormat(mono ? monoFamily : uiFamily, typefaces.collection.Get(),
+                                         DWRITE_FONT_WEIGHT(faceWeight(weight, mono)),
+                                         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size,
+                                         L"en-us", &f));
             f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
             DWRITE_TRIMMING tr = {DWRITE_TRIMMING_GRANULARITY_CHARACTER, 0, 0};
@@ -134,13 +127,65 @@ struct Canvas {
         rt->DrawText(s.c_str(), UINT(s.size()), f.Get(), at(x, y, w, h), ink(col),
                      D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
-    void icon(Icon i, float x, float y, float d, Color col, float weight = 1.75f) {
-        if (i == None)
-            return;
+
+    void clear(Color c) { rt->Clear(ColorF(c)); }
+    void clip(RegionF rect) { rt->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_ALIASED); }
+    void unclip() { rt->PopAxisAlignedClip(); }
+    using Image = ComPtr<ID2D1Bitmap>;
+    void reset(Image &image) { image.Reset(); }
+    void bitmap(Image &image, int w, int h, const vector<unsigned> &pixels) {
+        auto props =
+            BitmapProperties(PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+        require(rt->CreateBitmap(SizeU(w, h), pixels.data(), w * 4, props, &image));
+    }
+    void draw(const Image &image, RegionF dest, bool nearest = false) {
+        rt->DrawBitmap(image.Get(), dest, 1,
+                       nearest ? D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR
+                               : D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+    }
+    void oval(float x, float y, float rx, float ry, Color c, float width) {
+        rt->DrawEllipse(Ellipse({x, y}, rx, ry), ink(c), width);
+    }
+    D2D1_MATRIX_3X2_F beginIcon(float x, float y, float d) {
         D2D1_MATRIX_3X2_F save;
         rt->GetTransform(&save);
         rt->SetTransform(Matrix3x2F::Scale(d / 24, d / 24) * Matrix3x2F::Translation(x - d / 2, y - d / 2) *
                          save);
+        return save;
+    }
+    void endIcon(const D2D1_MATRIX_3X2_F &save) { rt->SetTransform(save); }
+    void fade(const vector<Pt> &area, Color color, float x, float y, float h) {
+        D2D1_GRADIENT_STOP stops[] = {{0, ColorF(color, .28f)}, {1, ColorF(color, 0)}};
+        ComPtr<ID2D1GradientStopCollection> colors;
+        require(rt->CreateGradientStopCollection(stops, 2, &colors));
+        ComPtr<ID2D1LinearGradientBrush> gradient;
+        require(rt->CreateLinearGradientBrush(LinearGradientBrushProperties({x, y}, {x, y + h + 12}),
+                                              colors.Get(), &gradient));
+        path(area, color, 0, gradient.Get());
+    }
+};
+#else
+#include "wayland/drawing.hpp"
+#endif
+
+inline RegionF at(float x, float y, float w, float h) {
+    return {x, y, x + w, y + h};
+}
+inline bool inside(RegionF r, float x, float y) {
+    return x >= r.left && x < r.right && y >= r.top && y < r.bottom;
+}
+inline Color mix(Color a, Color b, float t) {
+    t = std::clamp(t, 0.f, 1.f);
+    auto channel = [&](int n) {
+        return unsigned(((a >> n) & 255) * (1 - t) + ((b >> n) & 255) * t + .5f) << n;
+    };
+    return channel(0) | channel(8) | channel(16);
+}
+struct Canvas : Drawing {
+    void icon(Icon i, float x, float y, float d, Color col, float weight = 1.75f) {
+        if (i == None)
+            return;
+        auto save = beginIcon(x, y, d);
         auto l = [&](std::initializer_list<Pt> pts) { path(pts, col, weight); };
         auto o = [&](float a, float b, float r) { circle(a, b, r, col, weight); };
         auto dot = [&](float a, float b) { circle(a, b, 1.25f, col); };
@@ -184,7 +229,7 @@ struct Canvas {
             break;
         case Globe:
             o(12, 12, 9.5);
-            rt->DrawEllipse(Ellipse({12, 12}, 4, 9.5), ink(col), weight);
+            oval(12, 12, 4, 9.5, col, weight);
             l({{3, 12}, {21, 12}});
             break;
         case Chip:
@@ -197,7 +242,7 @@ struct Canvas {
                 }
             break;
         case Database:
-            rt->DrawEllipse(Ellipse({12, 5}, 8, 3), ink(col), weight);
+            oval(12, 5, 8, 3, col, weight);
             l({{4, 5}, {4, 19}, {7, 21}, {12, 22}, {17, 21}, {20, 19}, {20, 5}});
             l({{4, 12}, {8, 14}, {16, 14}, {20, 12}});
             break;
@@ -365,7 +410,7 @@ struct Canvas {
         default:
             break;
         }
-        rt->SetTransform(save);
+        endIcon(save);
     }
     void stars(RegionF dest);
     void planet(int id, float x, float y, float size);

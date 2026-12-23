@@ -1,9 +1,16 @@
 #pragma once
 #include "monitor.hpp"
+#ifdef _WIN32
 #include <shlobj_core.h>
 #include <knownfolders.h>
 #include <wincrypt.h>
 #include <dpapi.h>
+#else
+#include <sys/stat.h>
+#include <sys/file.h>
+#include <fcntl.h>
+#endif
+#include <cstring>
 #include <span>
 
 namespace profile {
@@ -12,6 +19,7 @@ constexpr int maxHosts = 1024;
 constexpr int maxId = 10000000;
 constexpr char marker[] = "COSMOS-PROFILE/1\n";
 
+#ifdef _WIN32
 inline wstring directory() {
     PWSTR path = nullptr;
     HRESULT hr = SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path);
@@ -20,34 +28,35 @@ inline wstring directory() {
     return localRoot(root) ? root + L"\\COSMOS" : L"";
 }
 
+#endif
 struct Options {
     Prefs prefs;
     bool live = false, compact = false, plain = false, alerts = true, updates = true;
 };
 
-// Version 1 uses little-endian DWORDs and length-prefixed Windows UTF-16 strings.
+// Version 1 uses 32-bit counts and native wide strings. Profiles stay local to one OS.
 // Only explicitly listed configuration fields cross the persistence boundary.
 struct Writer {
-    vector<BYTE> bytes;
-    void number(DWORD n) {
-        auto p = reinterpret_cast<const BYTE *>(&n);
+    vector<uint8_t> bytes;
+    void number(uint32_t n) {
+        auto p = reinterpret_cast<const uint8_t *>(&n);
         bytes.insert(bytes.end(), p, p + sizeof(n));
     }
     void string(const wstring &s) {
-        number(DWORD(s.size()));
-        auto p = reinterpret_cast<const BYTE *>(s.data());
+        number(uint32_t(s.size()));
+        auto p = reinterpret_cast<const uint8_t *>(s.data());
         bytes.insert(bytes.end(), p, p + s.size() * sizeof(wchar_t));
     }
     void fleet(const Fleet &f) {
         number(f.nextGroup);
         number(f.nextHost);
-        number(DWORD(f.groups.size()));
+        number(uint32_t(f.groups.size()));
         for (auto &g : f.groups) {
             number(g.id);
             string(g.name);
             number(g.icon);
         }
-        number(DWORD(f.hosts.size()));
+        number(uint32_t(f.hosts.size()));
         for (auto &h : f.hosts) {
             number(h.id);
             number(h.art);
@@ -56,10 +65,10 @@ struct Writer {
             string(h.user);
             string(h.port);
             number(h.paused);
-            number(DWORD(h.groups.size()));
+            number(uint32_t(h.groups.size()));
             for (int id : h.groups)
                 number(id);
-            number(DWORD(h.watch.size()));
+            number(uint32_t(h.watch.size()));
             for (auto &unit : h.watch)
                 string(unit);
         }
@@ -81,14 +90,14 @@ struct Writer {
 
 struct Invalid {};
 struct Reader {
-    std::span<const BYTE> bytes;
+    std::span<const uint8_t> bytes;
     int number(int high, int low = 0) {
-        DWORD n;
+        uint32_t n;
         if (bytes.size() < sizeof(n))
             throw Invalid{};
         memcpy(&n, bytes.data(), sizeof(n));
         bytes = bytes.subspan(sizeof(n));
-        if (n < DWORD(low) || n > DWORD(high))
+        if (n < uint32_t(low) || n > uint32_t(high))
             throw Invalid{};
         return int(n);
     }
@@ -184,6 +193,7 @@ struct Reader {
     }
 };
 
+#ifdef _WIN32
 struct Blob : DATA_BLOB {
     Blob() : DATA_BLOB{} {}
     Blob(const Blob &) = delete;
@@ -278,4 +288,7 @@ struct Store {
         return false;
     }
 };
+#else
+#include "wayland/store.hpp"
+#endif
 } // namespace profile

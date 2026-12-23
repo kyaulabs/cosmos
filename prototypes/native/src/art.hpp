@@ -43,18 +43,16 @@ inline void Canvas::planet(int id, float x, float y, float size) {
                 if (color)
                     pixels[py * n + px] = 0xff000000 | color;
             }
-        auto props =
-            BitmapProperties(PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-        require(rt->CreateBitmap(SizeU(n, n), pixels.data(), n * 4, props, &planets[i]));
+        bitmap(planets[i], n, n, pixels);
     }
-    rt->DrawBitmap(planets[i % 8].Get(), at(x - size / 2, y - size / 2, size, size));
+    draw(planets[i], at(x - size / 2, y - size / 2, size, size));
 }
 
 // Low-resolution night sky, in the palette of the supplied black-hole logo.
 inline void Canvas::stars(RegionF dest) {
     int bucket = int((dest.bottom - dest.top) / 8);
     if (bucket != skyHeight) {
-        landscape.Reset();
+        reset(landscape);
         skyHeight = bucket;
     }
     if (!landscape) {
@@ -128,11 +126,9 @@ inline void Canvas::stars(RegionF dest) {
                     put(x, y, mix(ridge[layer], rail, (y - 194) / 23.f));
             }
         }
-        auto props =
-            BitmapProperties(PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
-        require(rt->CreateBitmap(SizeU(w, h), pixels.data(), w * 4, props, &landscape));
+        bitmap(landscape, w, h, pixels);
     }
-    rt->DrawBitmap(landscape.Get(), dest, 1, D2D1_BITMAP_INTERPOLATION_MODE_NEAREST_NEIGHBOR);
+    draw(landscape, dest, true);
 }
 inline void Canvas::chart(int n, float x, float y, float w, float h, Color color) {
     static constexpr float data[4][16] = {
@@ -149,16 +145,10 @@ inline void Canvas::chart(int n, float x, float y, float w, float h, Color color
             p.push_back({x + w * (i + t) / 15, y + h * (1 - (f - *lo) / (*hi - *lo))});
         }
     p.push_back({x + w, y + h * (1 - (v[15] - *lo) / (*hi - *lo))});
-    D2D1_GRADIENT_STOP stops[] = {{0, ColorF(color, .28f)}, {1, ColorF(color, 0)}};
-    ComPtr<ID2D1GradientStopCollection> colors;
-    require(rt->CreateGradientStopCollection(stops, 2, &colors));
-    ComPtr<ID2D1LinearGradientBrush> gradient;
-    require(rt->CreateLinearGradientBrush(LinearGradientBrushProperties({x, y}, {x, y + h + 12}),
-                                          colors.Get(), &gradient));
     auto area = p;
     area.push_back({x + w, y + h + 12});
     area.push_back({x, y + h + 12});
-    path(area, color, 0, gradient.Get());
+    fade(area, color, x, y, h);
     path(p, color, 1.8f);
     circle(x + w, p.back().y, 5, color, 0, .18f);
     circle(x + w, p.back().y, 2.5f, color);
