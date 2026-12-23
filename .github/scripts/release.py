@@ -44,6 +44,39 @@ def privacy_check(payload):
             raise ValueError("Possible local data in public artifact")
 
 
+def render_notes(version, prototype, digest, run_id=None):
+    """Render the same tagged release body for a new build or an existing GitHub asset."""
+    if not VERSION.fullmatch(version) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("Invalid release version or digest")
+    if run_id and not re.fullmatch(r"[0-9]+", run_id):
+        raise ValueError("Invalid workflow run ID")
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    entries = re.split(r"^## (\d+\.\d+\.\d+)[ \t]*$", changelog, flags=re.M)
+    versions = entries[1::2]
+    if versions.count(version) != 1:
+        raise ValueError("Expected one changelog entry for this version")
+    i = versions.index(version)
+    overview, _, commits = entries[2 * i + 2].partition(f"### {version} commits\n")
+    parts = overview.strip().split("\n\n", 2)
+    if len(parts) != 3 or not parts[1].startswith("- ") or not commits.strip().startswith("- "):
+        raise ValueError("Expected release highlights, feature list, upgrade notes and linked commits")
+    repo = "https://github.com/kyaulabs/cosmos"
+    changes = (f"{repo}/compare/v{versions[i + 1]}...v{version}" if i + 1 < len(versions)
+               else f"{repo}/tree/v{version}")
+    fields = {
+        "VERSION": version, "CHANNEL": "Prerelease" if prototype else "Stable release",
+        "HIGHLIGHTS": parts[0], "FEATURES": parts[1], "UPGRADE": parts[2],
+        "SHA256": digest, "COMMITS": commits.strip(), "CHANGES_URL": changes,
+        "CHECKS": f"{repo}/actions/runs/{run_id}" if run_id else f"{repo}/actions/workflows/release.yml",
+    }
+    template = (ROOT / ".github/RELEASE_TEMPLATE.md").read_text(encoding="utf-8")
+    notes = re.sub(r"\{\{([A-Z0-9_]+)\}\}", lambda match: fields.get(match[1], match[0]), template)
+    if "{{" in notes or "}}" in notes or digest not in notes:
+        raise ValueError("Incomplete release template")
+    privacy_check(notes.encode())
+    return notes
+
+
 def stage(binary, destination, tag=None):
     header = (NATIVE / "src/version.h").read_text(encoding="utf-8")
     version, prototype = metadata(header, tag)
@@ -53,19 +86,8 @@ def stage(binary, destination, tag=None):
         raise ValueError("Expected a Windows executable")
     privacy_check(content)
     digest = hashlib.sha256(content).hexdigest()
-    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    section = re.search(rf"^## {re.escape(version)}\s*\n(.+?)(?=^## |\Z)", changelog, re.M | re.S)
-    if not section:
-        raise ValueError("Missing versioned notes")
-    notes = section[1].strip()
-    if "{{" in notes or "}}" in notes:
-        raise ValueError("Unfilled release template")
+    notes = render_notes(version, prototype, digest, os.environ.get("GITHUB_RUN_ID"))
     channel = "Prerelease" if prototype else "Stable release"
-    notes = (f"**{channel} · Windows x64**\n\n{notes}\n\n"
-             f"SHA-256 for \x60COSMOS.exe\x60\n\n\x60\x60\x60text\n{digest}\n\x60\x60\x60\n\n"
-             f"[Setup and verification](https://github.com/kyaulabs/cosmos/blob/v{version}/"
-             "prototypes/native/README.md)\n")
-    privacy_check(notes.encode())
     destination.mkdir(exist_ok=True, parents=True)
     if any(p.name not in {"COSMOS.exe", "notes.md"} or p.is_symlink() or not p.is_file()
            for p in destination.iterdir()):

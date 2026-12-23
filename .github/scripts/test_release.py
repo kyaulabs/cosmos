@@ -1,5 +1,5 @@
 import unittest
-from release import metadata, privacy_check, verify_channel
+from release import metadata, privacy_check, render_notes, verify_channel
 
 SAMPLE = """#define COSMOS_VERSION "0.0.1"
 #define COSMOS_VERSION_PARTS 0,0,1,0
@@ -23,6 +23,31 @@ class Releases(unittest.TestCase):
         for changed in (SAMPLE.replace("0,0,1,0", "0,1,0,0"), SAMPLE.replace("0.0.1", "00.0.1")):
             with self.assertRaises(ValueError):
                 metadata(changed)
+
+    def test_branded_notes(self):
+        for version in ("0.0.1", "0.0.2"):
+            with self.subTest(version=version):
+                body = render_notes(version, True, "f" * 64, "1234")
+                self.assertTrue(body.startswith('<p align="center"><img src="https://raw.githubusercontent.com/'))
+                self.assertIn(f'/v{version}/prototypes/native/art/COSMOS.svg" width="473"', body)
+                self.assertIn(f"# 🚀 COSMOS {version}", body)
+                self.assertIn(f"/releases/download/v{version}/COSMOS.exe", body)
+                self.assertIn("/actions/runs/1234", body)
+                self.assertIn("Prerelease", body)
+                self.assertIn("f" * 64, body)
+                self.assertNotIn("{{", body)
+                for heading in ("✨ Highlights", "🚀 Features", "📦 Downloads", "🛠️ Installation and upgrade",
+                                "⚠️ Compatibility", "🔒 Security and privacy", "✅ Validation", "📜 Changelog"):
+                    self.assertIn("## " + heading, body)
+        initial = render_notes("0.0.1", True, "a" * 64)
+        self.assertNotIn("0.0.2", initial)
+        self.assertNotIn("LOCALAPPDATA", initial)
+        self.assertIn("in memory", initial)
+        self.assertIn("/compare/v0.0.1...v0.0.2", render_notes("0.0.2", True, "a" * 64))
+        self.assertIn("Stable release", render_notes("0.0.2", False, "a" * 64))
+        for version, digest in [("0.0.2", "0" * 63), ("not-a-tag", "0" * 64)]:
+            with self.assertRaises(ValueError):
+                render_notes(version, True, digest)
 
     def test_public_payload(self):
         privacy_check(b"192.0.2.4 203.0.113.40 198.51.100.2")
