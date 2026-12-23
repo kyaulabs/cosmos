@@ -18,3 +18,17 @@ Desktop.ini
 # Logs and temporary files
 *.log
 *.tmp
+
+# MSVC builds, release output and local monitoring data
+/prototypes/native/build/
+/prototypes/native/dist/
+*.obj
+*.pdb
+*.ilk
+*.suo
+*.user
+*.dmp
+*.local.ini
+*.local.json
+__pycache__/
+*.pyc

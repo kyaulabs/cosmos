@@ -1,0 +1,421 @@
+#include "panels.hpp"
+
+void App::preview(const wchar_t *filename, int width, int height) {
+    capture = true;
+    drop();
+    W = float(width);
+    H = float(height);
+    ComPtr<IWICBitmap> bitmap;
+    require(wic->CreateBitmap(width, height, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bitmap));
+    auto props = RenderTargetProperties(
+        D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+        PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
+    require(d2->CreateWicBitmapRenderTarget(bitmap.Get(), props, &rt));
+    bind();
+    rt->BeginDraw();
+    render();
+    require(rt->EndDraw());
+    ComPtr<IWICStream> stream;
+    require(wic->CreateStream(&stream));
+    require(stream->InitializeFromFilename(filename, GENERIC_WRITE));
+    ComPtr<IWICBitmapEncoder> enc;
+    require(wic->CreateEncoder(GUID_ContainerFormatPng, nullptr, &enc));
+    require(enc->Initialize(stream.Get(), WICBitmapEncoderNoCache));
+    ComPtr<IWICBitmapFrameEncode> frame;
+    require(enc->CreateNewFrame(&frame, nullptr));
+    require(frame->Initialize(nullptr));
+    require(frame->SetSize(width, height));
+    auto format = GUID_WICPixelFormat32bppBGRA;
+    require(frame->SetPixelFormat(&format));
+    require(frame->WriteSource(bitmap.Get(), nullptr));
+    require(frame->Commit());
+    require(enc->Commit());
+}
+void App::paint() {
+    RECT r;
+    GetClientRect(window, &r);
+    if (!r.right || !r.bottom)
+        return;
+    auto size = SizeU(r.right, r.bottom);
+    float scale = min({GetDpiForWindow(window) / 96.f, r.right / 1130.f, r.bottom / 720.f});
+    if (!font || zoom != scale) {
+        if (font) {
+            for (auto &in : inputs)
+                if (in.h)
+                    SendMessageW(in.h, WM_SETFONT, 0, 0);
+            DeleteObject(font);
+        }
+        font = CreateFontW(-int(roundf(14 * scale)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                           DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
+                           DEFAULT_PITCH, L"Segoe UI");
+    }
+    zoom = scale;
+    W = r.right / zoom;
+    H = r.bottom / zoom;
+    if (!screen) {
+        require(d2->CreateHwndRenderTarget(RenderTargetProperties(),
+                                           HwndRenderTargetProperties(window, size), &screen));
+        rt = screen;
+        bind();
+    } else {
+        auto old = screen->GetPixelSize();
+        if (old.width != size.width || old.height != size.height)
+            screen->Resize(size);
+    }
+    rt->SetDpi(96 * zoom, 96 * zoom);
+    rt->BeginDraw();
+    render();
+    if (rt->EndDraw() == D2DERR_RECREATE_TARGET) {
+        drop();
+        screen.Reset();
+        repaint();
+    }
+}
+void App::key(WPARAM code) {
+    if (code == VK_ESCAPE) {
+        if (menu)
+            menu = false;
+        else if (overlay != Closed)
+            close();
+        else if (!inputs[0].value.empty())
+            setInput(0, L"");
+        else
+            SetFocus(window);
+    } else if (code == VK_TAB) {
+        if (hits.empty())
+            return;
+        for (int i = 0; i < int(hits.size()); i++)
+            if (hits[i].edit && hits[i].edit == GetFocus())
+                focus = i;
+        if (GetFocus() != window)
+            SetFocus(window);
+        int step = GetKeyState(VK_SHIFT) < 0 ? -1 : 1;
+        int len = int(hits.size());
+        focus = (len + focus + step) % len;
+        keyboard = true;
+        if (hits[focus].edit)
+            invoke(focus);
+    } else if (code == VK_RETURN || code == VK_SPACE) {
+        if (keyboard && focus >= 0)
+            invoke(focus);
+        else if (code == VK_RETURN) {
+            if (overlay == ServerForm)
+                saveHost();
+            else if (overlay == GroupForm)
+                saveGroup();
+            else if (overlay == Closed && page == Preferences)
+                checkPath(true);
+        }
+    } else if (overlay == Closed && code == 'F' && GetKeyState(VK_CONTROL) < 0 && page != Preferences) {
+        auto hwnd = inputs[0].h;
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        SetFocus(hwnd);
+        SendMessageW(hwnd, EM_SETSEL, 0, -1);
+    } else if (overlay == Closed && code == 'N' && GetKeyState(VK_CONTROL) < 0)
+        hostForm();
+    else if (overlay == Closed && code == VK_F5)
+        refresh();
+    else if (code == VK_DOWN || code == VK_UP || code == VK_NEXT || code == VK_PRIOR || code == VK_HOME ||
+             code == VK_END) {
+        int &pos = overlay == Inspector ? detailScroll : scroll;
+        pos += code == VK_DOWN    ? 1
+               : code == VK_UP    ? -1
+               : code == VK_NEXT  ? 7
+               : code == VK_PRIOR ? -7
+               : code == VK_HOME  ? -100000
+                                  : 100000;
+    }
+    repaint();
+}
+static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
+    auto *self = reinterpret_cast<App *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    if (msg == WM_NCCREATE) {
+        self = static_cast<App *>(reinterpret_cast<CREATESTRUCTW *>(lp)->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, LONG_PTR(self));
+        self->window = hwnd;
+    }
+    if (!self)
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    auto &a = *self;
+    if (msg == a.tray.recreated && msg != 0) {
+        a.tray.installed = false;
+        a.tray.sync(a.fleet(), a.live, true);
+        return 0;
+    }
+    switch (msg) {
+    case Tray::restore:
+        a.reveal();
+        return 0;
+    case Tray::event: {
+        auto action = LOWORD(lp);
+        if (action == NIN_SELECT || action == NIN_KEYSELECT || action == NIN_BALLOONUSERCLICK)
+            a.reveal();
+        if (action == WM_CONTEXTMENU) {
+            POINT pt{GET_X_LPARAM(wp), GET_Y_LPARAM(wp)};
+            if (pt.x == -1 && pt.y == -1)
+                GetCursorPos(&pt);
+            int choice = a.tray.menu(pt, !a.fleet().hosts.empty() && !a.verifying);
+            if (choice == 1)
+                a.reveal();
+            if (choice == 2)
+                a.refresh();
+            if (choice == 3) {
+                a.tray.enabled = !a.tray.enabled;
+                a.tray.sync(a.fleet(), a.live);
+                a.repaint();
+            }
+            if (choice == 4)
+                a.tray.test();
+            if (choice == 5)
+                DestroyWindow(hwnd);
+        }
+        return 0;
+    }
+    case WM_CLOSE:
+        if (a.tray.installed)
+            a.hideToTray();
+        else
+            DestroyWindow(hwnd);
+        return 0;
+    case WM_SYSCOMMAND:
+        if ((wp & 0xfff0) == SC_MINIMIZE && a.tray.installed) {
+            a.hideToTray();
+            return 0;
+        }
+        break;
+    case WM_ENDSESSION:
+        if (wp)
+            DestroyWindow(hwnd);
+        return 0;
+    case WM_NCCALCSIZE:
+        if (wp && IsZoomed(hwnd)) {
+            MONITORINFO m = {sizeof(m)};
+            GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &m);
+            reinterpret_cast<NCCALCSIZE_PARAMS *>(lp)->rgrc[0] = m.rcWork;
+        }
+        return 0;
+    case WM_GETMINMAXINFO: {
+        auto m = reinterpret_cast<MINMAXINFO *>(lp);
+        m->ptMinTrackSize = {940, 600};
+        return 0;
+    }
+    case WM_NCHITTEST: {
+        POINT p{GET_X_LPARAM(lp), GET_Y_LPARAM(lp)};
+        ScreenToClient(hwnd, &p);
+        RECT r;
+        GetClientRect(hwnd, &r);
+        if (!IsZoomed(hwnd)) {
+            bool l = p.x < 6, t = p.y < 6, b = p.y >= r.bottom - 6, right = p.x >= r.right - 6;
+            if (t)
+                return l ? HTTOPLEFT : right ? HTTOPRIGHT : HTTOP;
+            if (b)
+                return l ? HTBOTTOMLEFT : right ? HTBOTTOMRIGHT : HTBOTTOM;
+            if (l || right)
+                return l ? HTLEFT : HTRIGHT;
+        }
+        if (p.y < 37 * a.zoom && p.x < r.right - 138 * a.zoom && a.overlay == Closed)
+            return HTCAPTION;
+        return HTCLIENT;
+    }
+    case WM_DPICHANGED: {
+        auto r = reinterpret_cast<RECT *>(lp);
+        SetWindowPos(hwnd, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER);
+        return 0;
+    }
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_SIZE:
+        a.repaint();
+        return 0;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        BeginPaint(hwnd, &ps);
+        try {
+            a.paint();
+        } catch (...) {
+            EndPaint(hwnd, &ps);
+            MessageBoxW(hwnd, L"Direct2D could not render this window.", L"COSMOS", MB_ICONERROR);
+            PostQuitMessage(2);
+            return 0;
+        }
+        EndPaint(hwnd, &ps);
+        return 0;
+    }
+    case WM_CTLCOLOREDIT:
+        SetBkColor(HDC(wp), RGB(16, 19, 31));
+        SetTextColor(HDC(wp), RGB(242, 244, 252));
+        return LRESULT(a.editBrush);
+    case WM_COMMAND: {
+        int i = LOWORD(wp) - 500;
+        if (i < 0 || i >= int(a.inputs.size()))
+            break;
+        if (HIWORD(wp) == EN_CHANGE) {
+            auto h = HWND(lp);
+            wstring value(GetWindowTextLengthW(h) + 1, 0);
+            value.resize(GetWindowTextW(h, value.data(), int(value.size())));
+            a.inputs[i].value = value;
+            if (!i)
+                a.scroll = 0;
+            if (i == 6)
+                a.pathInfo.clear();
+            a.problem.clear();
+        }
+        if (HIWORD(wp) == EN_SETFOCUS) {
+            a.keyboard = false;
+            a.menu = false;
+        }
+        a.repaint();
+        return 0;
+    }
+    case WM_TIMER:
+        a.update();
+        return 0;
+    case WM_MOUSEMOVE: {
+        a.px = GET_X_LPARAM(lp) / a.zoom;
+        a.py = GET_Y_LPARAM(lp) / a.zoom;
+        TRACKMOUSEEVENT tracking = {sizeof(tracking), TME_LEAVE, hwnd, 0};
+        TrackMouseEvent(&tracking);
+        SetCursor(LoadCursorW(nullptr, a.locate(a.px, a.py) >= 0 ? IDC_HAND : IDC_ARROW));
+        a.repaint();
+        return 0;
+    }
+    case WM_MOUSELEAVE:
+        a.px = a.py = -10;
+        a.repaint();
+        return 0;
+    case WM_LBUTTONDOWN:
+        a.keyboard = false;
+        a.focus = -1;
+        SetFocus(hwnd);
+        SetCapture(hwnd);
+        a.pressed = a.locate(GET_X_LPARAM(lp) / a.zoom, GET_Y_LPARAM(lp) / a.zoom);
+        a.repaint();
+        return 0;
+    case WM_LBUTTONUP: {
+        ReleaseCapture();
+        int n = a.locate(GET_X_LPARAM(lp) / a.zoom, GET_Y_LPARAM(lp) / a.zoom);
+        if (n == a.pressed && n >= 0) {
+            bool open = a.menu;
+            a.invoke(n);
+            if (open)
+                a.menu = false;
+        } else
+            a.menu = false;
+        a.pressed = -1;
+        a.repaint();
+        return 0;
+    }
+    case WM_MOUSEWHEEL: {
+        int steps = GET_WHEEL_DELTA_WPARAM(wp) / 120;
+        if (a.overlay == Inspector)
+            a.detailScroll -= steps * 3;
+        else if (a.overlay == Closed)
+            a.scroll -= steps * 3;
+        a.repaint();
+        return 0;
+    }
+    case WM_DESTROY:
+        KillTimer(hwnd, 1);
+        a.tray.remove();
+        a.abandon();
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcW(hwnd, msg, wp, lp);
+}
+int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
+    if (FAILED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED)))
+        return 1;
+    int result = 0;
+    try {
+        App app;
+        app.init();
+        if (wstring(command) == L"--preview") {
+            app.preview(L"preview\\overview.png");
+            app.preview(L"preview\\compact.png", 1140, 730);
+            app.plain = app.compact = true;
+            app.preview(L"preview\\minimal.png", 1280, 800);
+            app.plain = app.compact = false;
+            app.showHost(3);
+            app.preview(L"preview\\server.png");
+            app.go(Preferences);
+            app.preview(L"preview\\settings.png");
+            app.setOverlay(TrayOptions);
+            app.preview(L"preview\\tray.png");
+            app.go(Services);
+            app.preview(L"preview\\services.png");
+            app.go(Updates);
+            app.preview(L"preview\\updates.png");
+            app.go(Inventory);
+            app.hostForm();
+            app.preview(L"preview\\add-server.png");
+            app.close();
+            app.changeMode();
+            app.preview(L"preview\\live.png");
+        } else {
+            monitor::Handle single(CreateMutexW(nullptr, FALSE, L"Local\\CosmosMonitor.9ED64A82"));
+            if (single.h && GetLastError() == ERROR_ALREADY_EXISTS) {
+                for (int i = 0; i < 25; i++) {
+                    if (HWND previous = FindWindowW(L"CosmosMonitor", L"COSMOS")) {
+                        DWORD pid = 0;
+                        GetWindowThreadProcessId(previous, &pid);
+                        AllowSetForegroundWindow(pid);
+                        PostMessageW(previous, Tray::restore, 0, 0);
+                        return 0;
+                    }
+                    Sleep(40);
+                }
+                return 1;
+            }
+            WNDCLASSEXW c = {sizeof(c)};
+            c.hInstance = instance;
+            c.lpfnWndProc = windowProc;
+            c.lpszClassName = L"CosmosMonitor";
+            c.hIcon = LoadIconW(instance, MAKEINTRESOURCE(1));
+            c.hIconSm = c.hIcon;
+            c.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+            if (!RegisterClassExW(&c))
+                return 2;
+            RECT work;
+            SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+            int w = min<int>(work.right - work.left - 30L, MulDiv(1440, GetDpiForSystem(), 96));
+            int h = min<int>(work.bottom - work.top - 28L, MulDiv(920, GetDpiForSystem(), 96));
+            auto hwnd =
+                CreateWindowExW(0, c.lpszClassName, L"COSMOS", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                                (work.right + work.left - w) / 2, (work.bottom + work.top - h) / 2, w, h,
+                                nullptr, nullptr, instance, &app);
+            if (!hwnd)
+                return 3;
+            app.tray.owner = hwnd;
+            app.tray.sync(app.fleet(), app.live, true);
+            BOOL dark = TRUE;
+            DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
+            SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
+                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+            ShowWindow(hwnd, show);
+            UpdateWindow(hwnd);
+            SetTimer(hwnd, 1, 100, nullptr);
+            MSG m;
+            while (GetMessageW(&m, nullptr, 0, 0) > 0) {
+                auto k = m.wParam;
+                if (m.message == WM_KEYDOWN && m.hwnd != hwnd && k == 'A' && GetKeyState(VK_CONTROL) < 0) {
+                    SendMessageW(m.hwnd, EM_SETSEL, 0, -1);
+                    continue;
+                }
+                if (m.message == WM_KEYDOWN &&
+                    (m.hwnd == hwnd || k == VK_ESCAPE || k == VK_TAB || k == VK_RETURN || k == VK_F5 ||
+                     (GetKeyState(VK_CONTROL) < 0 && (k == 'F' || k == 'N')))) {
+                    app.key(k);
+                    continue;
+                }
+                TranslateMessage(&m);
+                DispatchMessageW(&m);
+            }
+            result = int(m.wParam);
+        }
+    } catch (...) {
+        result = 4;
+    }
+    CoUninitialize();
+    return result;
+}

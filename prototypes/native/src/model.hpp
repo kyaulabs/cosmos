@@ -1,0 +1,335 @@
+#pragma once
+#include <windows.h>
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <map>
+#include <set>
+#include <string>
+#include <vector>
+
+using std::max;
+using std::min;
+using std::to_wstring;
+using std::vector;
+using std::wstring;
+using Color = unsigned;
+using Tick = ULONGLONG;
+inline Tick now() {
+    return GetTickCount64();
+}
+inline wstring trim(const wstring &s) {
+    auto a = s.find_first_not_of(L" \t\n\r");
+    return a == wstring::npos ? L"" : s.substr(a, s.find_last_not_of(L" \t\n\r") - a + 1);
+}
+inline wstring lower(wstring s) {
+    if (!s.empty())
+        CharLowerBuffW(s.data(), DWORD(s.size()));
+    return s;
+}
+inline vector<wstring> split(const wstring &s, wchar_t ch) {
+    vector<wstring> parts;
+    size_t i = 0;
+    for (;;) {
+        auto j = s.find(ch, i);
+        auto part = trim(s.substr(i, j - i));
+        if (!part.empty())
+            parts.push_back(part);
+        if (j == wstring::npos)
+            break;
+        i = j + 1;
+    }
+    return parts;
+}
+inline wstring join(const vector<wstring> &items, const wstring &sep = L", ") {
+    wstring out;
+    for (auto &s : items) {
+        if (!out.empty())
+            out += sep;
+        out += s;
+    }
+    return out;
+}
+constexpr Color bg = 0x0c0e17, rail = 0x10121e, panel = 0x141723, border = 0x282c3d, field = 0x10131f,
+                hover = 0x1d2132, white = 0xf2f4fc, body = 0xc7ccdc, muted = 0x979eb6, faint = 0x828aa5,
+                purple = 0xaf9aff, cyan = 0x59cafa, mint = 0x51d7b0, pink = 0xff7f92, gold = 0xf7bd70;
+enum Icon {
+    None,
+    Overview,
+    Server,
+    Pulse,
+    Box,
+    Home,
+    Globe,
+    Cube,
+    Chip,
+    Database,
+    Cloud,
+    Layers,
+    Folder,
+    Settings,
+    Plus,
+    Refresh,
+    Find,
+    Filter,
+    Down,
+    Right,
+    Left,
+    Close,
+    Check,
+    CheckCircle,
+    Warning,
+    Edit,
+    Trash,
+    Terminal,
+    Clock,
+    Network,
+    Key,
+    Arch,
+    Minus,
+    Maximize,
+    Restore,
+    Wifi,
+    Flask,
+    Arrow,
+    Pause,
+    Play,
+    Eye
+};
+constexpr Icon groupIcons[] = {Home, Globe, Cube, Chip, Database, Cloud, Layers, Folder};
+constexpr Color groupColors[] = {cyan, purple, 0x69debe, 0xf4b67a, 0xff92bb, 0x81a2ff, 0xe597ff, 0xc8c988};
+struct Group {
+    int id;
+    wstring name;
+    int icon;
+};
+struct Unit {
+    wstring name, load, active, sub;
+    bool good() const { return load == L"loaded" && active == L"active"; }
+    bool issue() const { return load == L"loaded" && (active == L"inactive" || active == L"failed"); }
+    wstring status() const {
+        if (load == L"not-found")
+            return L"Not installed";
+        if (load.empty())
+            return L"Unknown";
+        if (load != L"loaded")
+            return load;
+        if (active == L"active")
+            return sub == L"running" ? L"Running" : L"Active";
+        if (active == L"inactive")
+            return L"Inactive";
+        if (active == L"failed")
+            return L"Failed";
+        return active;
+    }
+};
+struct Package {
+    wstring name, from, to;
+};
+enum class State { Pending, Online, Offline, Access, Error };
+struct Host {
+    int id = 0, art = 0;
+    wstring name, address, user, port;
+    std::set<int> groups;
+    vector<wstring> watch;
+    State state = State::Pending;
+    wstring os, kernel, reason, packageNote;
+    vector<Unit> units;
+    vector<Package> packages;
+    Tick checked = 0, lastGood = 0, lastPackages = 0, packageAttempt = 0;
+    vector<int> history;
+    int elapsed = 0;
+    bool busy = false, paused = false;
+    bool online() const { return state == State::Online && !paused; }
+    bool currentPackages() const { return online() && lastPackages && packageNote.empty(); }
+    int healthy() const {
+        int n = 0;
+        for (auto &u : units)
+            n += u.good();
+        return n;
+    }
+    int issues() const {
+        int n = 0;
+        for (auto &u : units)
+            n += u.issue();
+        return n;
+    }
+    wstring status() const {
+        if (paused)
+            return L"Paused";
+        switch (state) {
+        case State::Online:
+            return L"Online";
+        case State::Offline:
+            return L"Offline";
+        case State::Access:
+            return L"Access";
+        case State::Error:
+            return L"Unknown";
+        default:
+            return L"Pending";
+        }
+    }
+    Color tint() const { return online() ? mint : paused ? muted : state == State::Offline ? pink : gold; }
+    void sample() {
+        history.push_back(state == State::Online ? 1 : state == State::Offline ? 0 : 2);
+        if (history.size() > 36)
+            history.erase(history.begin());
+    }
+};
+struct Fleet {
+    vector<Group> groups = {
+        {1, L"Local", 0}, {2, L"Remote", 1}, {3, L"Virtual machines", 2}, {4, L"Bare metal", 3}};
+    vector<Host> hosts;
+    int nextHost = 1, nextGroup = 5;
+    Host *get(int id) {
+        for (auto &h : hosts)
+            if (h.id == id)
+                return &h;
+        return nullptr;
+    }
+    Group *group(int id) {
+        for (auto &g : groups)
+            if (g.id == id)
+                return &g;
+        return nullptr;
+    }
+    void removeGroup(int id) {
+        for (auto &h : hosts)
+            h.groups.erase(id);
+        std::erase_if(groups, [&](auto &g) { return g.id == id; });
+    }
+};
+const wstring defaultWatch = L"sshd, nftables, unbound, nginx, mariadb, postgresql, docker";
+struct Prefs {
+    wstring root = L"C:\\msys64";
+    bool fish = true;
+    int seconds = 60;
+};
+inline wstring sshPath(const Prefs &p) {
+    return p.root + L"\\usr\\bin\\ssh.exe";
+}
+inline wstring shellPath(const Prefs &p) {
+    return p.root + (p.fish ? L"\\usr\\bin\\fish.exe" : L"\\usr\\bin\\bash.exe");
+}
+inline bool fileExists(const wstring &p) {
+    auto a = GetFileAttributesW(p.c_str());
+    return a != INVALID_FILE_ATTRIBUTES && !(a & FILE_ATTRIBUTE_DIRECTORY);
+}
+inline bool localRoot(const wstring &s) {
+    return s.size() > 2 && ((s[0] >= L'a' && s[0] <= L'z') || (s[0] >= L'A' && s[0] <= L'Z')) &&
+           s[1] == L':' && (s[2] == L'\\' || s[2] == L'/');
+}
+inline bool toolsReady(const Prefs &p) {
+    return localRoot(p.root) && fileExists(sshPath(p)) && fileExists(shellPath(p));
+}
+inline bool token(const wstring &s, const wstring &extra) {
+    if (s.empty() || s[0] == L'-')
+        return false;
+    for (auto c : s)
+        if (!(c >= L'a' && c <= L'z') && !(c >= L'A' && c <= L'Z') && !(c >= L'0' && c <= L'9') &&
+            extra.find(c) == wstring::npos)
+            return false;
+    return true;
+}
+inline wstring validate(Host &h, const Fleet &f) {
+    if (h.name.empty() || h.name.size() > 40)
+        return L"Use a server name of 1–40 characters.";
+    if (h.address.size() > 253 || !token(h.address, L".-_:"))
+        return L"Enter a hostname, SSH alias or IP address.";
+    if (!h.user.empty() && (!token(h.user, L"._-") || h.user.size() > 64))
+        return L"Check the SSH username.";
+    if (!h.port.empty() && (h.port.size() > 5 || h.port.find_first_not_of(L"0123456789") != wstring::npos ||
+                            _wtoi(h.port.c_str()) < 1 || _wtoi(h.port.c_str()) > 65535))
+        return L"Port must be between 1 and 65535.";
+    if (!h.port.empty())
+        h.port = to_wstring(_wtoi(h.port.c_str()));
+    for (auto &other : f.hosts)
+        if (other.id != h.id) {
+            if (lower(other.name) == lower(h.name))
+                return L"That server name is already in use.";
+            if (lower(other.address) == lower(h.address) && other.port == h.port && other.user == h.user)
+                return L"That SSH destination is already monitored.";
+        }
+    std::set<wstring> seen;
+    if (h.watch.size() > 24)
+        return L"Watch up to 24 services per server.";
+    for (auto &s : h.watch) {
+        if (s.ends_with(L".service"))
+            s.resize(s.size() - 8);
+        if (!token(s, L"._-@") || s.size() > 80)
+            return L"Use service names only, separated by commas.";
+        if (!seen.insert(s).second)
+            return L"Remove duplicate service names.";
+    }
+    return L"";
+}
+inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
+    h.checked = h.lastGood = h.lastPackages = h.packageAttempt = now();
+    h.state = State::Online;
+    h.os = L"Arch Linux";
+    if (h.kernel.empty())
+        h.kernel = L"6.12.4-arch1-1";
+    h.units.clear();
+    for (auto &n : h.watch) {
+        Unit u = {n, L"loaded", L"active", n == L"nftables" ? L"exited" : L"running"};
+        if (n == issue) {
+            u.active = L"failed";
+            u.sub = L"failed";
+        }
+        h.units.push_back(u);
+    }
+    static const Package examples[] = {{L"linux", L"6.12.4.arch1-1", L"6.12.5.arch1-1"},
+                                       {L"openssl", L"3.3.1-1", L"3.3.2-1"},
+                                       {L"systemd", L"256.1-1", L"256.2-1"},
+                                       {L"curl", L"8.9.0-1", L"8.9.1-1"},
+                                       {L"openssh", L"9.8p1-1", L"9.8p1-2"},
+                                       {L"nginx", L"1.26.1-1", L"1.26.2-1"},
+                                       {L"rsync", L"3.3.0-1", L"3.3.0-2"},
+                                       {L"docker", L"26.1.3-1", L"26.1.4-1"},
+                                       {L"vim", L"9.1.10-1", L"9.1.11-1"},
+                                       {L"zstd", L"1.5.5-1", L"1.5.6-1"},
+                                       {L"libxml2", L"2.12.6-1", L"2.12.7-1"},
+                                       {L"tar", L"1.34-1", L"1.35-1"}};
+    h.packages.assign(examples, examples + count);
+    h.elapsed = 100 + h.id * 36;
+    h.sample();
+}
+inline Fleet examples() {
+    Fleet f;
+    auto add = [&](wstring name, wstring ip, int a, int b, wstring services, int packages,
+                   wstring issue = L"", wstring kernel = L"6.12.4-arch1-1") {
+        Host h;
+        h.name = name;
+        h.address = ip;
+        h.id = f.nextHost++;
+        h.art = h.id - 1;
+        h.groups = {a, b};
+        h.watch = split(services, L',');
+        h.kernel = kernel;
+        mockCheck(h, packages, issue);
+        h.history.assign(36, 1);
+        if (h.id == 2)
+            h.history[11] = 0;
+        if (h.id == 5) {
+            h.history[19] = 0;
+            h.history[20] = 0;
+        }
+        if (h.id == 6) {
+            h.state = State::Offline;
+            h.reason = L"SSH timed out. Displaying the last successful sample.";
+            for (int i = 25; i < 36; i++)
+                h.history[i] = 0;
+        }
+        f.hosts.push_back(h);
+    };
+    add(L"orion", L"192.0.2.10", 1, 4, L"sshd,nftables,unbound,nginx,docker", 8);
+    add(L"atlas", L"192.0.2.12", 1, 3, L"sshd,nftables,nginx,mariadb", 0, L"", L"6.6.42-1-lts");
+    add(L"nebula", L"203.0.113.24", 2, 3, L"sshd,nftables,nginx,postgresql,docker", 5, L"nginx");
+    add(L"titan", L"192.0.2.15", 1, 4, L"sshd,nftables,unbound,docker", 3);
+    add(L"vega", L"198.51.100.8", 2, 3, L"sshd,nftables,nginx", 0, L"", L"6.6.42-1-lts");
+    add(L"umbra", L"192.0.2.20", 1, 3, L"sshd,nftables,docker", 0);
+    add(L"helios", L"203.0.113.42", 2, 4, L"sshd,nftables,nginx,mariadb,unbound,docker", 10, L"mariadb");
+    add(L"luna", L"192.0.2.22", 1, 3, L"sshd,nftables,postgresql", 0);
+    return f;
+}

@@ -1,76 +1,46 @@
-﻿# 📘 template
+# COSMOS
 
-[https://kyaulabs.com/](https://kyaulabs.com/)
+[![Windows build](https://github.com/kyaulabs/cosmos/actions/workflows/windows-prototype.yml/badge.svg?branch=develop)](https://github.com/kyaulabs/cosmos/actions/workflows/windows-prototype.yml)
+[![Repository policy](https://github.com/kyaulabs/cosmos/actions/workflows/repository-policy.yml/badge.svg?branch=develop)](https://github.com/kyaulabs/cosmos/actions/workflows/repository-policy.yml)
+[![License](https://img.shields.io/github/license/kyaulabs/cosmos)](LICENSE)
+[![Discord](https://img.shields.io/discord/88713030895943680?logo=discord&label=Discord)](https://discord.gg/DSvUNYm)
 
-[![Contributor Covenant](https://img.shields.io/badge/contributor%20covenant-2.1-4baaaa.svg?logo=open-source-initiative&logoColor=4baaaa)](CODE_OF_CONDUCT.md) &nbsp; [![Conventional Commits](https://img.shields.io/badge/conventional%20commits-1.0.0-fe5196?style=flat&logo=conventionalcommits)](https://www.conventionalcommits.org/en/v1.0.0/) &nbsp; [![GitHub](https://img.shields.io/github/license/kyaulabs/template?logo=creativecommons)](LICENSE) &nbsp; [![Gitleaks](https://img.shields.io/badge/protected%20by-gitleaks-blue?logo=git&logoColor=seagreen&color=seagreen)](https://github.com/zricethezav/gitleaks)  
-[![Semantic Versioning](https://img.shields.io/github/v/release/kyaulabs/template?include_prereleases&logo=semver&sort=semver)](https://semver.org) &nbsp; [![Discord](https://img.shields.io/discord/88713030895943680?logo=discord&color=blue&logoColor=white)](https://discord.gg/DSvUNYm)
+COSMOS monitors Arch Linux servers from the Windows system tray. It uses your MSYS2 SSH configuration and YubiKey agent to check reachability, systemd services, the running kernel and pending repository updates.
 
-## About
+**v0.0.1 is a prerelease.** It opens with sample servers. Close and Minimize keep it running in the tray. **Exit COSMOS** discards the session, including the live inventory and settings.
 
-Start a KYAU Labs repository with signed commits, staged secret scanning,
-contribution guidelines and a GitHub Actions policy check. Add the build, tests
-and packaging for your own stack.
+![COSMOS monitoring eight example servers](prototypes/native/preview/overview.png)
 
-* [Quick Start](#quick-start)
-* [Included Files](#included-files)
-* [Prerequisites](#prerequisites)
-* [Customization Checklist](#customization-checklist)
-* [Documentation](#documentation)
-* [Attribution](#attribution)
+## Quick start
 
-## Quick Start
+Download `COSMOS.exe` from the [GitHub prereleases](https://github.com/kyaulabs/cosmos/releases) and check its SHA-256 against the release notes. To build it yourself on x64 Windows, install Visual Studio 2022 Build Tools with the MSVC x64 toolchain and Windows SDK. In PowerShell, run the following commands.
 
-Choose **Use this template → Create a new repository** or run the following
-with an authenticated GitHub CLI. Replace `my-project` and choose the intended
-visibility before running it.
-
-```sh
-name=my-project
-gh repo create "kyaulabs/$name" --template kyaulabs/template --private --clone
-cd "$name"
+```powershell
+git clone --branch develop https://github.com/kyaulabs/cosmos.git
+Set-Location cosmos\prototypes\native
+.\build.cmd
+.\dist\COSMOS.exe
 ```
 
-Follow [repository setup](docs/setup.md) to create `develop` from the same
-history as `main`. Review the hooks before enabling them in each clone:
+The build produces one application file, `dist\COSMOS.exe`. The native C++20 UI uses Win32, Direct2D and DirectWrite. The executable embeds the artwork and links the C++ libraries statically.
 
-```sh
-chmod u+x .github/hooks/*
-git config --local core.hooksPath .github/hooks
-```
+## Monitor a server
 
-## Included Files
+1. In **Settings**, select the MSYS2 root and check the path. The local login shell defaults to fish. You can also select bash.
+2. Confirm the host key is already trusted and SSH works with your existing agent. COSMOS never asks for your private key or PIN.
+3. Choose **Demo data → Use live SSH**. Select **Add server**, enter a name and SSH alias or address, then choose groups and services.
+4. Select **Test SSH & save**. A successful Linux response starts monitoring. Repository checks use `checkupdates` from `pacman-contrib` on the server.
 
-* `.editorconfig`, `.gitattributes` and `.gitignore` set portable editor and Git defaults.
-* `.github/hooks/`, `commitlint.config.cjs` and `cliff.toml` handle local checks and changelogs.
-* `.github/` includes ownership, funding, issue, PR and release templates,
-  repository policy CI and Dependabot updates for Actions.
-* `AGENTS.md`, `CONTRIBUTING.md`, `SECURITY.md` and `CODE_OF_CONDUCT.md`
-  describe how to work on the project and report concerns.
+The [tray icon](prototypes/native/preview/tray.png) carries a red dot when any endpoint is unreachable. Yellow indicates a service, access or check problem. You can include pending updates in yellow alerts. Right-click the icon to refresh, mute notifications or exit.
 
-## Prerequisites
+[Try the prototype](prototypes/native/README.md) · [Compare the compact view](prototypes/native/preview/minimal.png) · [Read the plan](docs/plan.md) · [Review the architecture decision](adr/0001-native-windows-prototype.md)
 
-Use Git with GPG signing, [Gitleaks](https://github.com/gitleaks/gitleaks),
-Node.js and Commitlint. Maintainers also use GitHub CLI and git-cliff.
-See [tool installation](docs/setup.md#tools) for versions and commands.
+## Tests
 
-## Customization Checklist
+Run `.\build.cmd test` from `prototypes\native`. The default tests use fixtures and a hidden window. They need no SSH access and send no notifications. The [prototype guide](prototypes/native/README.md#build-and-test) covers preview generation and opt-in integration tests.
 
-* [ ] Replace the template title, description, badges, example commands and links.
-* [ ] Confirm the [license](LICENSE), owners, funding and private reporting contacts.
-* [ ] Tailor the ignore rules, contributor instructions and agent guidance.
-* [ ] Add project tests, build commands and any required CI jobs.
-* [ ] Verify the hooks, `main` and `develop`, bot permissions and required checks.
-* [ ] Review release instructions before publishing anything.
+## Contributing
 
-## Documentation
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and [developer setup](docs/setup.md) before committing. Start from `origin/develop`. Keep personal inventory, keys and logs out of the repository. Report vulnerabilities privately using the [security policy](SECURITY.md).
 
-* [Repository setup and GitHub settings](docs/setup.md)
-* [Issues, commits and pull requests](CONTRIBUTING.md)
-* [Releases and back-merges](docs/releasing.md)
-* [Security policy](SECURITY.md) and [Code of Conduct](CODE_OF_CONDUCT.md)
-
-## Attribution
-
-* [Commitlint](https://github.com/conventional-changelog/commitlint)
-* [git-cliff](https://github.com/orhun/git-cliff)
-* [Gitleaks](https://github.com/gitleaks/gitleaks)
+[KYAU Labs](https://kyaulabs.com/) · [Code of conduct](CODE_OF_CONDUCT.md) · [Releases](docs/releasing.md) · [AGPLv3](LICENSE)

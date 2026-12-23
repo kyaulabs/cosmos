@@ -1,86 +1,61 @@
-# Releasing
+# Releasing COSMOS
 
-Work branches merge into `develop`. Promote a reviewed `release/X.Y.Z` branch
-to `main`, publish from that merge and back-merge `main` into `develop`.
-The repository policy workflow validates changes; it does not publish releases.
+A release starts with reviewed changes on `develop`. A maintainer creates a signed release branch, opens a PR to `main`, signs a tag on the approved merge and back-merges `main` into `develop`. The [release workflow](../.github/workflows/release.yml) publishes the executable and verifies the uploaded bytes.
 
-## Choose the version
+## Prepare the version
 
-Inspect the commits and behavior since the last published `vX.Y.Z` tag. Follow
-[Semantic Versioning](https://semver.org/): use the highest applicable change.
+Use [Semantic Versioning](https://semver.org/) for the numeric version. The first design prototype is **0.0.1**. Choose a new number for every public build. Never reuse or move an existing tag.
 
-* **Major:** incompatible public changes (`!` or `BREAKING CHANGE:`).
-* **Minor:** backwards-compatible functionality (`feat`).
-* **Patch:** backwards-compatible fixes, including `fix` and `patch`.
+1. Review changes since the last release and consult `git cliff --bumped-version`. Review the proposed version manually.
+2. Update [version.h](../prototypes/native/src/version.h). Keep the three numeric version components and the four Windows version fields consistent. Leave the fourth field at zero.
+3. Set `COSMOS_PRERELEASE` to 1 for all prototypes. A signed tag such as `v0.0.1` creates a GitHub **prerelease**, excluded from Latest. Stable publication requires a reviewed production build with the flag cleared and the prototype designation removed.
+4. Review the relevant git-cliff entries against the [release template](../.github/RELEASE_TEMPLATE.md). Add a section headed `## X.Y.Z` in [CHANGELOG.md](../CHANGELOG.md). Include installation, limitations and migration notes. The package script adds the exact SHA-256 and versioned verification link.
+5. Run the following commands from the repository root on Windows. Inspect the generated notes and use demo data for the visual review.
 
-Assess reverts and performance changes by their effect. Documentation and
-maintenance alone need not trigger a release. For a first release or a project
-still in `0.x`, agree on the compatibility policy before choosing the version.
-Use `git cliff --bumped-version` as a suggestion, not a publishing command.
-
-## Prepare
-
-Start with a clean checkout and a reviewed `origin/develop`. Confirm there is
-no existing release branch, tag or GitHub release for the proposed version.
-Use the actual version in place of `0.1.0`:
-
-```sh
-version=0.1.0
-git fetch origin --tags
-git switch -c "release/$version" origin/develop
-git cliff --tag "v$version" --output CHANGELOG.md
+```powershell
+.\prototypes\native\build.cmd
+.\prototypes\native\build.cmd test
+python -B .github/scripts/test_release.py
+python -B .github/scripts/release.py --tag v0.0.1
 ```
 
-`--tag` labels the upcoming entry without creating a Git tag. Without `--tag`,
-`git cliff --output CHANGELOG.md` groups pending changes under `[unreleased]`.
-Use `--github-repo OWNER/REPOSITORY` if the upstream cannot be detected.
-Check links, previous releases, breaking changes and migration instructions.
-Update project version files and stage them explicitly with the changelog.
+Run the [repository checks](setup.md#repository-policy). Keep the package directory, build logs, local SSH details and private signing material out of Git.
 
-```sh
-git add CHANGELOG.md
-git diff --cached
-git commit -S -s -m "chore(release): prepare v$version" \
-  -m "Record the reviewed changes and version for the release from develop."
+## Review and sign
+
+Use the [maintainer permissions](setup.md#maintainer-checks). After the changes have passed review on `develop`, confirm the version, release branch and tag are unused. The release branch must be named exactly `release/X.Y.Z`. Release metadata may already be present on the reviewed development head.
+
+```fish
+set version 0.0.1
+git fetch origin --tags
+git switch --no-track -c release/$version origin/develop
 git push -u origin HEAD
 ```
 
-## Review and publish
+Have `kyaulabs-bot` open a [templated PR](../.github/PULL_REQUEST_TEMPLATE.md) from that release branch to `main`. Confirm Repository policy and Windows x64 pass, fill in the Test Plan for the latest head, and obtain the maintainer review. Merge with the bot using a merge commit. Wait for both checks on the new `main` head.
 
-1. `kyaulabs-bot` opens a [templated PR](../.github/PULL_REQUEST_TEMPLATE.md)
-   from the release branch to `main`. Include the compatibility decision and
-   validation evidence. Run all Test Plan items against the latest head.
-2. Wait for required checks. After `kyau` approves, the bot merges the exact
-   reviewed head with a merge commit. Do not squash, retag or publish the
-   unmerged branch.
-3. Verify the merged PR's commit SHA and the checks for that exact `main`
-   commit. If a project has release automation, monitor it instead of creating
-   a second tag or release.
-4. For a manual release, copy the [release template](../.github/RELEASE_TEMPLATE.md)
-   into a local notes file. Replace every placeholder. Include the new changelog
-   section, upgrade notes and actual verification results. Check intended assets
-   and checksums; do not attach credentials or private build outputs.
+For an authorized release, inspect the PR's actual merge SHA and sign that commit with the maintainer's GPG key. Substitute the merged PR number below.
 
-Use the merged PR number and the reviewed notes file below. Verify the PR is
-merged into `main` and the resulting commit is the one you tested before tagging.
-
-```sh
-pr=123
-sha=$(gh pr view "$pr" --json mergeCommit --jq '.mergeCommit.oid')
+```fish
+set pr 123
+set sha (gh pr view $pr --json mergeCommit --jq .mergeCommit.oid | string trim)
 git fetch origin main
-git show --no-patch "$sha"
-git tag -s "v$version" "$sha" -m "Release v$version"
-git push origin "refs/tags/v$version"
-gh release create "v$version" --verify-tag --title "v$version" --notes-file release-notes.md
+test (git rev-parse origin/main) = "$sha"; or exit 1
+git tag -s v$version $sha -m "COSMOS v$version"
+git verify-tag v$version; and git push origin refs/tags/v$version
 ```
 
-Verify the published tag, notes, download links and any checksums. If publication
-fails after tagging, verify the existing tag and retry only the missing step.
-Never move an existing published tag.
+## Publication
+
+The signed tag starts **Release COSMOS**. A manual run only builds and verifies the package.
+
+- Check that GitHub verifies the annotated tag and that the commit is the merged release PR for this version.
+- Run policy checks, native fixture and UI tests, offline rendering, privacy checks and version validation.
+- Upload only the executable and generated notes to the short-lived CI artifact. The publication job has write access and runs no binary from the artifact.
+- Create a draft, download its executable and verify the hash before publishing. Confirm the release has the expected channel and exactly one application asset.
+
+After publication, verify the public download against the SHA-256 in its notes. If publication stops at a draft, inspect that draft and the failure first. Reuse the verified tag and package when recovering a transient upload error. A code correction needs a new version and a fresh review.
 
 ## Back-merge
 
-Have `kyaulabs-bot` open a PR from `main` to `develop`. Run the checks and Test
-Plan again, obtain `kyau`'s approval and merge with a merge commit. Verify
-`git merge-base --is-ancestor "$sha" origin/develop` after fetching. Check that
-referenced issues closed on the default branch. Retain `release/X.Y.Z`.
+Have `kyaulabs-bot` open a PR from `main` to `develop`. Run the tests, complete the Test Plan, obtain maintainer approval and merge the reviewed head. Fetch both branches and verify `git merge-base --is-ancestor origin/main origin/develop`. Retain the release branch and the signed tag.
