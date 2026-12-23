@@ -11,10 +11,10 @@ rc /nologo /fo build\cosmos.res src\cosmos.rc || exit /b 1
 if /i "%~1"=="test" (
   cl /nologo /std:c++20 /EHsc /utf-8 /MT /W4 /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Fo:build\ /Fe:build\checks.exe tests\checks.cpp user32.lib || exit /b 1
   build\checks.exe || exit /b 1
-  cl /nologo /std:c++20 /EHsc /utf-8 /MT /W4 /permissive- /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Fo:build\ /Fe:build\ui.exe tests\ui.cpp build\cosmos.res /link /SUBSYSTEM:CONSOLE d2d1.lib dwrite.lib windowscodecs.lib ole32.lib user32.lib gdi32.lib shell32.lib dwmapi.lib uuid.lib || exit /b 1
+  cl /nologo /std:c++20 /EHsc /utf-8 /MT /W4 /permissive- /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Fo:build\ /Fe:build\ui.exe tests\ui.cpp build\cosmos.res /link /SUBSYSTEM:CONSOLE d2d1.lib dwrite.lib windowscodecs.lib ole32.lib user32.lib gdi32.lib shell32.lib dwmapi.lib uuid.lib crypt32.lib || exit /b 1
   build\ui.exe || exit /b 1
   exit /b 0
 )
-cl /nologo /std:c++20 /EHsc /utf-8 /O2 /MT /W4 /permissive- /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Fo:build\ /Fe:dist\COSMOS.exe src\main.cpp build\cosmos.res /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTINPUT:src\cosmos.manifest d2d1.lib dwrite.lib windowscodecs.lib ole32.lib user32.lib gdi32.lib shell32.lib dwmapi.lib uuid.lib || exit /b 1
+cl /nologo /std:c++20 /EHsc /utf-8 /O2 /MT /W4 /permissive- /DUNICODE /D_UNICODE /DNOMINMAX /DWIN32_LEAN_AND_MEAN /Fo:build\ /Fe:dist\COSMOS.exe src\main.cpp build\cosmos.res /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTINPUT:src\cosmos.manifest d2d1.lib dwrite.lib windowscodecs.lib ole32.lib user32.lib gdi32.lib shell32.lib dwmapi.lib uuid.lib crypt32.lib || exit /b 1
 dumpbin /nologo /dependents dist\COSMOS.exe
 popd

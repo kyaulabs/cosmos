@@ -1,6 +1,8 @@
 #include "panels.hpp"
 
 void App::preview(const wchar_t *filename, int width, int height) {
+    if (storage.blocked || !storage.file.empty())
+        throw profile::Invalid{};
     capture = true;
     drop();
     W = float(width);
@@ -159,11 +161,8 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
                 a.reveal();
             if (choice == 2)
                 a.refresh();
-            if (choice == 3) {
-                a.tray.enabled = !a.tray.enabled;
-                a.tray.sync(a.fleet(), a.live);
-                a.repaint();
-            }
+            if (choice == 3)
+                a.toggleAlerts();
             if (choice == 4)
                 a.tray.test();
             if (choice == 5)
@@ -367,6 +366,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
                 }
                 return 1;
             }
+            if (!app.openProfile(profile::directory()))
+                MessageBoxW(nullptr,
+                            L"COSMOS could not open %LOCALAPPDATA%\\COSMOS\\profile.cosmos.\n"
+                            L"Your existing file will be left intact. This session starts in Demo "
+                            L"and changes will not be saved.",
+                            L"COSMOS", MB_OK | MB_ICONWARNING);
             WNDCLASSEXW c = {sizeof(c)};
             c.hInstance = instance;
             c.lpfnWndProc = windowProc;

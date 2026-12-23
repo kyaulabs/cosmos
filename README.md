@@ -7,7 +7,7 @@
 
 COSMOS monitors Arch Linux servers from the Windows system tray. It uses your MSYS2 SSH configuration and YubiKey agent to check reachability, systemd services, the running kernel and pending repository updates.
 
-**v0.0.1 is a prerelease.** It opens with sample servers. Close and Minimize keep it running in the tray. **Exit COSMOS** discards the session, including the live inventory and settings.
+**v0.0.2 is a prerelease.** The first launch opens Demo. COSMOS saves settings, servers and groups in a [local profile](prototypes/native/README.md#local-profile) under `%LOCALAPPDATA%\COSMOS`. It reopens the last workspace. If you leave Live SSH selected, monitoring resumes for unpaused servers.
 
 ![COSMOS monitoring eight example servers](prototypes/native/preview/overview.png)
 
@@ -26,7 +26,7 @@ The build produces one application file, `dist\COSMOS.exe`. The native C++20 UI 
 
 ## Monitor a server
 
-1. In **Settings**, select the MSYS2 root and check the path. The local login shell defaults to fish. You can also select bash.
+1. In **Settings**, select the MSYS2 root and check the path. Choose fish (default) or bash and click **Save settings**.
 2. Confirm the host key is already trusted and SSH works with your existing agent. COSMOS never asks for your private key or PIN.
 3. Choose **Demo data → Use live SSH**. Select **Add server**, enter a name and SSH alias or address, then choose groups and services.
 4. Select **Test SSH & save**. A successful Linux response starts monitoring. Repository checks use `checkupdates` from `pacman-contrib` on the server.

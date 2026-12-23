@@ -1,13 +1,17 @@
 #include "../src/main.cpp"
 #include <cassert>
 #include <cstdio>
+#include "profile.hpp"
 
 // Hidden native window, real EDIT controls and the application's event handlers.
-// No network requests, no credentials, no disk state.
+// No network requests or credentials. Use an isolated synthetic profile.
 int main(int argc, char **argv) {
     require(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
     {
+        checkProfiles();
+        ScratchProfile scratch;
         App app;
+        assert(app.openProfile(scratch.dir));
         app.init();
         WNDCLASSW c = {};
         c.lpfnWndProc = windowProc;
@@ -55,6 +59,11 @@ int main(int argc, char **argv) {
         app.update();
         render();
         assert(app.demo.hosts.size() == 9 && app.overlay == Inspector);
+        {
+            App reopened;
+            assert(reopened.openProfile(scratch.dir));
+            assert(reopened.demo.get(app.selected) && reopened.demo.get(app.selected)->name == L"example");
+        }
         Host *h = app.fleet().get(app.selected);
         assert(h && h->groups.contains(1) && h->watch.size() == 2 && h->watch[1] == L"docker");
         click(app.W - 320, 172);
@@ -93,14 +102,49 @@ int main(int argc, char **argv) {
             assert(icon);
         click(app.W / 2 + 235, app.H / 2 + 70);
         assert(!app.tray.enabled);
+        {
+            App reopened;
+            assert(reopened.openProfile(scratch.dir) && !reopened.tray.enabled);
+            assert(reopened.demo.hosts.size() == 8 && reopened.demo.groups.size() == 4);
+            assert(reopened.demo.nextHost == 10 && reopened.demo.nextGroup == 6);
+        }
         click(app.W / 2 + 235, app.H / 2 + 70);
         assert(app.tray.enabled);
         click(app.W / 2 + 210, app.H / 2 + 210);
         assert(app.overlay == Closed);
         click(443, 382);
         assert(!app.proposed.fish);
+        click(542, 688);
+        click(app.W - 83, 688);
+        {
+            App reopened;
+            assert(reopened.openProfile(scratch.dir) && reopened.prefs.fish && reopened.plain &&
+                   reopened.compact);
+        }
+        click(430, 688);
+        click(app.W - 211, 688);
         click(321, 382);
         assert(app.proposed.fish);
+        // The path check only needs regular files. Never launch a process from the fixture.
+        wstring usr = scratch.dir + L"\\usr", bin = usr + L"\\bin";
+        assert(CreateDirectoryW(usr.c_str(), nullptr) && CreateDirectoryW(bin.c_str(), nullptr));
+        for (auto name : {L"\\ssh.exe", L"\\bash.exe"}) {
+            monitor::Handle placeholder(CreateFileW((bin + name).c_str(), GENERIC_WRITE, 0, nullptr,
+                                                    CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr));
+            assert(placeholder.h != INVALID_HANDLE_VALUE);
+        }
+        type(6, scratch.dir.c_str());
+        click(443, 382);
+        click(app.W - 95, 533);
+        click(app.W - 105, 77);
+        {
+            App reopened;
+            assert(app.okPath && reopened.openProfile(scratch.dir));
+            assert(reopened.prefs.root == scratch.dir && !reopened.prefs.fish &&
+                   reopened.prefs.seconds == 300);
+        }
+        assert(DeleteFileW((bin + L"\\ssh.exe").c_str()) && DeleteFileW((bin + L"\\bash.exe").c_str()));
+        assert(RemoveDirectoryW(bin.c_str()) && RemoveDirectoryW(usr.c_str()));
         click(91, 123);
         assert(app.page == Dashboard);
         click(app.W - 80, 294);
