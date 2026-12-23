@@ -1,0 +1,281 @@
+#pragma once
+#include "monitor.hpp"
+#include <shlobj_core.h>
+#include <knownfolders.h>
+#include <wincrypt.h>
+#include <dpapi.h>
+#include <span>
+
+namespace profile {
+constexpr size_t maxBytes = 16 * 1024 * 1024;
+constexpr int maxHosts = 1024;
+constexpr int maxId = 10000000;
+constexpr char marker[] = "COSMOS-PROFILE/1\n";
+
+inline wstring directory() {
+    PWSTR path = nullptr;
+    HRESULT hr = SHGetKnownFolderPath(FOLDERID_LocalAppData, 0, nullptr, &path);
+    wstring root = SUCCEEDED(hr) && path ? path : L"";
+    CoTaskMemFree(path);
+    return localRoot(root) ? root + L"\\COSMOS" : L"";
+}
+
+struct Options {
+    Prefs prefs;
+    bool live = false, compact = false, plain = false, alerts = true, updates = true;
+};
+
+// Version 1 uses little-endian DWORDs and length-prefixed Windows UTF-16 strings.
+// Only explicitly listed configuration fields cross the persistence boundary.
+struct Writer {
+    vector<BYTE> bytes;
+    void number(DWORD n) {
+        auto p = reinterpret_cast<const BYTE *>(&n);
+        bytes.insert(bytes.end(), p, p + sizeof(n));
+    }
+    void string(const wstring &s) {
+        number(DWORD(s.size()));
+        auto p = reinterpret_cast<const BYTE *>(s.data());
+        bytes.insert(bytes.end(), p, p + s.size() * sizeof(wchar_t));
+    }
+    void fleet(const Fleet &f) {
+        number(f.nextGroup);
+        number(f.nextHost);
+        number(DWORD(f.groups.size()));
+        for (auto &g : f.groups) {
+            number(g.id);
+            string(g.name);
+            number(g.icon);
+        }
+        number(DWORD(f.hosts.size()));
+        for (auto &h : f.hosts) {
+            number(h.id);
+            number(h.art);
+            string(h.name);
+            string(h.address);
+            string(h.user);
+            string(h.port);
+            number(h.paused);
+            number(DWORD(h.groups.size()));
+            for (int id : h.groups)
+                number(id);
+            number(DWORD(h.watch.size()));
+            for (auto &unit : h.watch)
+                string(unit);
+        }
+    }
+    void encode(const Options &o, const Fleet &demo, const Fleet &real) {
+        number(1);
+        string(o.prefs.root);
+        number(o.prefs.fish);
+        number(o.prefs.seconds);
+        number(o.live);
+        number(o.compact);
+        number(o.plain);
+        number(o.alerts);
+        number(o.updates);
+        fleet(demo);
+        fleet(real);
+    }
+};
+
+struct Invalid {};
+struct Reader {
+    std::span<const BYTE> bytes;
+    int number(int high, int low = 0) {
+        DWORD n;
+        if (bytes.size() < sizeof(n))
+            throw Invalid{};
+        memcpy(&n, bytes.data(), sizeof(n));
+        bytes = bytes.subspan(sizeof(n));
+        if (n < DWORD(low) || n > DWORD(high))
+            throw Invalid{};
+        return int(n);
+    }
+    bool flag() { return number(1) != 0; }
+    wstring string(int high) {
+        int length = number(high);
+        size_t size = length * sizeof(wchar_t);
+        if (size > bytes.size())
+            throw Invalid{};
+        wstring s(length, 0);
+        memcpy(s.data(), bytes.data(), size);
+        bytes = bytes.subspan(size);
+        if (s.find(L'\0') != wstring::npos)
+            throw Invalid{};
+        return s;
+    }
+    Fleet fleet() {
+        Fleet f;
+        f.groups.clear();
+        f.nextGroup = number(maxId, 1);
+        f.nextHost = number(maxId, 1);
+        std::set<wstring> names;
+        for (int i = number(8); i; --i) {
+            Group g{number(f.nextGroup - 1, 1), string(22), number(7)};
+            if (f.group(g.id) || trim(g.name).empty() || !names.insert(lower(g.name)).second)
+                throw Invalid{};
+            f.groups.push_back(std::move(g));
+        }
+        for (int i = number(maxHosts); i; --i) {
+            Host h;
+            h.id = number(f.nextHost - 1, 1);
+            h.art = number(7);
+            h.name = string(40);
+            h.address = string(253);
+            h.user = string(64);
+            h.port = string(5);
+            h.paused = flag();
+            for (int j = number(8); j; --j) {
+                int id = number(maxId, 1);
+                if (!f.group(id) || !h.groups.insert(id).second)
+                    throw Invalid{};
+            }
+            for (int j = number(24); j; --j)
+                h.watch.push_back(string(80));
+            if (f.get(h.id) || trim(h.name).empty() || !validate(h, f).empty())
+                throw Invalid{};
+            f.hosts.push_back(std::move(h));
+        }
+        return f;
+    }
+    bool decode(Options &options, Fleet &demo, Fleet &real) {
+        try {
+            number(1, 1);
+            Options o;
+            o.prefs.root = string(32767);
+            o.prefs.fish = flag();
+            int seconds = number(300);
+            if (!localRoot(o.prefs.root) || (seconds != 30 && seconds != 60 && seconds != 300))
+                throw Invalid{};
+            o.prefs.seconds = seconds;
+            o.live = flag();
+            o.compact = flag();
+            o.plain = flag();
+            o.alerts = flag();
+            o.updates = flag();
+            Fleet samples = fleet(), servers = fleet();
+            if (!bytes.empty())
+                throw Invalid{};
+            // Recreate illustrative observations only in the demo workspace.
+            Fleet defaults = examples();
+            for (auto &h : samples.hosts) {
+                auto *sample = defaults.get(h.id);
+                if (sample && sample->address == h.address) {
+                    h.kernel = sample->kernel;
+                    mockCheck(h, int(sample->packages.size()), L"");
+                    for (auto &u : h.units)
+                        for (auto &unit : sample->units)
+                            if (u.name == unit.name)
+                                u = unit;
+                    h.state = sample->state;
+                    h.reason = sample->reason;
+                    h.history = sample->history;
+                } else
+                    mockCheck(h);
+            }
+            options = std::move(o);
+            demo = std::move(samples);
+            real = std::move(servers);
+            return true;
+        } catch (Invalid) {
+            return false;
+        }
+    }
+};
+
+struct Blob : DATA_BLOB {
+    Blob() : DATA_BLOB{} {}
+    Blob(const Blob &) = delete;
+    ~Blob() {
+        if (pbData) {
+            SecureZeroMemory(pbData, cbData);
+            LocalFree(pbData);
+        }
+    }
+};
+
+inline bool validDirectory(const wstring &path) {
+    DWORD attr = GetFileAttributesW(path.c_str());
+    return attr != INVALID_FILE_ATTRIBUTES && (attr & FILE_ATTRIBUTE_DIRECTORY) &&
+           !(attr & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+struct Store {
+    wstring folder, file;
+    bool blocked = false, unsaved = false;
+    bool open(const wstring &dir, Options &options, Fleet &demo, Fleet &real) {
+        blocked = true;
+        if (!localRoot(dir) ||
+            (!CreateDirectoryW(dir.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS) ||
+            !validDirectory(dir))
+            return false;
+        folder = dir;
+        file = dir + L"\\profile.cosmos";
+        monitor::Handle in(CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                       FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
+        if (in.h == INVALID_HANDLE_VALUE) {
+            blocked = GetLastError() != ERROR_FILE_NOT_FOUND;
+            return !blocked;
+        }
+        constexpr DWORD prefix = sizeof(marker) - 1;
+        BY_HANDLE_FILE_INFORMATION info{};
+        if (!GetFileInformationByHandle(in.h, &info) ||
+            (info.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) || info.nFileSizeHigh ||
+            info.nFileSizeLow <= prefix || info.nFileSizeLow > maxBytes)
+            return false;
+        vector<BYTE> data(info.nFileSizeLow);
+        DWORD read = 0;
+        if (!ReadFile(in.h, data.data(), info.nFileSizeLow, &read, nullptr) || read != data.size() ||
+            memcmp(data.data(), marker, prefix))
+            return false;
+        DATA_BLOB encrypted{read - prefix, data.data() + prefix};
+        Blob plain;
+        if (!CryptUnprotectData(&encrypted, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
+                                &plain) ||
+            plain.cbData > maxBytes)
+            return false;
+        Reader reader{{plain.pbData, plain.cbData}};
+        blocked = !reader.decode(options, demo, real);
+        return !blocked;
+    }
+
+    bool save(const Options &options, const Fleet &demo, const Fleet &real) const {
+        if (blocked || file.empty() || !validDirectory(folder))
+            return false;
+        Writer writer;
+        writer.encode(options, demo, real);
+        if (writer.bytes.size() > maxBytes)
+            return false;
+        DATA_BLOB input{DWORD(writer.bytes.size()), writer.bytes.data()};
+        Blob sealed;
+        constexpr DWORD prefix = sizeof(marker) - 1;
+        if (!CryptProtectData(&input, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
+                              &sealed) ||
+            sealed.cbData > maxBytes - prefix)
+            return false;
+
+        // The old file remains intact until the new ciphertext is flushed and closed.
+        wstring temporary = file + L".tmp";
+        bool ok;
+        {
+            // Remove a stale interrupted write. CREATE_NEW refuses an existing file or link.
+            if (!DeleteFileW(temporary.c_str()) && GetLastError() != ERROR_FILE_NOT_FOUND)
+                return false;
+            monitor::Handle out(CreateFileW(temporary.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW,
+                                            FILE_ATTRIBUTE_NOT_CONTENT_INDEXED, nullptr));
+            if (out.h == INVALID_HANDLE_VALUE)
+                return false;
+            DWORD n = 0;
+            ok = WriteFile(out.h, marker, prefix, &n, nullptr) && n == prefix &&
+                 WriteFile(out.h, sealed.pbData, sealed.cbData, &n, nullptr) && n == sealed.cbData &&
+                 FlushFileBuffers(out.h);
+        }
+        if (ok && MoveFileExW(temporary.c_str(), file.c_str(),
+                              MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+            return true;
+        DeleteFileW(temporary.c_str());
+        return false;
+    }
+};
+} // namespace profile

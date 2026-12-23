@@ -5,7 +5,10 @@ inline void App::settings() {
     float x = railW + margin, y = H < 800 ? 110.f : 126.f, w = W - margin - x;
     action(x + w - 154, y - 66, 154, L"Save settings", Check, [this] { checkPath(true); }, 1);
     action(x + w - 326, y - 66, 160, L"Tray & alerts", Settings, [this] { setOverlay(TrayOptions); });
-    text(L"Session only", x + w - 466, y - 66, 120, 38, 13, muted, 400, End);
+    text(storage.blocked   ? L"Session only"
+         : storage.unsaved ? L"Unsaved"
+                           : L"Local profile",
+         x + w - 466, y - 66, 120, 38, 13, muted, 400, End);
     fill(at(x, y, w, 314), panel, 12);
     outline(at(x, y, w, 314), border, 12);
     float a = x + 26;
@@ -15,7 +18,7 @@ inline void App::settings() {
          w - 60, 24, 14, muted);
     text(L"Installation folder", a, y + 94, 230, 23, 14, body, 600);
     input(6, a, y + 124, w - 304, L"C:\\msys64");
-    action(x + w - 264, y + 125, 108, L"Browse", Folder, [this] { browse(); });
+    action(x + w - 264, y + 125, 108, L"Browse", FolderIcon, [this] { browse(); });
     action(x + w - 146, y + 125, 120, L"Check path", None, [this] { checkPath(false); });
     text(pathInfo.empty() ? L"Choose the root folder containing usr\\bin\\ssh.exe." : pathInfo, a, y + 169,
          w - 55, 22, 13,
@@ -62,12 +65,36 @@ inline void App::settings() {
     fill(at(x, y, w, 68), panel, 12);
     outline(at(x, y, w, 68), border, 12);
     text(L"Row height", a, y + 14, 112, 38, 14, body, 600);
-    action(a + 108, y + 15, 110, L"Default", None, [this] { compact = false; }, !compact ? 3 : 0);
-    action(a + 228, y + 15, 110, L"Compact", None, [this] { compact = true; }, compact ? 3 : 0);
+    action(
+        a + 108, y + 15, 110, L"Default", None,
+        [this] {
+            compact = false;
+            persist();
+        },
+        !compact ? 3 : 0);
+    action(
+        a + 228, y + 15, 110, L"Compact", None,
+        [this] {
+            compact = true;
+            persist();
+        },
+        compact ? 3 : 0);
     float s = x + w - 376;
     text(L"Artwork", s, y + 14, 110, 38, 14, body, 600);
-    action(s + 101, y + 15, 118, L"Planets", Globe, [this] { plain = false; }, !plain ? 3 : 0);
-    action(s + 231, y + 15, 118, L"Minimal", Server, [this] { plain = true; }, plain ? 3 : 0);
+    action(
+        s + 101, y + 15, 118, L"Planets", Globe,
+        [this] {
+            plain = false;
+            persist();
+        },
+        !plain ? 3 : 0);
+    action(
+        s + 231, y + 15, 118, L"Minimal", Server,
+        [this] {
+            plain = true;
+            persist();
+        },
+        plain ? 3 : 0);
 }
 inline void App::trayOptions() {
     float x = floorf((W - 576) / 2), y = floorf((H - 522) / 2), a = x + 30;
@@ -117,12 +144,10 @@ inline void App::trayOptions() {
         circle(x + (value ? 534 : 513), top + 19, 8, value ? 0x241b45 : white);
         hit(at(a, top, 516, 38), fn);
     };
-    toggle(y + 313, L"Notify on live status changes", tray.enabled, [this] {
-        tray.enabled = !tray.enabled;
-        tray.sync(fleet(), live);
-    });
+    toggle(y + 313, L"Notify on live status changes", tray.enabled, [this] { toggleAlerts(); });
     toggle(y + 359, L"Include pending updates in the badge and alerts", tray.includeUpdates, [this] {
         tray.includeUpdates = !tray.includeUpdates;
+        persist();
         tray.sync(fleet(), live);
     });
     text(!problem.empty() ? problem
@@ -320,7 +345,9 @@ inline void App::dialog() {
         text(live ? L"Live checks stop while you explore demo data."
                   : L"Only hosts you add in live mode will be contacted.",
              a, y + 110, w - 56, 26, 14, muted);
-        text(L"Both lists reset when COSMOS closes.", a, y + 138, w - 56, 26, 14, muted);
+        text(live ? L"COSMOS will reopen in Demo with live checks stopped."
+                  : L"Live checks resume when COSMOS reopens in Live SSH.",
+             a, y + 138, w - 56, 26, 14, muted);
         text(live ? L"Return to Live SSH to resume monitoring."
                   : L"Configure MSYS2 and the login shell in Settings.",
              a, y + 166, w - 56, 26, 14, purple);
@@ -360,10 +387,12 @@ inline void App::dialog() {
                     if (live && jobHost == selected)
                         abandon();
                     std::erase_if(fleet().hosts, [this](auto &h) { return h.id == selected; });
+                    persist();
                     close();
                     toast(L"Server removed.");
                 } else {
                     fleet().removeGroup(groupDraft.id);
+                    persist();
                     go(Inventory);
                     toast(L"Group removed.");
                 }
@@ -423,11 +452,15 @@ inline void App::render() {
             ShowWindow(in.h, SW_HIDE);
     if (keyboard && focus >= 0 && focus < int(hits.size()))
         outline(hits[focus].r, purple, 6, 2);
-    if (notifyUntil > now() && overlay != ServerForm && overlay != GroupForm) {
+    bool warning = storage.blocked || storage.unsaved;
+    if ((warning || notifyUntil > now()) && overlay != ServerForm && overlay != GroupForm) {
         float x = (overlay == Inspector ? W - 536 : W) / 2 - 193;
         fill(at(x, H - 74, 386, 46), 0x282540, 9);
         outline(at(x, H - 74, 386, 46), 0x584c89, 9);
-        icon(CheckCircle, x + 24, H - 51, 19, mint);
-        text(notice, x + 44, H - 75, 332, 46, 14, white, 500);
+        icon(warning ? Warning : CheckCircle, x + 24, H - 51, 19, warning ? gold : mint);
+        text(storage.blocked   ? L"Profile unavailable. Changes are temporary."
+             : storage.unsaved ? L"Unsaved changes. Check local storage."
+                               : notice,
+             x + 44, H - 75, 332, 46, 14, white, 500);
     }
 }

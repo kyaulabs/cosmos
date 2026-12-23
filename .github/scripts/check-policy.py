@@ -9,6 +9,8 @@ from pathlib import Path
 
 import yaml
 
+subprocess.run(["sh", ".github/scripts/check-profiles.sh"], check=True)
+
 
 for hook in ("pre-commit", "commit-msg"):
     path = f".github/hooks/{hook}"

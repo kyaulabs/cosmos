@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import os
 import re
-import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,7 +33,9 @@ def verify_channel(prototype, product):
 
 
 def privacy_check(payload):
-    """Reject workstation paths, key material and private IPv4 literals in public artifacts."""
+    """Reject saved profiles, workstation paths, key material and private IPv4 literals."""
+    if re.search(rb"COSMOS-PROFILE/[0-9]+\n[^\0]", payload):
+        raise ValueError("Embedded COSMOS profile in public artifact")
     for text in (payload.decode("latin1"), payload.decode("utf-16-le", errors="ignore"),
                  payload[1:].decode("utf-16-le", errors="ignore")):
         if re.search(r"(?i)(?:[a-z]:[\\/]users[\\/]|[\\/]home[\\/][a-z0-9_]+[\\/]|"
@@ -66,7 +67,10 @@ def stage(binary, destination, tag=None):
              "prototypes/native/README.md)\n")
     privacy_check(notes.encode())
     destination.mkdir(exist_ok=True, parents=True)
-    shutil.copyfile(binary, destination / "COSMOS.exe")
+    if any(p.name not in {"COSMOS.exe", "notes.md"} or p.is_symlink() or not p.is_file()
+           for p in destination.iterdir()):
+        raise ValueError("Unexpected files in the release folder")
+    (destination / "COSMOS.exe").write_bytes(content)
     (destination / "notes.md").write_text(notes, encoding="utf-8", newline="\n")
     print(f"v{version} | {channel} | SHA-256 {digest}")
     return version, prototype, digest

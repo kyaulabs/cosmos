@@ -1,6 +1,6 @@
 # COSMOS
 
-A Windows desktop monitor for Arch Linux servers. This is a working design prototype with two separate workspaces. It opens with sample data and makes no SSH connections until you choose **Live SSH** and add a host.
+A Windows desktop monitor for Arch Linux servers. This is a working design prototype with two separate workspaces. On first launch it shows sample data. Only **Live SSH** can contact servers.
 
 [Open the product and engineering plan](../../docs/plan.md) · [Overview](preview/overview.png) · [Compact layout](preview/minimal.png) · [Tray and alerts](preview/tray.png)
 
@@ -10,13 +10,23 @@ A Windows desktop monitor for Arch Linux servers. This is a working design proto
 
 Run `dist\COSMOS.exe` after [building the prototype](#build-and-test) on x64 Windows. The executable contains the artwork and all application code. It needs no installer, web view, .NET installation or additional VC++ redistributable. Live checks use your own MSYS2 installation.
 
-**This prototype keeps everything in memory.** Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on the tray menu to stop it and discard the session. Reopening the executable while it is already running brings the existing window forward.
+Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on the tray menu to stop it. Your saved changes survive exit. Reopening the executable while it is already running brings the existing window forward.
 
 1. Open **nebula** to see a failed service on a reachable host. Compare **umbra** to see an offline server. Choose **Updates** in the details panel to review installed and available versions.
 2. Try the **Service issues** card, search for a service, or select a group. Use **+** beside Server groups to create an icon group. Select the group and choose **Edit group** to rename or remove it. Assign a server to multiple groups from its editor.
 3. Try **Add server** in demo mode. A hostname ending in `.invalid` simulates a failed SSH check. Other valid addresses simulate success. No connections are made.
 4. Compare **Settings → Row height** and **Artwork**. Compact and Minimal are independent. **Tray & alerts** previews all three tray icons and can send a local test notification.
 5. To see all the badges in demo mode, pause **umbra** to turn the red badge yellow. Pause **nebula** and **helios**, then turn off **Include pending updates** to clear the badge. Resume **umbra** to restore red.
+
+## Local profile
+
+COSMOS saves both inventories separately in `%LOCALAPPDATA%\COSMOS\profile.cosmos`. Windows [Data Protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) encrypts the contents for your account. Treat this file as private. Never attach it to an issue or include it in a build.
+
+- Click **Save settings** to apply the MSYS2 folder, shell and check interval. Appearance, workspace and alert changes save as you make them.
+- Server edits, service lists, group assignments, group icons and pauses persist. Switching to Demo stops live checks. Leaving **Live SSH** selected resumes checks for unpaused servers at the next launch.
+- COSMOS keeps check results and history in memory. It leaves credentials, private keys and trust decisions with your SSH environment.
+
+If saving fails, retry after checking disk space and folder permissions. Cancel leaves the latest changes in memory. If COSMOS cannot read the profile, it warns you, opens Demo and preserves the file. To start over, exit from the tray and move the file to a private backup location before reopening COSMOS. Version 0.0.1 had no profile to migrate.
 
 ## Monitor a real machine
 
@@ -54,8 +64,8 @@ Use Visual Studio 2022 C++ Build Tools with the x64 toolchain and a Windows SDK.
 .\dist\COSMOS.exe --preview | Out-Null
 ```
 
-The release build uses C++20 and [MSVC static linking with /MT](https://learn.microsoft.com/en-us/cpp/build/reference/md-mt-ld-use-run-time-library?view=msvc-170). The build prints its DLL imports. Distribute only `dist\COSMOS.exe`. The runtime never reads the preview PNGs. The preview command writes screenshots into the existing `preview` folder using the same Direct2D drawing code as the window.
+The release build uses C++20 and [MSVC static linking with /MT](https://learn.microsoft.com/en-us/cpp/build/reference/md-mt-ld-use-run-time-library?view=msvc-170). The build prints its DLL imports. Distribute only `dist\COSMOS.exe`. The runtime never reads the preview PNGs. The preview command writes screenshots into the existing `preview` folder using the same Direct2D drawing code as the window. It always uses built-in samples and skips profile loading and saving.
 
-The normal tests use local fixtures and a hidden Win32 window. Two extra tests are opt-in. Run `.\build\ui.exe --tray` to briefly register the icon with Explorer and request a Windows test notification. Run `.\build\checks.exe <trusted-ssh-alias>` with a real alias to perform a fish-based SSH test, a systemd query and an Arch repository check. The latter uses the default MSYS2 root.
+The normal tests use synthetic fixtures, temporary profiles and a hidden Win32 window. Two extra tests are opt-in. Run `.\build\ui.exe --tray` to briefly register the icon with Explorer and request a Windows test notification. Run `.\build\checks.exe <trusted-ssh-alias>` with a real alias to perform a fish-based SSH test, a systemd query and an Arch repository check. The latter uses the default MSYS2 root.
 
 The original project artwork is unchanged. `art/wordmark.png` is a build-time rasterization of `art/COSMOS.svg` with `rsvg-convert --width 900 --output art/wordmark.png art/COSMOS.svg`. The Windows resource compiler embeds it and `art/blackhole-color.ico`.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.0.2
+
+COSMOS remembers your settings, servers and groups when you exit. Windows protects the local profile under `%LOCALAPPDATA%\COSMOS` for the signed-in user.
+
+- Reopen the last workspace with group icons, service lists, paused servers, layout and alert preferences intact.
+- Resume fresh checks for unpaused servers when starting in Live SSH. Switch to Demo before exiting to keep checks stopped on the next launch.
+- Generate public previews from built-in samples. Monitoring results, credentials and unsaved edits stay out of the profile.
+
+Exit the previous build from the tray, verify the download hash and run the new `COSMOS.exe` on x64 Windows. Version 0.0.1 had no saved inventory to migrate. Live SSH still requires MSYS2. This prototype has no Authenticode signature.
+
 ## 0.0.1
 
 First Windows x64 prototype. This build keeps inventory and settings in memory until you exit.

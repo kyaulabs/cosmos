@@ -26,6 +26,10 @@ class Releases(unittest.TestCase):
 
     def test_public_payload(self):
         privacy_check(b"192.0.2.4 203.0.113.40 198.51.100.2")
+        # A compiled marker is NUL terminated. A saved file contains a protected blob.
+        privacy_check(b"MZ...COSMOS-PROFILE/1\n\0")
+        with self.assertRaises(ValueError):
+            privacy_check(b"MZ...COSMOS-PROFILE/1\n\x01\0\0\0...")
         for sample in (r"C:\Users\example", "10.12.0.1", "172.16.5.5", "192.168.5.5"):
             for payload in (sample.encode(), sample.encode("utf-16-le"), b"x" + sample.encode("utf-16-le")):
                 with self.subTest(sample=sample), self.assertRaises(ValueError):
