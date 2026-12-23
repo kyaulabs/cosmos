@@ -1,0 +1,251 @@
+#pragma once
+#include "model.hpp"
+#include <atomic>
+#include <future>
+#include <memory>
+#include <thread>
+
+namespace monitor {
+enum class Task { Verify, Poll, Packages };
+struct Handle {
+    HANDLE h = nullptr;
+    Handle() = default;
+    explicit Handle(HANDLE val) : h(val) {}
+    Handle(const Handle &) = delete;
+    ~Handle() {
+        if (h && h != INVALID_HANDLE_VALUE)
+            CloseHandle(h);
+    }
+};
+struct Pipe {
+    Handle reader, writer;
+    std::string data;
+    bool create() {
+        SECURITY_ATTRIBUTES security = {sizeof(security), nullptr, TRUE};
+        return CreatePipe(&reader.h, &writer.h, &security, 0) &&
+               SetHandleInformation(reader.h, HANDLE_FLAG_INHERIT, 0);
+    }
+    void closeWrite() {
+        CloseHandle(writer.h);
+        writer.h = nullptr;
+    }
+    bool drain() {
+        DWORD remaining = 0, n = 0;
+        char buf[8192];
+        while (PeekNamedPipe(reader.h, nullptr, 0, nullptr, &remaining, nullptr) && remaining) {
+            if (!ReadFile(reader.h, buf, min<DWORD>(remaining, sizeof(buf)), &n, nullptr) || !n)
+                break;
+            if (data.size() + n > 1024 * 1024)
+                return false;
+            data.append(buf, n);
+        }
+        return true;
+    }
+    wstring text() const {
+        int size = MultiByteToWideChar(CP_UTF8, 0, data.data(), int(data.size()), nullptr, 0);
+        wstring s(size, 0);
+        if (size)
+            MultiByteToWideChar(CP_UTF8, 0, data.data(), int(data.size()), s.data(), size);
+        return s;
+    }
+};
+struct Result {
+    DWORD code = 0;
+    wstring output, error;
+    int ms = 0;
+};
+using Cancel = std::shared_ptr<std::atomic_bool>;
+
+// The login shell sets up MSYS2's environment. It only expands its argument
+// vector, never a command containing interpolated connection fields.
+inline wstring command(const Prefs &p, const Host &h, Task task) {
+    wstring cmd = L"\"" + shellPath(p) + L"\" -lc ";
+    cmd += p.fish ? L"\"exec /usr/bin/ssh $argv\" -- " : L"\"exec /usr/bin/ssh \\\"$@\\\"\" -- ";
+    cmd += L"-nT -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 "
+           L"-o ConnectionAttempts=1 -o ClearAllForwardings=yes -o ForwardAgent=no "
+           L"-o ForwardX11=no -o PermitLocalCommand=no -o UpdateHostKeys=no "
+           L"-o ControlMaster=no -o ControlPath=none -o RemoteCommand=none ";
+    if (!h.user.empty())
+        cmd += L"-l " + h.user + L" ";
+    if (!h.port.empty())
+        cmd += L"-p " + h.port + L" ";
+    cmd += L"-- " + h.address + L" \"echo COSMOS_START; ";
+    if (task == Task::Packages)
+        cmd += L"env LC_ALL=C checkupdates --nocolor";
+    else {
+        cmd += L"uname -s; uname -r; grep ^PRETTY_NAME= /etc/os-release";
+        if (task == Task::Poll && !h.watch.empty()) {
+            cmd +=
+                L"; env LC_ALL=C systemctl show --no-pager -p Id -p LoadState -p ActiveState -p SubState";
+            for (auto &s : h.watch)
+                cmd += L" " + s + L".service";
+        }
+    }
+    return cmd + L"\"";
+}
+inline Result run(const Prefs &p, const Host &h, Task task, const Cancel &cancel) {
+    Tick start = now();
+    auto fail = [&](wstring why) { return Result{254, L"", why, int(now() - start)}; };
+    Host validated = h;
+    if (!validate(validated, Fleet{}).empty() || !toolsReady(p))
+        return fail(L"Check MSYS2 settings and connection fields.");
+    wstring args = command(p, validated, task);
+    Pipe out, err;
+    if (!out.create() || !err.create())
+        return fail(L"Could not open SSH output pipes.");
+    Handle job(CreateJobObjectW(nullptr, nullptr));
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = {};
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+    if (!job.h ||
+        !SetInformationJobObject(job.h, JobObjectExtendedLimitInformation, &limits, sizeof(limits)))
+        return fail(L"Unable to supervise the SSH process.");
+    SECURITY_ATTRIBUTES security = {sizeof(security), nullptr, TRUE};
+    Handle input(CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &security,
+                             OPEN_EXISTING, 0, nullptr));
+    STARTUPINFOW si = {sizeof(si)};
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = input.h;
+    si.hStdOutput = out.writer.h;
+    si.hStdError = err.writer.h;
+    PROCESS_INFORMATION pi = {};
+    if (!CreateProcessW(shellPath(p).c_str(), args.data(), nullptr, nullptr, TRUE,
+                        CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr, p.root.c_str(), &si, &pi))
+        return fail(L"Failed to start the MSYS2 shell.");
+    Handle process(pi.hProcess), thread(pi.hThread);
+    out.closeWrite();
+    err.closeWrite();
+    if (!AssignProcessToJobObject(job.h, process.h) || ResumeThread(thread.h) == DWORD(-1)) {
+        TerminateProcess(process.h, 1);
+        return fail(L"Could not start supervised SSH.");
+    }
+    const Tick timeout = task == Task::Packages ? 60000 : task == Task::Poll ? 20000 : 15000;
+    for (;;) {
+        if (cancel && *cancel)
+            return fail(L"Check canceled.");
+        if (now() - start >= timeout)
+            return fail(L"Check timed out. Check the network and YubiKey.");
+        if (!out.drain() || !err.drain())
+            return fail(L"Output exceeded the 1 MiB limit.");
+        if (WaitForSingleObject(process.h, 25) == WAIT_OBJECT_0)
+            break;
+    }
+    if (!out.drain() || !err.drain())
+        return fail(L"Output exceeded the 1 MiB limit.");
+    DWORD code = 0;
+    GetExitCodeProcess(process.h, &code);
+    return {code, out.text(), err.text(), int(now() - start)};
+}
+inline wstring diagnose(const Result &r, State &state) {
+    auto s = lower(r.error);
+    state = State::Access;
+    if (s.find(L"host key") != wstring::npos || s.find(L"identification has changed") != wstring::npos)
+        return L"Verify the host key in MSYS2 before retrying.";
+    if (s.find(L"permission denied") != wstring::npos || s.find(L"signing failed") != wstring::npos)
+        return L"SSH denied access. Check the user, agent and YubiKey.";
+    if (s.find(L"could not resolve") != wstring::npos) {
+        state = State::Error;
+        return L"Could not resolve this SSH host or alias.";
+    }
+    if (s.find(L"connection refused") != wstring::npos)
+        return L"The host refused the SSH connection.";
+    if (r.code == 255 &&
+        (s.find(L"timed out") != wstring::npos || s.find(L"unreachable") != wstring::npos ||
+         s.find(L"no route") != wstring::npos)) {
+        state = State::Offline;
+        return L"SSH endpoint unreachable from this PC.";
+    }
+    state = State::Error;
+    return r.code == 254 ? r.error
+                         : L"SSH check failed. Verify the MSYS2 login shell and SSH configuration.";
+}
+inline bool parse(Host &h, Task task, const Result &r) {
+    auto lines = split(r.output, L'\n');
+    auto mark = std::find(lines.begin(), lines.end(), L"COSMOS_START");
+    bool ready = mark != lines.end();
+    if (ready)
+        lines.erase(lines.begin(), mark + 1);
+    if (task == Task::Packages) {
+        h.packageAttempt = now();
+        vector<Package> found;
+        if (!ready || r.code != 0 && r.code != 2) {
+            h.packageNote = r.code == 127 ? L"Install pacman-contrib for checkupdates."
+                                          : L"Package check unavailable. Retry later.";
+            return false;
+        }
+        for (auto &line : lines) {
+            auto a = split(line, L' ');
+            if (a.size() < 4 || a[2] != L"->" || r.code != 0) {
+                h.packageNote = L"Unexpected package output.";
+                return false;
+            }
+            found.push_back({a[0], a[1], a[3]});
+        }
+        if (found.empty() && r.code != 2) {
+            h.packageNote = L"No package result.";
+            return false;
+        }
+        h.packages = std::move(found);
+        h.packageNote.clear();
+        h.lastPackages = now();
+        return true;
+    }
+    h.checked = now();
+    h.elapsed = r.ms;
+    if (!ready || r.code == 255 || lines.size() < 2 || lines[0] != L"Linux") {
+        h.reason = diagnose(r, h.state);
+        if (ready && r.code == 0)
+            h.reason = L"The SSH test did not return a Linux kernel.";
+        h.sample();
+        return false;
+    }
+    h.state = State::Online;
+    h.lastGood = h.checked;
+    h.reason.clear();
+    h.sample();
+    h.os = L"Linux";
+    h.kernel = lines[1];
+    std::map<wstring, Unit> byName;
+    Unit *u = nullptr;
+    for (auto &l : lines) {
+        auto pos = l.find(L'=');
+        if (pos == wstring::npos)
+            continue;
+        auto key = l.substr(0, pos), v = l.substr(pos + 1);
+        if (key == L"PRETTY_NAME") {
+            if (v.size() > 1 && v.front() == L'"' && v.back() == L'"')
+                v = v.substr(1, v.size() - 2);
+            h.os = v;
+        }
+        if (key == L"Id" && v.ends_with(L".service")) {
+            v.resize(v.size() - 8);
+            u = &byName[v];
+            u->name = v;
+        }
+        if (!u)
+            continue;
+        if (key == L"LoadState")
+            u->load = v;
+        if (key == L"ActiveState")
+            u->active = v;
+        if (key == L"SubState")
+            u->sub = v;
+    }
+    if (task == Task::Poll) {
+        h.units.clear();
+        for (auto &n : h.watch) {
+            auto &v = byName[n];
+            v.name = n;
+            h.units.push_back(v);
+        }
+        if (!h.watch.empty() && byName[h.watch.front()].load.empty())
+            h.reason = L"Some service states are unavailable.";
+    }
+    return true;
+}
+inline Host collect(Host h, Prefs p, Task task, Cancel stop) {
+    auto r = run(p, h, task, stop);
+    parse(h, task, r);
+    h.busy = false;
+    return h;
+}
+} // namespace monitor

@@ -1,0 +1,433 @@
+#pragma once
+#include "views.hpp"
+
+inline void App::settings() {
+    float x = railW + margin, y = H < 800 ? 110.f : 126.f, w = W - margin - x;
+    action(x + w - 154, y - 66, 154, L"Save settings", Check, [this] { checkPath(true); }, 1);
+    action(x + w - 326, y - 66, 160, L"Tray & alerts", Settings, [this] { setOverlay(TrayOptions); });
+    text(L"Session only", x + w - 466, y - 66, 120, 38, 13, muted, 400, End);
+    fill(at(x, y, w, 314), panel, 12);
+    outline(at(x, y, w, 314), border, 12);
+    float a = x + 26;
+    icon(Terminal, a + 11, y + 36, 23, purple);
+    text(L"MSYS2 connection", a + 37, y + 18, w - 80, 34, 19, white, 600);
+    text(L"COSMOS uses the SSH config, known hosts and YubiKey agent in your login shell.", a, y + 57,
+         w - 60, 24, 14, muted);
+    text(L"Installation folder", a, y + 94, 230, 23, 14, body, 600);
+    input(6, a, y + 124, w - 304, L"C:\\msys64");
+    action(x + w - 264, y + 125, 108, L"Browse", Folder, [this] { browse(); });
+    action(x + w - 146, y + 125, 120, L"Check path", None, [this] { checkPath(false); });
+    text(pathInfo.empty() ? L"Choose the root folder containing usr\\bin\\ssh.exe." : pathInfo, a, y + 169,
+         w - 55, 22, 13,
+         pathInfo.empty() ? muted
+         : okPath         ? mint
+                          : pink);
+    text(L"Login shell", a, y + 208, w - 52, 22, 14, body, 600);
+    action(
+        a, y + 240, 104, L"fish", Terminal,
+        [this] {
+            proposed.fish = true;
+            pathInfo.clear();
+        },
+        proposed.fish ? 3 : 0);
+    action(
+        a + 115, y + 240, 104, L"bash", Terminal,
+        [this] {
+            proposed.fish = false;
+            pathInfo.clear();
+        },
+        !proposed.fish ? 3 : 0);
+    text(L"Used locally for SSH. The remote account keeps its own shell.", a + 244, y + 240, w - 300, 36,
+         13.5f, muted);
+    y += 332;
+    fill(at(x, y, w, 178), panel, 12);
+    outline(at(x, y, w, 178), border, 12);
+    icon(Pulse, a + 11, y + 34, 23, cyan);
+    text(L"Monitoring", a + 37, y + 16, w - 80, 34, 19, white, 600);
+    text(L"SSH and service checks", a, y + 63, 320, 28, 14, body, 600);
+    float b = x + w - 358;
+    for (int n : {30, 60, 300}) {
+        action(
+            b, y + 57, 102,
+            n == 30   ? L"30 sec"
+            : n == 60 ? L"1 min"
+                      : L"5 min",
+            None, [this, n] { proposed.seconds = n; }, proposed.seconds == n ? 3 : 0);
+        b += 115;
+    }
+    line(a, y + 112.5f, x + w - 26, y + 112.5f, border);
+    text(L"Arch repository updates", a, y + 124, 330, 32, 14, body, 600);
+    text(L"Hourly via checkupdates  ·  No installs", a + 300, y + 124, w - 352, 32, 14, muted, 400, End);
+    y += 196;
+    fill(at(x, y, w, 68), panel, 12);
+    outline(at(x, y, w, 68), border, 12);
+    text(L"Row height", a, y + 14, 112, 38, 14, body, 600);
+    action(a + 108, y + 15, 110, L"Default", None, [this] { compact = false; }, !compact ? 3 : 0);
+    action(a + 228, y + 15, 110, L"Compact", None, [this] { compact = true; }, compact ? 3 : 0);
+    float s = x + w - 376;
+    text(L"Artwork", s, y + 14, 110, 38, 14, body, 600);
+    action(s + 101, y + 15, 118, L"Planets", Globe, [this] { plain = false; }, !plain ? 3 : 0);
+    action(s + 231, y + 15, 118, L"Minimal", Server, [this] { plain = true; }, plain ? 3 : 0);
+}
+inline void App::trayOptions() {
+    float x = floorf((W - 576) / 2), y = floorf((H - 522) / 2), a = x + 30;
+    fill(at(x, y, 576, 522), panel, 14);
+    outline(at(x, y, 576, 522), 0x393d53, 14);
+    text(L"Tray & alerts", a, y + 20, 435, 38, 23, white, 600);
+    icon(Close, x + 538, y + 38, 18, body);
+    hit(at(x + 518, y + 18, 40, 40), [this] { close(); });
+    text(L"Close or minimize to keep COSMOS running in the system tray.", a, y + 73, 519, 24, 14, body);
+    text(L"Right-click the icon and choose Exit COSMOS to quit.", a, y + 98, 519, 24, 14, muted);
+    for (int i = 0; i < 3; i++) {
+        float m = y + 161 + i * 49;
+        if (!trayImages[i]) {
+            auto source = Tray::makeIcon(Badge(i), 40);
+            if (source) {
+                ComPtr<IWICBitmap> bitmap;
+                ComPtr<IWICFormatConverter> rgba;
+                if (SUCCEEDED(wic->CreateBitmapFromHICON(source, &bitmap)) &&
+                    SUCCEEDED(wic->CreateFormatConverter(&rgba)) &&
+                    SUCCEEDED(rgba->Initialize(bitmap.Get(), GUID_WICPixelFormat32bppPBGRA,
+                                               WICBitmapDitherTypeNone, nullptr, 0,
+                                               WICBitmapPaletteTypeCustom)))
+                    rt->CreateBitmapFromWicBitmap(rgba.Get(), &trayImages[i]);
+                DestroyIcon(source);
+            }
+        }
+        if (trayImages[i])
+            rt->DrawBitmap(trayImages[i].Get(), at(a, m - 17, 34, 34));
+        text(i == 0   ? L"Clear"
+             : i == 1 ? L"Attention"
+                      : L"Offline",
+             a + 52, m - 14, 96, 28, 15,
+             i == 0   ? white
+             : i == 1 ? 0xffd152
+                      : pink,
+             600);
+        text(i == 0   ? L"No current alerts"
+             : i == 1 ? (tray.includeUpdates ? L"Access, service or update issues"
+                                             : L"Access, service or check issues")
+                      : L"At least one SSH endpoint is unreachable",
+             a + 159, m - 14, 356, 28, 14, body);
+    }
+    line(a, y + 300.5f, x + 546, y + 300.5f, border);
+    auto toggle = [&](float top, wstring name, bool value, Action fn) {
+        text(name, a, top, 419, 36, 14, white, 500);
+        fill(at(x + 502, top + 8, 43, 22), value ? purple : 0x393e53, 11);
+        circle(x + (value ? 534 : 513), top + 19, 8, value ? 0x241b45 : white);
+        hit(at(a, top, 516, 38), fn);
+    };
+    toggle(y + 313, L"Notify on live status changes", tray.enabled, [this] {
+        tray.enabled = !tray.enabled;
+        tray.sync(fleet(), live);
+    });
+    toggle(y + 359, L"Include pending updates in the badge and alerts", tray.includeUpdates, [this] {
+        tray.includeUpdates = !tray.includeUpdates;
+        tray.sync(fleet(), live);
+    });
+    text(!problem.empty() ? problem
+                          : L"Demo servers affect the badge only. Windows controls banner visibility.",
+         a, y + 407, 517, 25, 13, muted);
+    action(a, y + 455, 184, L"Test notification", Pulse, [this] {
+        problem = tray.test() ? L"Test sent to Windows. Check your notification settings if hidden."
+                              : L"The Windows system tray is unavailable.";
+    });
+    action(x + 436, y + 455, 110, L"Done", Check, [this] { close(); }, 1);
+}
+inline void App::inspector() {
+    Host *current = fleet().get(selected);
+    if (!current)
+        return;
+    Host &h = *current;
+    float w = 536, x = W - w, a = x + 28, end = W - 28;
+    hit(at(0, 0, x, H), [this] { close(); });
+    fill(at(x, 0, w, H), 0x121522);
+    line(x + .5f, 0, x + .5f, H, 0x313449);
+    icon(Left, a + 7, 34, 16, body, 2);
+    text(L"Back", a + 20, 19, 80, 28, 14, body, 500);
+    hit(at(a - 4, 13, 104, 40), [this] { close(); });
+    action(end - 36, 15, 36, L"", Close, [this] { close(); }, 0, 36);
+    avatar(h.art, a + 28, 103, 66);
+    text(h.name, a + 76, 65, w - 220, 40, 26, white, 600);
+    text(h.address, a + 77, 105, w - 210, 27, 13.5f, muted, 400, Start, true);
+    circle(end - 78, 95, 4, h.tint());
+    text(h.status(), end - 65, 82, 65, 25, 14, h.tint(), 600);
+    action(a, 151, 122, L"Refresh", Refresh, [this] { refresh(selected); });
+    action(a + 132, 151, 118, h.paused ? L"Resume" : L"Pause", h.paused ? Play : Pause,
+           [this] { togglePause(selected); });
+    action(end - 165, 151, 114, L"Edit", Edit, [this] { hostForm(selected); });
+    action(end - 40, 151, 40, L"", Trash, [this] { setOverlay(RemoveServer); }, 2);
+    float y = 211;
+    auto info = [&](const wstring &title, const wstring &value, Color c = white) {
+        text(title, a, y, 158, 32, 14, muted);
+        text(value, a + 161, y, w - 217, 32, 14, c, 500, End);
+        y += 34;
+    };
+    vector<wstring> groups;
+    for (auto &g : fleet().groups)
+        if (h.groups.contains(g.id))
+            groups.push_back(g.name);
+    info(L"Groups", groups.empty() ? L"Ungrouped" : join(groups, L"   /   "));
+    info(L"Operating system", h.os);
+    info(L"Running kernel", h.kernel);
+    info(L"SSH destination",
+         (h.user.empty() ? L"" : h.user + L"@") + h.address + (h.port.empty() ? L"" : L"  ·  " + h.port));
+    info(L"Last successful check", h.lastGood ? age(h.lastGood) : L"Never");
+    y += 12;
+    if (!h.reason.empty() || h.paused) {
+        text(h.paused ? L"Monitoring paused. Values below are from the last check." : h.reason, a, y,
+             w - 56, 30, 13, gold);
+        y += 38;
+    }
+    for (int i = 0; i < 2; i++) {
+        auto r = at(a + i * 218, y, 205, 44);
+        text(i ? L"Updates  " + (h.currentPackages() ? to_wstring(h.packages.size()) : L"—")
+               : L"Services  " + to_wstring(h.watch.size()),
+             r.left, r.top, 202, 41, 16, i == section ? purple : muted, 600);
+        hit(r, [this, i] {
+            section = i;
+            detailScroll = 0;
+        });
+        if (i == section)
+            fill(at(r.left, y + 42, 108, 2), purple, 1);
+    }
+    line(a, y + 45, end, y + 45, border);
+    y += 57;
+    if (section) {
+        text(!h.packageNote.empty() ? h.packageNote
+             : h.lastPackages       ? L"Arch repositories   ·   " + age(h.lastPackages)
+                                    : L"Waiting for checkupdates…",
+             a, y, w - 60, 24, 13, muted);
+        y += 31;
+    } else {
+        text(!h.online() ? L"Last known systemd states"
+                         : L"systemd units   ·   " + to_wstring(h.issues()) + L" with issues",
+             a, y, w - 60, 24, 13, muted);
+        y += 31;
+    }
+    int size = section ? int(h.packages.size()) : int(h.units.size());
+    int capacity = max(1, int((H - y - 28) / 46));
+    detailLimit = max(0, size - capacity);
+    detailScroll = std::clamp(detailScroll, 0, detailLimit);
+    if (!size) {
+        text(section ? (h.currentPackages() ? L"No repository updates available." : L"No package data.")
+             : h.watch.empty() ? L"No services selected."
+                               : L"Waiting for a service check…",
+             a, y + 22, w - 56, 30, 15, body, 500, Center);
+    }
+    for (int j = detailScroll; j < min(size, capacity + detailScroll); j++) {
+        float m = y + 22 + 46 * (j - detailScroll);
+        if (section) {
+            auto &p = h.packages[j];
+            text(p.name, a, m - 13, 195, 26, 13.5f, white, 500);
+            text(p.from + L" → " + p.to, a + 200, m - 13, w - 256, 26, 12.5f, body, 400, End, true);
+        } else {
+            auto &u = h.units[j];
+            auto col = !h.online() ? muted : u.good() ? mint : u.issue() ? pink : muted;
+            circle(a + 5, m, 3.5f, col);
+            text(u.name + L".service", a + 21, m - 13, 276, 26, 13.5f, body, 400, Start, true);
+            text(u.status() + (u.active == L"active" && u.sub == L"exited" ? L" (exited)" : L""), end - 168,
+                 m - 13, 168, 25, 14, col, 500, End);
+        }
+        line(a, m + 22.5f, end, m + 22.5f, border);
+    }
+    if (detailLimit) {
+        float hh = capacity * 46.f, len = hh * capacity / size;
+        fill(at(W - 11, y + (hh - len) * detailScroll / detailLimit, 4, len), 0x535972, 2);
+    }
+}
+inline void App::dialog() {
+    bool host = overlay == ServerForm, grp = overlay == GroupForm, mode = overlay == Workspace;
+    int groupRows = max(1, (int(fleet().groups.size()) + 3) / 4);
+    float w = host ? 636.f : 540.f, h = host   ? 574.f + (groupRows - 1) * 40
+                                        : grp  ? 336.f
+                                        : mode ? 288.f
+                                               : 234.f;
+    float x = floorf((W - w) / 2), y = floorf((H - h) / 2), a = x + 28, end = x + w - 28, bottom = y + h;
+    fill(at(x, y, w, h), panel, 15);
+    outline(at(x, y, w, h), 0x393d53, 15);
+    wstring title = host                      ? (draft.id ? L"Edit server" : L"Add server")
+                    : grp                     ? (groupDraft.id ? L"Edit group" : L"New group")
+                    : mode                    ? L"Monitoring mode"
+                    : overlay == RemoveServer ? L"Remove server?"
+                                              : L"Remove group?";
+    text(title, a, y + 20, w - 110, 37, 23, white, 600);
+    auto back = [this] {
+        if (overlay == RemoveServer)
+            showHost(selected);
+        else
+            close();
+    };
+    icon(Close, end - 8, y + 36, 19, body);
+    hit(at(end - 28, y + 15, 40, 40), back);
+    if (host) {
+        text(live ? L"Verify SSH through MSYS2 before monitoring this server."
+                  : L"Demo data   ·   This form simulates SSH. Switch to Live SSH for a real host.",
+             a, y + 60, w - 56, 25, 14, muted);
+        auto edit = [&](int i, const wstring &label, float X, float Y, float width, wstring hint) {
+            text(label, X, Y, width, 23, 13.5f, body, 600);
+            input(i, X, Y + 30, width, hint);
+        };
+        edit(1, L"Display name", a, y + 103, 220, L"polaris");
+        edit(2, L"Hostname, IP or SSH alias", a + 236, y + 103, 344, L"polaris.example.net");
+        edit(3, L"SSH user", a, y + 190, 366, L"From SSH config");
+        edit(4, L"Port", a + 382, y + 190, 198, L"From SSH config");
+        text(L"Groups", a, y + 278, 200, 22, 14, body, 600);
+        int k = 0;
+        for (auto &g : fleet().groups) {
+            float ax = a + 147 * (k % 4), ay = y + 308 + 40 * (k / 4);
+            auto r = at(ax, ay, 139, 34);
+            bool on = draft.groups.contains(g.id);
+            fill(r, on ? 0x2d2848 : hot(r) ? hover : field, 6);
+            outline(r, on ? purple : border, 6);
+            icon(groupIcons[g.icon], ax + 18, ay + 17, 16, groupColors[g.icon]);
+            text(g.name == L"Virtual machines" ? L"VM" : g.name, ax + 35, ay, 86, 33, 13, on ? white : body,
+                 500);
+            if (on)
+                icon(Check, ax + 123, ay + 17, 14, purple, 2);
+            if (!verifying)
+                hit(r, [this, id = g.id] {
+                    if (!draft.groups.erase(id))
+                        draft.groups.insert(id);
+                });
+            k++;
+        }
+        if (!k)
+            text(L"No groups yet. Create a group in the sidebar.", a, y + 307, 520, 36, 14, muted);
+        edit(5, L"Services to watch", a, bottom - 210, w - 56, L"sshd, nftables, docker");
+        text(L"Separate systemd service names with commas. Leave blank to skip.", a, bottom - 135, w - 56,
+             22, 13, muted);
+        if (verifying)
+            text(live ? L"Testing SSH… Touch your YubiKey if prompted." : L"Simulating the SSH check…", a,
+                 bottom - 99, w - 56, 24, 14, cyan);
+    } else if (grp) {
+        text(L"Group name", a, y + 75, 340, 22, 14, body, 600);
+        input(1, a, y + 104, w - 56, L"Production");
+        text(L"Icon", a, y + 157, 200, 22, 14, body, 600);
+        for (int i = 0; i < 8; i++) {
+            auto r = at(a + 61 * i, y + 187, 52, 42);
+            fill(r, groupDraft.icon == i ? 0x322c4c : hot(r) ? hover : field, 6);
+            outline(r, groupDraft.icon == i ? purple : border, 6);
+            icon(groupIcons[i], r.left + 26, r.top + 21, 21, groupColors[i]);
+            hit(r, [this, i] { groupDraft.icon = i; });
+        }
+        if (groupDraft.id)
+            action(a, bottom - 61, 112, L"Remove", Trash, [this] { setOverlay(RemoveGroup); }, 2);
+    } else if (mode) {
+        text(live ? L"Switch to a separate set of sample servers."
+                  : L"Use your MSYS2 login shell and existing SSH access.",
+             a, y + 74, w - 56, 27, 15, body, 500);
+        text(live ? L"Live checks stop while you explore demo data."
+                  : L"Only hosts you add in live mode will be contacted.",
+             a, y + 110, w - 56, 26, 14, muted);
+        text(L"Both lists reset when COSMOS closes.", a, y + 138, w - 56, 26, 14, muted);
+        text(live ? L"Return to Live SSH to resume monitoring."
+                  : L"Configure MSYS2 and the login shell in Settings.",
+             a, y + 166, w - 56, 26, 14, purple);
+    } else {
+        bool server = overlay == RemoveServer;
+        text(server ? fleet().get(selected)->name : groupDraft.name, a, y + 69, w - 56, 26, 16, white, 600);
+        text(server ? L"Stop monitoring and remove this local record only."
+                    : L"Remove this label from all servers. The servers stay in COSMOS.",
+             a, y + 106, w - 56, 28, 14, muted);
+    }
+    if (!problem.empty())
+        text(problem, a, bottom - (host ? 101 : 103), w - 56, 31, 13.5f, pink, 500);
+    float width = host ? 176.f : mode ? 169.f : 137.f;
+    action(end - width - 109, bottom - 61, 99, L"Cancel", None, back);
+    if (verifying) {
+        fill(at(end - width, bottom - 61, width, 38), 0x302c48, 7);
+        text(L"Checking…", end - width, bottom - 61, width, 38, 14, purple, 600, Center);
+    } else
+        action(
+            end - width, bottom - 61, width,
+            host   ? L"Test SSH & save"
+            : grp  ? L"Save group"
+            : mode ? (live ? L"Use demo data" : L"Use live SSH")
+                   : L"Remove",
+            host   ? Terminal
+            : grp  ? Check
+            : mode ? Pulse
+                   : Trash,
+            [this] {
+                if (overlay == ServerForm)
+                    saveHost();
+                else if (overlay == GroupForm)
+                    saveGroup();
+                else if (overlay == Workspace)
+                    changeMode();
+                else if (overlay == RemoveServer) {
+                    if (live && jobHost == selected)
+                        abandon();
+                    std::erase_if(fleet().hosts, [this](auto &h) { return h.id == selected; });
+                    close();
+                    toast(L"Server removed.");
+                } else {
+                    fleet().removeGroup(groupDraft.id);
+                    go(Inventory);
+                    toast(L"Group removed.");
+                }
+            },
+            host || grp || mode ? 1 : 2);
+}
+inline void App::render() {
+    hits.clear();
+    for (auto &in : inputs)
+        in.visible = false;
+    rt->Clear(ColorF(bg));
+    blocking = overlay != Closed;
+    sidebar();
+    header();
+    if (page == Preferences)
+        settings();
+    else {
+        float top = H < 800 ? 109.f : 126.f;
+        if (page == Dashboard) {
+            summary(top);
+            top += H < 800 ? 115 : 136;
+        }
+        list(top);
+    }
+    if (overlay != Closed) {
+        blocking = false;
+        fill(at(0, 0, W, H), 0x04050c, 0, .69f);
+        if (overlay == Inspector)
+            inspector();
+        else if (overlay == TrayOptions)
+            trayOptions();
+        else
+            dialog();
+    }
+    if (overlay != Inspector) {
+        for (int i = 0; i < 3; i++) {
+            float x = W - 138 + 46 * i;
+            auto r = at(x, 0, 46, 34);
+            if (hot(r))
+                fill(r, i == 2 ? 0xc42b42 : hover);
+            icon(i == 0   ? Minus
+                 : i == 1 ? (window && IsZoomed(window) ? Restore : Maximize)
+                          : Close,
+                 x + 23, 17, 16, hot(r) ? white : muted, 1.5f);
+            hit(r, [this, i] {
+                if (i == 2)
+                    PostMessageW(window, WM_CLOSE, 0, 0);
+                else if (i == 0)
+                    hideToTray();
+                else
+                    ShowWindow(window, IsZoomed(window) ? SW_RESTORE : SW_MAXIMIZE);
+            });
+        }
+    }
+    for (auto &in : inputs)
+        if (in.h && !in.visible)
+            ShowWindow(in.h, SW_HIDE);
+    if (keyboard && focus >= 0 && focus < int(hits.size()))
+        outline(hits[focus].r, purple, 6, 2);
+    if (notifyUntil > now() && overlay != ServerForm && overlay != GroupForm) {
+        float x = (overlay == Inspector ? W - 536 : W) / 2 - 193;
+        fill(at(x, H - 74, 386, 46), 0x282540, 9);
+        outline(at(x, H - 74, 386, 46), 0x584c89, 9);
+        icon(CheckCircle, x + 24, H - 51, 19, mint);
+        text(notice, x + 44, H - 75, 332, 46, 14, white, 500);
+    }
+}

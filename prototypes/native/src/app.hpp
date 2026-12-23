@@ -1,0 +1,457 @@
+#pragma once
+#include "monitor.hpp"
+#include "tray.hpp"
+#include "art.hpp"
+#include <functional>
+#include <shobjidl.h>
+#include <windowsx.h>
+#include <dwmapi.h>
+
+using Action = std::function<void()>;
+struct Hit {
+    RegionF r;
+    Action action;
+    HWND edit = nullptr;
+};
+enum Page { Dashboard, Inventory, Services, Updates, Preferences };
+enum Overlay {
+    Closed,
+    Inspector,
+    ServerForm,
+    GroupForm,
+    RemoveServer,
+    RemoveGroup,
+    Workspace,
+    TrayOptions
+};
+struct App : Canvas {
+    HWND window = nullptr;
+    Tray tray;
+    void reveal() {
+        if (IsIconic(window))
+            ShowWindow(window, SW_RESTORE);
+        else
+            ShowWindow(window, SW_SHOW);
+        SetForegroundWindow(window);
+        repaint();
+    }
+    void hideToTray() {
+        tray.sync(fleet(), live, true);
+        if (!tray.installed) {
+            ShowWindow(window, SW_MINIMIZE);
+            return;
+        }
+        ShowWindow(window, SW_HIDE);
+        if (!tray.hinted && tray.enabled) {
+            tray.balloon(L"COSMOS",
+                         live ? L"Monitoring continues in the tray. Right-click the COSMOS icon to exit."
+                              : L"COSMOS is in the tray with demo data. Right-click its icon to exit.");
+            tray.hinted = true;
+        }
+    }
+    ComPtr<ID2D1HwndRenderTarget> screen;
+    float W = 1440, H = 920, zoom = 1, railW = 224, margin = 32, px = -10, py = -10;
+    bool capture = false, live = false, menu = false, compact = false, plain = false;
+    Fleet demo = examples(), real;
+    Fleet &fleet() { return live ? real : demo; }
+    Prefs prefs, proposed;
+    Page page = Dashboard;
+    Overlay overlay = Closed;
+    int selected = 0, groupId = 0, filter = 0, scroll = 0, limit = 0, detailScroll = 0, detailLimit = 0,
+        section = 0;
+    int sort = -1;
+    bool reverse = false;
+    Host draft;
+    Group groupDraft{};
+    wstring notice, problem, pathInfo;
+    Tick notifyUntil = 0, refreshAt = 0, mockAt = 0;
+    bool okPath = false;
+    struct Input {
+        HWND h = nullptr;
+        wstring value;
+        bool visible = false;
+    };
+    std::array<Input, 7> inputs;
+    HBRUSH editBrush = CreateSolidBrush(RGB(16, 19, 31));
+    HFONT font = nullptr;
+    vector<Hit> hits;
+    int focus = -1, pressed = -1;
+    bool blocking = false, keyboard = false;
+    std::future<Host> pending;
+    monitor::Cancel cancel;
+    int jobHost = 0;
+    monitor::Task task = monitor::Task::Poll;
+    bool verifying = false, discard = false;
+    Tick tick = 0;
+    ~App() {
+        if (cancel)
+            *cancel = true;
+        if (font)
+            DeleteObject(font);
+        DeleteObject(editBrush);
+    }
+    void repaint() {
+        if (window)
+            InvalidateRect(window, nullptr, FALSE);
+    }
+    void toast(wstring s) {
+        notice = s;
+        notifyUntil = now() + 3500;
+        repaint();
+    }
+    void setInput(int i, wstring s) {
+        auto &in = inputs[i];
+        in.value = s;
+        if (in.h)
+            SetWindowTextW(in.h, s.c_str());
+    }
+    void setOverlay(Overlay o) {
+        overlay = o;
+        problem.clear();
+        focus = -1;
+        menu = false;
+        keyboard = false;
+        if (window)
+            SetFocus(window);
+        for (auto &in : inputs)
+            if (in.h)
+                ShowWindow(in.h, SW_HIDE);
+        repaint();
+    }
+    void close() {
+        if (verifying) {
+            abandon();
+            mockAt = 0;
+            verifying = false;
+        }
+        setOverlay(Closed);
+    }
+    void go(Page p, int g = 0) {
+        page = p;
+        groupId = g;
+        scroll = 0;
+        sort = -1;
+        filter = 0;
+        reverse = false;
+        close();
+        setInput(0, L"");
+        if (p == Preferences) {
+            proposed = prefs;
+            setInput(6, prefs.root);
+            pathInfo.clear();
+        }
+    }
+    void showHost(int id, int tab = 0) {
+        selected = id;
+        section = tab;
+        detailScroll = 0;
+        setOverlay(Inspector);
+    }
+    void hostForm(int id = 0) {
+        selected = id;
+        if (id)
+            draft = *fleet().get(id);
+        else {
+            draft = Host{};
+            draft.art = (fleet().nextHost - 1) % 8;
+            draft.watch = split(defaultWatch, L',');
+            if (groupId)
+                draft.groups.insert(groupId);
+        }
+        setOverlay(ServerForm);
+        setInput(1, draft.name);
+        setInput(2, draft.address);
+        setInput(3, draft.user);
+        setInput(4, draft.port);
+        setInput(5, join(draft.watch));
+    }
+    void groupForm(bool edit) {
+        if (!edit && fleet().groups.size() >= 8) {
+            toast(L"The prototype supports up to eight groups.");
+            return;
+        }
+        groupDraft = edit ? *fleet().group(groupId) : Group{0, L"", int(fleet().groups.size()) % 8};
+        setOverlay(GroupForm);
+        setInput(1, groupDraft.name);
+    }
+    void saveGroup() {
+        groupDraft.name = trim(inputs[1].value);
+        if (groupDraft.name.empty() || groupDraft.name.size() > 22) {
+            problem = L"Choose a group name of 1–22 characters.";
+            return;
+        }
+        for (auto &g : fleet().groups)
+            if (g.id != groupDraft.id && lower(g.name) == lower(groupDraft.name)) {
+                problem = L"This group already exists.";
+                return;
+            }
+        if (groupDraft.id)
+            *fleet().group(groupDraft.id) = groupDraft;
+        else {
+            groupDraft.id = fleet().nextGroup++;
+            fleet().groups.push_back(groupDraft);
+        }
+        go(Inventory, groupDraft.id);
+        toast(L"Group saved");
+    }
+    void abandon() {
+        if (cancel)
+            *cancel = true;
+        if (pending.valid()) {
+            discard = true;
+            if (auto *h = real.get(jobHost))
+                h->busy = false;
+        }
+    }
+    void runJob(Host h, monitor::Task which) {
+        jobHost = h.id;
+        task = which;
+        discard = false;
+        cancel = std::make_shared<std::atomic_bool>(false);
+        pending = std::async(std::launch::async, monitor::collect, h, prefs, which, cancel);
+    }
+    void commit(Host h) {
+        h.busy = false;
+        if (h.id)
+            *fleet().get(h.id) = h;
+        else {
+            h.id = fleet().nextHost++;
+            fleet().hosts.insert(fleet().hosts.begin(), h);
+        }
+        verifying = false;
+        go(Inventory);
+        showHost(h.id);
+        toast(live ? L"SSH verified. Monitoring started." : L"Demo check passed. Server saved.");
+    }
+    void saveHost() {
+        if (verifying)
+            return;
+        draft.name = trim(inputs[1].value);
+        draft.address = trim(inputs[2].value);
+        draft.user = trim(inputs[3].value);
+        draft.port = trim(inputs[4].value);
+        draft.watch = split(inputs[5].value, L',');
+        problem = validate(draft, fleet());
+        if (!problem.empty())
+            return;
+        if (live && !toolsReady(prefs)) {
+            problem = L"Select your MSYS2 folder and shell in Settings.";
+            return;
+        }
+        if (live && pending.valid()) {
+            abandon();
+        }
+        Host clean;
+        clean.name = draft.name;
+        clean.id = draft.id;
+        clean.art = draft.art;
+        clean.address = draft.address;
+        clean.watch = draft.watch;
+        clean.user = draft.user;
+        clean.port = draft.port;
+        clean.groups = draft.groups;
+        draft = clean;
+        verifying = true;
+        if (!live)
+            mockAt = now() + 650;
+        if (window)
+            SetFocus(window);
+        repaint();
+    }
+    void refresh(int id = 0) {
+        if (!live)
+            refreshAt = now() + 550;
+        for (auto &h : fleet().hosts)
+            if ((!id || h.id == id) && !h.paused) {
+                if (live) {
+                    h.checked = 0;
+                    h.packageAttempt = 0;
+                } else
+                    h.busy = true;
+            }
+        if (live)
+            toast(L"Checks queued");
+        repaint();
+    }
+    void togglePause(int id) {
+        auto h = fleet().get(id);
+        if (h->busy && live)
+            abandon();
+        h->paused = !h->paused;
+        h->busy = false;
+        if (!h->paused)
+            refresh(id);
+        repaint();
+    }
+    void changeMode() {
+        abandon();
+        live = !live;
+        go(Dashboard);
+    }
+    void update() {
+        Tick t = now();
+        if (t / 1000 != tick / 1000) {
+            tray.sync(fleet(), live);
+            if (window && IsWindowVisible(window))
+                repaint();
+        }
+        tick = t;
+        if (refreshAt && t >= refreshAt) {
+            refreshAt = 0;
+            for (auto &h : demo.hosts)
+                if (h.busy) {
+                    h.checked = t;
+                    h.sample();
+                    h.busy = false;
+                }
+            repaint();
+        }
+        if (mockAt && t >= mockAt) {
+            mockAt = 0;
+            verifying = false;
+            if (draft.address.ends_with(L".invalid"))
+                problem = L"Demo failed. The host could not be resolved.";
+            else {
+                auto previous = demo.get(draft.id);
+                if (previous && previous->address == draft.address) {
+                    auto old = *previous;
+                    old.name = draft.name;
+                    old.groups = draft.groups;
+                    old.user = draft.user;
+                    old.port = draft.port;
+                    old.watch = draft.watch;
+                    old.units.clear();
+                    for (auto &name : draft.watch) {
+                        auto found = std::find_if(previous->units.begin(), previous->units.end(),
+                                                  [&](auto &u) { return u.name == name; });
+                        if (found != previous->units.end())
+                            old.units.push_back(*found);
+                        else
+                            old.units.push_back({name, L"loaded", L"active", L"running"});
+                    }
+                    commit(old);
+                } else {
+                    mockCheck(draft);
+                    commit(draft);
+                }
+            }
+            repaint();
+        }
+        if (pending.valid()) {
+            if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return;
+            Host h = pending.get();
+            cancel.reset();
+            if (!discard && live) {
+                if (task == monitor::Task::Verify) {
+                    verifying = false;
+                    if (h.online()) {
+                        h.checked = 0;
+                        commit(h);
+                    } else
+                        problem = h.reason;
+                } else if (auto *target = real.get(h.id)) {
+                    auto message =
+                        changes(*target, h, task == monitor::Task::Packages, tray.includeUpdates);
+                    // A group can be deleted while a sample is in flight.
+                    h.groups = target->groups;
+                    *target = h;
+                    tray.sync(real, true);
+                    if (tray.enabled && !message.empty())
+                        tray.balloon(L"COSMOS · " + h.name, message);
+                }
+            }
+            discard = false;
+            repaint();
+        }
+        if (!live)
+            return;
+        if (verifying) {
+            runJob(draft, monitor::Task::Verify);
+            return;
+        }
+        for (auto which : {monitor::Task::Poll, monitor::Task::Packages})
+            for (auto &h : real.hosts) {
+                if (h.paused || h.busy)
+                    continue;
+                if (which == monitor::Task::Poll) {
+                    if (h.checked && t - h.checked < 1000ULL * prefs.seconds)
+                        continue;
+                    if (h.state == State::Access && h.checked)
+                        continue;
+                } else if (!h.online() || (h.packageAttempt && t - h.packageAttempt < 3600000))
+                    continue;
+                h.busy = true;
+                runJob(h, which);
+                repaint();
+                return;
+            }
+    }
+    void browse() {
+        ComPtr<IFileOpenDialog> d;
+        if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d))))
+            return;
+        d->SetOptions(FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_DONTADDTORECENT);
+        d->SetTitle(L"Choose the MSYS2 installation folder");
+        ComPtr<IShellItem> item;
+        PWSTR result = nullptr;
+        if (SUCCEEDED(d->Show(window)) && SUCCEEDED(d->GetResult(&item)) &&
+            SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH, &result))) {
+            setInput(6, result);
+            CoTaskMemFree(result);
+            pathInfo.clear();
+        }
+    }
+    void checkPath(bool save) {
+        proposed.root = trim(inputs[6].value);
+        okPath = toolsReady(proposed);
+        pathInfo = okPath ? L"Found ssh.exe and the selected shell."
+                          : L"Choose a local MSYS2 folder containing SSH and the selected shell.";
+        if (save && okPath) {
+            if (live)
+                abandon();
+            prefs = proposed;
+            toast(L"Settings saved for this session.");
+        }
+        repaint();
+    }
+    bool hot(RegionF r) const { return !blocking && inside(r, px, py); }
+    void hit(RegionF r, Action a) {
+        if (!blocking && !capture)
+            hits.push_back({r, std::move(a)});
+    }
+    void avatar(int id, float x, float y, float size) {
+        if (plain)
+            icon(Server, x, y, size * .60f, body);
+        else
+            planet(id, x, y, size);
+    }
+    void invoke(int n) {
+        if (n >= 0 && n < int(hits.size())) {
+            auto action = hits[n].action;
+            action();
+            repaint();
+        }
+    }
+    int locate(float x, float y) const {
+        for (int i = int(hits.size()) - 1; i >= 0; i--)
+            if (inside(hits[i].r, x, y))
+                return i;
+        return -1;
+    }
+    void action(float x, float y, float w, const wstring &label, Icon symbol, Action fn, int style = 0,
+                float h = 38);
+    void input(int i, float x, float y, float w, wstring hint, bool search = false);
+    void sidebar();
+    void header();
+    void summary(float top);
+    void list(float top);
+    void settings();
+    void inspector();
+    void trayOptions();
+    void dialog();
+    void render();
+    void paint();
+    void preview(const wchar_t *filename, int width = 1440, int height = 920);
+    void key(WPARAM code);
+};

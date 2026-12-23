@@ -1,0 +1,93 @@
+name: Release COSMOS
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  authorize:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Verify signed tag and merged release PR
+        if: github.event_name == 'push'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          [[ "$tag" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          repo="repos/$GITHUB_REPOSITORY"
+          ref=$(gh api "$repo/git/ref/tags/$tag")
+          tag_id=$(jq -er '.object | select(.type == "tag") | .sha' <<<"$ref")
+          signed=$(gh api "$repo/git/tags/$tag_id")
+          jq -e --arg sha "$GITHUB_SHA" --arg tag "$tag" \
+            '.verification.verified and .object.sha == $sha and .object.type == "commit" and .tag == $tag' <<<"$signed"
+          prs=$(gh api "$repo/commits/$GITHUB_SHA/pulls")
+          jq -e --arg branch "release/${tag#v}" --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" \
+            'any(.[]; .merged_at != null and .base.ref == "main" and .head.ref == $branch
+            and .head.repo.full_name == $repo and .merge_commit_sha == $sha)' <<<"$prs"
+      - name: Explain manual validation
+        if: github.event_name == 'workflow_dispatch'
+        run: echo "Manual runs build and verify the package without publishing."
+
+  policy:
+    needs: authorize
+    uses: ./.github/workflows/repository-policy.yml
+
+  windows:
+    needs: authorize
+    uses: ./.github/workflows/windows-prototype.yml
+
+  publish:
+    if: github.event_name == 'push' && github.repository == 'kyaulabs/cosmos'
+    needs: [policy, windows]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cosmos-x64-${{ github.run_id }}
+          path: package
+      - name: Verify the artifact and publish one executable
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXPECTED: ${{ needs.windows.outputs.digest }}
+          PRERELEASE: ${{ needs.windows.outputs.prerelease }}
+          VERSION_TAG: ${{ needs.windows.outputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          test "$tag" = "$VERSION_TAG"
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          printf '%s  package/COSMOS.exe\n' "$EXPECTED" | sha256sum --check -
+          case "$PRERELEASE" in
+            true) options=(--prerelease --latest=false) ;;
+            false) options=(--prerelease=false --latest) ;;
+            *) exit 1 ;;
+          esac
+          gh release create "$tag" --verify-tag --draft --title "COSMOS $tag" \
+            --notes-file package/notes.md --prerelease="$PRERELEASE" package/COSMOS.exe
+          gh release download "$tag" --pattern COSMOS.exe --dir verification
+          printf '%s  verification/COSMOS.exe\n' "$EXPECTED" | sha256sum --check -
+          gh release edit "$tag" --draft=false "${options[@]}"
+          gh release view "$tag" --json isDraft,isPrerelease,assets \
+            | jq -e --argjson pre "$PRERELEASE" \
+              '(.isDraft == false) and (.isPrerelease == $pre) and ([.assets[].name] == ["COSMOS.exe"])'
+          echo "Published $tag. Open the main-to-develop back-merge PR using the repository template." >> "$GITHUB_STEP_SUMMARY"
