@@ -9,7 +9,7 @@ Use [Semantic Versioning](https://semver.org/) for the numeric version. The firs
 1. Review changes since the last release and consult `git cliff --bumped-version`. Review the proposed version manually.
 2. Update [version.h](../prototypes/native/src/version.h). Keep the three numeric version components and the four Windows version fields consistent. Leave the fourth field at zero.
 3. Set `COSMOS_PRERELEASE` to 1 for all prototypes. A signed tag such as `v0.0.1` creates a GitHub **prerelease**, excluded from Latest. Stable publication requires a reviewed production build with the flag cleared and the prototype designation removed.
-4. Review the relevant git-cliff entries against the [release template](../.github/RELEASE_TEMPLATE.md). Add a section headed `## X.Y.Z` in [CHANGELOG.md](../CHANGELOG.md). Include installation, limitations and migration notes. The package script adds the exact SHA-256 and versioned verification link.
+4. Prepend a `## X.Y.Z` section to [CHANGELOG.md](../CHANGELOG.md). Follow the previous entry. Separate the highlights paragraph, feature list and upgrade instructions with blank lines. Under `### X.Y.Z commits`, link the relevant git-cliff entries. Review the [release template](../.github/RELEASE_TEMPLATE.md) for changes to platform, compatibility or signing. The package script fills in the tag-specific logo, download, documentation, workflow, comparison and SHA-256.
 5. Run the following commands from the repository root on Windows. Inspect the generated notes and use demo data for the visual review.
 
 ```powershell
@@ -54,7 +54,7 @@ The signed tag starts **Release COSMOS**. A manual run only builds and verifies 
 - Upload only the executable and generated notes to the short-lived CI artifact. The publication job has write access and runs no binary from the artifact.
 - Create a draft, download its executable and verify the hash before publishing. Confirm the release has the expected channel and exactly one application asset.
 
-After publication, verify the public download against the SHA-256 in its notes. If publication stops at a draft, inspect that draft and the failure first. Reuse the verified tag and package when recovering a transient upload error. A code correction needs a new version and a fresh review.
+Review `prototypes/native/build/package/notes.md` before tagging. After publication, verify the public download against the SHA-256 in its notes. For a notes-only correction, render the body with `render_notes` using the original release version, channel, verified **public** asset digest and publication run ID. Edit only the release body and confirm that the tag, asset ID and checksum stayed the same. If publication stops at a draft, inspect that draft and the failure first. Reuse the verified tag and package when recovering a transient upload error. A code correction needs a new version and a fresh review.
 
 ## Back-merge
 
