@@ -66,7 +66,7 @@ enum Icon {
     Database,
     Cloud,
     Layers,
-    Folder,
+    FolderIcon,
     Settings,
     Plus,
     Refresh,
@@ -96,7 +96,7 @@ enum Icon {
     Play,
     Eye
 };
-constexpr Icon groupIcons[] = {Home, Globe, Cube, Chip, Database, Cloud, Layers, Folder};
+constexpr Icon groupIcons[] = {Home, Globe, Cube, Chip, Database, Cloud, Layers, FolderIcon};
 constexpr Color groupColors[] = {cyan, purple, 0x69debe, 0xf4b67a, 0xff92bb, 0x81a2ff, 0xe597ff, 0xc8c988};
 struct Group {
     int id;

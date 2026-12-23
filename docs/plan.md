@@ -2,7 +2,7 @@
 
 Check the Windows tray to decide whether the fleet needs attention. If it does, open one window, identify the affected server and see the evidence. Manage the local inventory without installing a remote agent.
 
-The current prototype runs on Windows. See the [walkthrough](../prototypes/native/README.md) for the build and first-run flow. This document separates behavior you can try today from proposed release work.
+The current prototype runs on Windows. The [Wayland proposal](wayland.md) describes a possible Linux build. See the [walkthrough](../prototypes/native/README.md) for the build and first-run flow. This document separates behavior you can try today from proposed release work.
 
 ## 1. Product decisions
 
@@ -10,7 +10,7 @@ The current prototype runs on Windows. See the [walkthrough](../prototypes/nativ
 | --- | --- | --- |
 | Delivery | One x64 Windows executable with static C++ library linkage and embedded artwork | Keep the same distribution model. Add signed release builds and an import audit. |
 | UI | Win32, Direct2D, DirectWrite, native text fields and folder picker | Add UI Automation, system contrast support and full keyboard navigation. |
-| Data | Separate in-memory demo and live inventories | Save local inventory, settings and bounded history per Windows user. |
+| Data | Per-user settings and separate Demo and Live SSH inventories | Add optional bounded history with a retention policy. |
 | SSH | Existing MSYS2 installation and login shell. Fish is the default. Bash is selectable. | Keep the selector and add diagnostics for the selected shell, agent and trust failures. |
 | Monitoring | Linux identity, running kernel, systemd units, SSH availability and Arch repository packages | Improve freshness, distinguish required units and support opt-in AUR checks. |
 | Management | Add, edit, remove, group, pause, resume and refresh server records | Add bulk assignment, maintenance windows and configuration backup. Keep remote checks read-only. |
@@ -39,7 +39,7 @@ For the design review, try one small window and one maximized window. Compare ho
 
 ## 3. Inventory and connection workflow
 
-1. Start in demo mode for evaluation. Switching to live mode suspends the demo list. Switching back cancels the active live check and stops scheduling live work.
+1. First launch opens Demo. Later launches reopen the saved workspace. Switching to live mode suspends the demo list. Switching back cancels the active live check and stops scheduling live work.
 2. Choose the MSYS2 root and a login shell. Validate the two local executable paths. A successful path check only confirms the files exist.
 3. Enter a display name, SSH alias or address, optional username and optional port. Leaving both overrides blank preserves SSH config decisions. Group membership is many-to-many. A remote VM is one record with two labels.
 4. Choose units to observe. Start with `nftables`, `sshd`, `unbound`, `nginx`, `mariadb`, `postgresql` and `docker`. Each server can have its own list. Accept names with or without the `.service` suffix.
@@ -107,6 +107,7 @@ All paths below are relative to [the native prototype](../prototypes/native/).
 | `src/graphics.hpp`, `src/art.hpp` | Direct2D device resources, DirectWrite, WIC, icons, charts and procedural artwork |
 | `src/views.hpp`, `src/panels.hpp` | Tables, details, forms, settings and layout |
 | `src/model.hpp`, `src/app.hpp` | Inventory, validation, sample data, state transitions and scheduling |
+| `src/profile.hpp` | Profile validation, Windows user protection and local file replacement |
 | `src/monitor.hpp` | Process supervision, SSH arguments, output decoding and structured parsing |
 | `src/tray.hpp` | Badge priority, icon composition, Windows notification area and change detection |
 | `tests/` | Collector fixtures, hidden-window interaction tests and opt-in integration checks |
@@ -115,26 +116,24 @@ The UI thread draws snapshots and accepts edits. A single worker currently seria
 
 **Trust boundary** — Run only the selected local MSYS2 installation. Start its [login environment](https://www.msys2.org/wiki/Launchers/) with a fixed argument-forwarding script. Validate connection fields and unit tokens. Honor the user's existing SSH alias configuration. Use [OpenSSH batch mode and strict host-key checking](https://man.openbsd.org/ssh_config), disable agent and port forwarding for these probes and never accept an unknown or changed host key automatically. The user owns MSYS2 profiles, SSH config and any configured jump hosts. COSMOS stores no private key, GPG material, PIN or SSH password. A key requiring a touch for every signature may make frequent unattended checks impractical. Show that explicitly and allow a slower cadence or pause.
 
-## 7. Proposed local storage
+## 7. Local storage
 
-Keep deployment to one executable. Place user-generated state under `%LOCALAPPDATA%\COSMOS\`, separate from the executable and source tree. Use a versioned UTF-8 settings file, validate before loading, and replace atomically with a last-known-good backup. Keep bounded history separate so a damaged sample cannot lose the inventory.
+Version 0.0.2 saves one versioned [local profile](../prototypes/native/README.md#local-profile) per Windows user. The app resolves Local AppData through Windows, encrypts the profile with DPAPI and flushes a temporary file in the same directory before replacing the saved copy. A failed read leaves the file untouched and starts a temporary Demo session. Preview generation runs without a profile.
 
 | Record | Fields to retain |
 | --- | --- |
-| Settings | Schema version, MSYS2 root, shell, cadence, appearance, per-category notification preferences |
+| Settings | Schema version, workspace, MSYS2 root, shell, cadence, appearance, per-category notification preferences |
 | Group | Stable ID, display name, icon key, order |
 | Server | Stable ID, name, target, optional user and port, group IDs, artwork, pause state and watch rules |
-| Snapshot | Server ID, UTC time, collector ID, state, duration, compact structured result and freshness |
-| Incident | Server and unit IDs, type, opened and resolved times, last notification time |
 
-Keep raw command output, credentials and SSH configuration outside the store. On restart mark previous observations as historical until a fresh probe succeeds. Never copy samples into the live inventory. Make background startup an explicit choice. The current prototype registers no startup task.
+Each workspace supports eight groups and up to 1,024 servers. Validate all records, limits and group references before applying the profile. Live servers start with no observations. Refresh only those that are unpaused when Live SSH is active. Demo regenerates simulated results. Keep credentials, SSH configuration, command output, history and incidents outside the profile. COSMOS registers no startup task.
 
 ## 8. Release sequence and acceptance gates
 
 | Milestone | Acceptance gate |
 | --- | --- |
 | **0 · Design prototype** | Compare both visual treatments, test server and group CRUD, confirm fish login, validate all badge states and try the read-only collector on an authorized Arch host. |
-| **1 · Durable inventory** | Restart without losing edits. Recover from a truncated settings file. A removed or changed host cannot receive a late result from an old job. |
+| **1 · Durable inventory** | Restart without losing edits. Preserve a truncated profile and start safely in Demo. A removed or changed host cannot receive a late result from an old job. |
 | **2 · Reliable checks** | Test offline, blocked authentication, changed host keys, suspend/resume, unsupported Linux tools, aliased units, package failure and slow hosts. Failed checks never erase valid history. |
 | **3 · Alerts and history** | Prove red priority, muted behavior, alert grouping, recovery and Explorer restart. Test several hours in the tray with a touch-required token and a disconnected VPN. |
 | **4 · Release readiness** | Test clean x64 Windows machines, 100–200% DPI, keyboard and screen reader flows, high contrast, resource use and long-running handle counts. Verify the release folder contains only COSMOS.exe and Windows supplies every imported DLL. |

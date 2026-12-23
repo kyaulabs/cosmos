@@ -16,17 +16,17 @@ Use [Semantic Versioning](https://semver.org/) for the numeric version. The firs
 .\prototypes\native\build.cmd
 .\prototypes\native\build.cmd test
 python -B .github/scripts/test_release.py
-python -B .github/scripts/release.py --tag v0.0.1
+python -B .github/scripts/release.py --tag v0.0.2
 ```
 
-Run the [repository checks](setup.md#repository-policy). Keep the package directory, build logs, local SSH details and private signing material out of Git.
+Run the [repository checks](setup.md#repository-policy). The pre-commit hook and CI inspect the index for profile filenames and file markers. Keep user profiles, the package directory, build logs, local SSH details and private signing material out of Git.
 
 ## Review and sign
 
 Use the [maintainer permissions](setup.md#maintainer-checks). After the changes have passed review on `develop`, confirm the version, release branch and tag are unused. The release branch must be named exactly `release/X.Y.Z`. Release metadata may already be present on the reviewed development head.
 
 ```fish
-set version 0.0.1
+set version 0.0.2
 git fetch origin --tags
 git switch --no-track -c release/$version origin/develop
 git push -u origin HEAD

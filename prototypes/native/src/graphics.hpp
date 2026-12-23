@@ -222,7 +222,7 @@ struct Canvas {
             l({{2, 12}, {12, 17}, {22, 12}});
             l({{2, 16}, {12, 21}, {22, 16}});
             break;
-        case Folder:
+        case FolderIcon:
             l({{2, 5}, {9, 5}, {11, 8}, {22, 8}, {22, 20}, {2, 20}, {2, 5}});
             break;
         case Settings: {

@@ -1,5 +1,6 @@
 #pragma once
 #include "monitor.hpp"
+#include "profile.hpp"
 #include "tray.hpp"
 #include "art.hpp"
 #include <functional>
@@ -55,6 +56,39 @@ struct App : Canvas {
     Fleet demo = examples(), real;
     Fleet &fleet() { return live ? real : demo; }
     Prefs prefs, proposed;
+    profile::Store storage;
+    bool openProfile(const wstring &dir) {
+        profile::Options o;
+        if (!storage.open(dir, o, demo, real))
+            return false;
+        proposed = prefs = o.prefs;
+        live = o.live;
+        compact = o.compact;
+        plain = o.plain;
+        tray.enabled = o.alerts;
+        tray.includeUpdates = o.updates;
+        return true;
+    }
+    void persist() {
+        if (capture || storage.blocked || storage.file.empty())
+            return;
+        profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates};
+        do {
+            storage.unsaved = !storage.save(options, demo, real);
+        } while (storage.unsaved && window &&
+                 MessageBoxW(window,
+                             L"COSMOS could not save your changes in %LOCALAPPDATA%\\COSMOS.\n"
+                             L"Cancel keeps them for this session only. Next time, the last saved "
+                             L"workspace and monitoring settings will apply.",
+                             L"COSMOS", MB_RETRYCANCEL | MB_ICONWARNING) == IDRETRY);
+        repaint();
+    }
+    void toggleAlerts() {
+        tray.enabled = !tray.enabled;
+        persist();
+        tray.sync(fleet(), live);
+        repaint();
+    }
     Page page = Dashboard;
     Overlay overlay = Closed;
     int selected = 0, groupId = 0, filter = 0, scroll = 0, limit = 0, detailScroll = 0, detailLimit = 0,
@@ -166,7 +200,7 @@ struct App : Canvas {
         setInput(5, join(draft.watch));
     }
     void groupForm(bool edit) {
-        if (!edit && fleet().groups.size() >= 8) {
+        if (!edit && (fleet().groups.size() >= 8 || fleet().nextGroup >= profile::maxId)) {
             toast(L"The prototype supports up to eight groups.");
             return;
         }
@@ -191,6 +225,7 @@ struct App : Canvas {
             groupDraft.id = fleet().nextGroup++;
             fleet().groups.push_back(groupDraft);
         }
+        persist();
         go(Inventory, groupDraft.id);
         toast(L"Group saved");
     }
@@ -212,20 +247,29 @@ struct App : Canvas {
     }
     void commit(Host h) {
         h.busy = false;
-        if (h.id)
+        if (h.id) {
+            h.paused = fleet().get(h.id)->paused;
             *fleet().get(h.id) = h;
-        else {
+        } else {
             h.id = fleet().nextHost++;
             fleet().hosts.insert(fleet().hosts.begin(), h);
         }
         verifying = false;
+        persist();
         go(Inventory);
         showHost(h.id);
-        toast(live ? L"SSH verified. Monitoring started." : L"Demo check passed. Server saved.");
+        toast(!live      ? L"Demo check passed. Server saved."
+              : h.paused ? L"SSH verified. Monitoring remains paused."
+                         : L"SSH verified. Monitoring started.");
     }
     void saveHost() {
         if (verifying)
             return;
+        if (!draft.id &&
+            (fleet().hosts.size() >= profile::maxHosts || fleet().nextHost >= profile::maxId)) {
+            problem = L"This workspace has reached its server limit.";
+            return;
+        }
         draft.name = trim(inputs[1].value);
         draft.address = trim(inputs[2].value);
         draft.user = trim(inputs[3].value);
@@ -278,6 +322,7 @@ struct App : Canvas {
         if (h->busy && live)
             abandon();
         h->paused = !h->paused;
+        persist();
         h->busy = false;
         if (!h->paused)
             refresh(id);
@@ -286,6 +331,7 @@ struct App : Canvas {
     void changeMode() {
         abandon();
         live = !live;
+        persist();
         go(Dashboard);
     }
     void update() {
@@ -411,7 +457,8 @@ struct App : Canvas {
             if (live)
                 abandon();
             prefs = proposed;
-            toast(L"Settings saved for this session.");
+            persist();
+            toast(L"Settings saved.");
         }
         repaint();
     }
