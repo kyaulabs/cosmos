@@ -1,0 +1,191 @@
+#include "../src/main.cpp"
+#include <cassert>
+#include <cstdio>
+
+// Hidden native window, real EDIT controls and the application's event handlers.
+// No network requests, no credentials, no disk state.
+int main(int argc, char **argv) {
+    require(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
+    {
+        App app;
+        app.init();
+        WNDCLASSW c = {};
+        c.lpfnWndProc = windowProc;
+        c.hInstance = GetModuleHandleW(nullptr);
+        c.lpszClassName = L"CosmosTests";
+        assert(RegisterClassW(&c));
+        auto hwnd = CreateWindowExW(0, c.lpszClassName, L"Test", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0,
+                                    0, 1440, 920, nullptr, nullptr, c.hInstance, &app);
+        assert(hwnd);
+        auto render = [&] {
+            app.paint();
+            assert(!app.hits.empty());
+        };
+        auto click = [&](float x, float y) {
+            assert(app.locate(x, y) >= 0);
+            auto coords = MAKELPARAM(int(x * app.zoom), int(y * app.zoom));
+            SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, coords);
+            SendMessageW(hwnd, WM_LBUTTONUP, 0, coords);
+            render();
+        };
+        auto type = [&](int i, const wchar_t *s) {
+            assert(app.inputs[i].h);
+            SetWindowTextW(app.inputs[i].h, s);
+            assert(app.inputs[i].value == s);
+        };
+        render();
+        click(85, 166);
+        assert(app.page == Inventory);
+        click(app.W - 58, 75);
+        assert(app.overlay == ServerForm);
+        click(app.W / 2 - 218, app.H / 2 - 143);
+        type(1, L"example");
+        type(2, L"example.invalid");
+        type(5, L"sshd, docker.service");
+        click(app.W / 2 - 240, app.H / 2 + 37);
+        click(app.W / 2 + 190, app.H / 2 + 245);
+        assert(app.verifying);
+        app.mockAt = 1;
+        app.update();
+        render();
+        assert(!app.problem.empty() && app.demo.hosts.size() == 8);
+        type(2, L"example.test");
+        app.key(VK_RETURN);
+        app.mockAt = 1;
+        app.update();
+        render();
+        assert(app.demo.hosts.size() == 9 && app.overlay == Inspector);
+        Host *h = app.fleet().get(app.selected);
+        assert(h && h->groups.contains(1) && h->watch.size() == 2 && h->watch[1] == L"docker");
+        click(app.W - 320, 172);
+        assert(h->paused);
+        click(app.W - 320, 172);
+        assert(!h->paused);
+        click(app.W - 120, 172);
+        assert(app.overlay == ServerForm);
+        type(1, L"example-2");
+        app.key(VK_RETURN);
+        app.mockAt = 1;
+        app.update();
+        render();
+        assert(app.demo.hosts.size() == 9 && h->name == L"example-2");
+        click(app.W - 48, 173);
+        assert(app.overlay == RemoveServer);
+        click(app.W / 2 + 193, app.H / 2 + 77);
+        assert(app.demo.hosts.size() == 8);
+        click(187, 333);
+        assert(app.overlay == GroupForm);
+        type(1, L"Lab");
+        app.key(VK_RETURN);
+        render();
+        assert(app.fleet().groups.size() == 5 && app.groupId);
+        click(app.W - 248, 74);
+        assert(app.overlay == GroupForm);
+        click(app.W / 2 - 190, app.H / 2 + 126);
+        assert(app.overlay == RemoveGroup);
+        click(app.W / 2 + 185, app.H / 2 + 77);
+        assert(app.demo.groups.size() == 4);
+        click(86, app.H - 37);
+        assert(app.page == Preferences);
+        click(app.W - 226, 78);
+        assert(app.overlay == TrayOptions);
+        for (auto &icon : app.trayImages)
+            assert(icon);
+        click(app.W / 2 + 235, app.H / 2 + 70);
+        assert(!app.tray.enabled);
+        click(app.W / 2 + 235, app.H / 2 + 70);
+        assert(app.tray.enabled);
+        click(app.W / 2 + 210, app.H / 2 + 210);
+        assert(app.overlay == Closed);
+        click(443, 382);
+        assert(!app.proposed.fish);
+        click(321, 382);
+        assert(app.proposed.fish);
+        click(91, 123);
+        assert(app.page == Dashboard);
+        click(app.W - 80, 294);
+        assert(app.menu);
+        click(app.W - 148, 419);
+        assert(app.filter == 2);
+        type(0, L"umbra");
+        render();
+        click(352, 396);
+        assert(app.overlay == Inspector && app.selected == 6);
+        app.close();
+        render();
+        click(463, 76);
+        assert(app.overlay == Workspace);
+        click(app.W / 2 + 163, app.H / 2 + 102);
+        assert(app.live && app.fleet().hosts.empty());
+        auto fleet = examples();
+        assert(TraySummary(fleet, true).badge == Badge::Offline);
+        auto &down = *fleet.get(6);
+        auto up = down;
+        up.state = State::Online;
+        up.reason.clear();
+        assert(!changes(up, down, false, true).empty());
+        assert(!changes(down, up, false, true).empty());
+        assert(changes(down, down, false, true).empty());
+        down.paused = true;
+        assert(TraySummary(fleet, false).badge == Badge::Attention);
+        auto bad = *fleet.get(3);
+        auto good = bad;
+        mockCheck(good, 6);
+        assert(!changes(bad, good, false, true).empty());
+        assert(!changes(good, bad, false, true).empty());
+        assert(!changes(bad, good, true, true).empty());
+        assert(changes(bad, good, true, false).empty());
+        assert(changes(bad, bad, false, true).empty());
+        fleet.get(3)->paused = fleet.get(7)->paused = true;
+        assert(TraySummary(fleet, false).badge == Badge::Clear);
+        assert(TraySummary(fleet, true).badge == Badge::Attention);
+        for (int size : {16, 20, 24, 32, 48})
+            for (auto state : {Badge::Clear, Badge::Attention, Badge::Offline}) {
+                auto icon = Tray::makeIcon(state, size);
+                assert(icon);
+                ICONINFO info = {};
+                assert(GetIconInfo(icon, &info));
+                auto dc = CreateCompatibleDC(nullptr);
+                auto old = SelectObject(dc, info.hbmColor);
+                auto value = GetPixel(dc, size * 3 / 4, size * 3 / 4);
+                if (state == Badge::Offline)
+                    assert(value == RGB(255, 51, 74));
+                if (state == Badge::Attention)
+                    assert(value == RGB(255, 206, 36));
+                SelectObject(dc, old);
+                DeleteDC(dc);
+                DeleteObject(info.hbmColor);
+                DeleteObject(info.hbmMask);
+                DestroyIcon(icon);
+            }
+        puts("Tray priority, transitions, deduplication and badge pixels passed.");
+        if (argc == 2 && std::string(argv[1]) == "--tray") {
+            auto &tray = app.tray;
+            tray.owner = hwnd;
+            tray.hinted = true;
+            tray.sync(app.demo, false, true);
+            if (!tray.installed) {
+                puts("Explorer tray unavailable.");
+                return 2;
+            }
+            assert(tray.shown == Badge::Offline);
+            tray.sync(fleet, false);
+            assert(tray.shown == Badge::Attention);
+            tray.sync(app.real, true);
+            assert(tray.shown == Badge::Clear);
+            SendMessageW(hwnd, WM_CLOSE, 0, 0);
+            assert(IsWindow(hwnd) && !IsWindowVisible(hwnd) && tray.installed);
+            if (!tray.test()) {
+                puts("Shell declined test notification.");
+                return 3;
+            }
+            puts("Explorer accepted registration, badge transitions, close to tray and a test "
+                 "notification.");
+            Sleep(2500);
+        }
+        DestroyWindow(hwnd);
+        assert(!app.tray.installed);
+    }
+    CoUninitialize();
+    puts("Native form, validation, CRUD, pause, filter, shell and mode tests passed.");
+}

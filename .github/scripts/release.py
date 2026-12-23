@@ -1,0 +1,83 @@
+"""Validate release metadata and prepare a public Windows package without network access."""
+
+import argparse
+import hashlib
+import os
+import re
+import shutil
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+NATIVE = ROOT / "prototypes/native"
+NUMBER = r"(0|[1-9]\d{0,4})"
+VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}", re.ASCII)
+
+
+def metadata(header, tag=None):
+    fields = dict(re.findall(r"^#define COSMOS_(\w+)\s+(.+)$", header, re.MULTILINE))
+    version = fields["VERSION"].strip('"')
+    match = VERSION.fullmatch(version)
+    if not match or any(int(part) > 65535 for part in match.groups()):
+        raise ValueError("Expected SemVer X.Y.Z within Windows resource limits")
+    if fields["VERSION_PARTS"].replace(" ", "") != version.replace(".", ",") + ",0":
+        raise ValueError("Inconsistent Windows file version")
+    if tag is not None and tag != "v" + version:
+        raise ValueError("Tag and executable version disagree")
+    if fields["PRERELEASE"] not in ("0", "1"):
+        raise ValueError("Unknown release channel")
+    return version, fields["PRERELEASE"] == "1"
+
+
+def verify_channel(prototype, product):
+    if not prototype and ("prototype" in product.lower() or "demo data" in product.lower()):
+        raise ValueError("A design prototype cannot be published as stable")
+
+
+def privacy_check(payload):
+    """Reject workstation paths, key material and private IPv4 literals in public artifacts."""
+    for text in (payload.decode("latin1"), payload.decode("utf-16-le", errors="ignore"),
+                 payload[1:].decode("utf-16-le", errors="ignore")):
+        if re.search(r"(?i)(?:[a-z]:[\\/]users[\\/]|[\\/]home[\\/][a-z0-9_]+[\\/]|"
+                     r"-----BEGIN [A-Z ]*PRIVATE KEY|ssh-(?:rsa|ed25519) AAAA|"
+                     r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b)", text):
+            raise ValueError("Possible local data in public artifact")
+
+
+def stage(binary, destination, tag=None):
+    header = (NATIVE / "src/version.h").read_text(encoding="utf-8")
+    version, prototype = metadata(header, tag)
+    verify_channel(prototype, (NATIVE / "src/cosmos.rc").read_text(encoding="utf-8"))
+    content = binary.read_bytes()
+    if not content.startswith(b"MZ"):
+        raise ValueError("Expected a Windows executable")
+    privacy_check(content)
+    digest = hashlib.sha256(content).hexdigest()
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    section = re.search(rf"^## {re.escape(version)}\s*\n(.+?)(?=^## |\Z)", changelog, re.M | re.S)
+    if not section:
+        raise ValueError("Missing versioned notes")
+    notes = section[1].strip()
+    if "{{" in notes or "}}" in notes:
+        raise ValueError("Unfilled release template")
+    channel = "Prerelease" if prototype else "Stable release"
+    notes = (f"**{channel} · Windows x64**\n\n{notes}\n\n"
+             f"SHA-256 for \x60COSMOS.exe\x60\n\n\x60\x60\x60text\n{digest}\n\x60\x60\x60\n\n"
+             f"[Setup and verification](https://github.com/kyaulabs/cosmos/blob/v{version}/"
+             "prototypes/native/README.md)\n")
+    privacy_check(notes.encode())
+    destination.mkdir(exist_ok=True, parents=True)
+    shutil.copyfile(binary, destination / "COSMOS.exe")
+    (destination / "notes.md").write_text(notes, encoding="utf-8", newline="\n")
+    print(f"v{version} | {channel} | SHA-256 {digest}")
+    return version, prototype, digest
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--tag")
+    parser.add_argument("--output", type=Path, default=NATIVE / "build/package")
+    args = parser.parse_args()
+    ver, pre, sha = stage(NATIVE / "dist/COSMOS.exe", args.output, args.tag)
+    if os.environ.get("GITHUB_OUTPUT"):
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            print(f"tag=v{ver}\nprerelease={str(pre).lower()}\ndigest={sha}", file=out)

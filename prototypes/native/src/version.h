@@ -1,0 +1,6 @@
+#define COSMOS_VERSION "0.0.1"
+#define COSMOS_VERSION_PARTS 0,0,1,0
+#define COSMOS_PRERELEASE 1
+
+#define COSMOS_WIDE_IMPL(text) L##text
+#define COSMOS_WIDE(text) COSMOS_WIDE_IMPL(text)

@@ -1,0 +1,61 @@
+# COSMOS
+
+A Windows desktop monitor for Arch Linux servers. This is a working design prototype with two separate workspaces. It opens with sample data and makes no SSH connections until you choose **Live SSH** and add a host.
+
+[Open the product and engineering plan](../../docs/plan.md) · [Overview](preview/overview.png) · [Compact layout](preview/minimal.png) · [Tray and alerts](preview/tray.png)
+
+![COSMOS overview using sample data](preview/overview.png)
+
+## Try it
+
+Run `dist\COSMOS.exe` after [building the prototype](#build-and-test) on x64 Windows. The executable contains the artwork and all application code. It needs no installer, web view, .NET installation or additional VC++ redistributable. Live checks use your own MSYS2 installation.
+
+**This prototype keeps everything in memory.** Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on the tray menu to stop it and discard the session. Reopening the executable while it is already running brings the existing window forward.
+
+1. Open **nebula** to see a failed service on a reachable host. Compare **umbra** to see an offline server. Choose **Updates** in the details panel to review installed and available versions.
+2. Try the **Service issues** card, search for a service, or select a group. Use **+** beside Server groups to create an icon group. Select the group and choose **Edit group** to rename or remove it. Assign a server to multiple groups from its editor.
+3. Try **Add server** in demo mode. A hostname ending in `.invalid` simulates a failed SSH check. Other valid addresses simulate success. No connections are made.
+4. Compare **Settings → Row height** and **Artwork**. Compact and Minimal are independent. **Tray & alerts** previews all three tray icons and can send a local test notification.
+5. To see all the badges in demo mode, pause **umbra** to turn the red badge yellow. Pause **nebula** and **helios**, then turn off **Include pending updates** to clear the badge. Resume **umbra** to restore red.
+
+## Monitor a real machine
+
+1. Under **[Settings](preview/settings.png)**, select your MSYS2 root, normally `C:\msys64`. Choose **fish** (default) or **bash**, click **Check path**, then **Save settings**. Check path verifies the two executables. Authentication happens when a server is tested.
+2. Select **Demo data → Use live SSH** at the top of the window. The live list starts empty. Moving back to Demo suspends live checks.
+3. Choose **[Add server](preview/add-server.png)**. Give the host a name and enter its SSH alias, DNS name or IP. Blank user and port fields inherit SSH configuration. Select groups and edit the comma-separated list of service names.
+4. Choose **Test SSH & save**. The existing MSYS2 SSH setup must trust the host and allow noninteractive public-key authentication. A YubiKey may still require a touch. If the host key is unknown or has changed, verify the fingerprint independently in MSYS2. COSMOS cannot approve a key or enter a PIN for you.
+5. A successful test starts system and service checks. The default interval is one minute. Repository checks run hourly using `checkupdates` from `pacman-contrib` on each Arch host. The prototype does not query the AUR, install packages, change services or deploy a remote agent.
+
+**Offline** means the SSH endpoint was unreachable from this PC. **Access** covers authentication, trust and refused connections. For an access failure, correct the cause and click Refresh to retry. A dash in Updates means there is no current successful result. **Current** means the repository check completed and found no updates.
+
+## Tray behavior
+
+The bottom-right badge always reflects the selected workspace. Red takes priority over yellow. The tooltip includes the workspace name and counts. Left-click to reopen COSMOS. Right-click for Check now, Notifications, Test notification and Exit. Muting alerts leaves the badge active. Windows notification preferences and Do Not Disturb can suppress banners.
+
+| Badge | Meaning |
+| --- | --- |
+| Original icon | No active alerts. Paused and pending hosts do not contribute. |
+| Yellow | A service is inactive or failed, access needs attention, a check failed, or updates are pending when enabled. |
+| Red | At least one monitored SSH endpoint is offline. |
+
+## Controls and previews
+
+Use **Ctrl+F** to search, **Ctrl+N** to add a server, **F5** to request checks, **Esc** to dismiss a panel, and the wheel or Page Up and Page Down to scroll. Click table headings to sort servers. The check-time card sorts by elapsed SSH check time.
+
+[Server details](preview/server.png) · [Services](preview/services.png) · [Packages](preview/updates.png) · [Live mode](preview/live.png) · [Smaller window](preview/compact.png)
+
+## Build and test
+
+Use Visual Studio 2022 C++ Build Tools with the x64 toolchain and a Windows SDK. From PowerShell in this folder, run the following commands.
+
+```powershell
+.\build.cmd
+.\build.cmd test
+.\dist\COSMOS.exe --preview | Out-Null
+```
+
+The release build uses C++20 and [MSVC static linking with /MT](https://learn.microsoft.com/en-us/cpp/build/reference/md-mt-ld-use-run-time-library?view=msvc-170). The build prints its DLL imports. Distribute only `dist\COSMOS.exe`. The runtime never reads the preview PNGs. The preview command writes screenshots into the existing `preview` folder using the same Direct2D drawing code as the window.
+
+The normal tests use local fixtures and a hidden Win32 window. Two extra tests are opt-in. Run `.\build\ui.exe --tray` to briefly register the icon with Explorer and request a Windows test notification. Run `.\build\checks.exe <trusted-ssh-alias>` with a real alias to perform a fish-based SSH test, a systemd query and an Arch repository check. The latter uses the default MSYS2 root.
+
+The original project artwork is unchanged. `art/wordmark.png` is a build-time rasterization of `art/COSMOS.svg` with `rsvg-convert --width 900 --output art/wordmark.png art/COSMOS.svg`. The Windows resource compiler embeds it and `art/blackhole-color.ico`.

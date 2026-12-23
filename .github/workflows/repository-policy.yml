@@ -1,6 +1,7 @@
 name: Repository policy
 
 on:
+  workflow_call:
   pull_request:
   push:
     branches: [main, develop]
@@ -58,4 +59,4 @@ jobs:
           go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
       - name: Lint Markdown
-        run: markdownlint-cli2 --no-modules '*.md' 'docs/**/*.md' '.github/**/*.md'
+        run: markdownlint-cli2 --no-modules '*.md' 'docs/**/*.md' 'adr/**/*.md' 'prototypes/**/*.md' '.github/**/*.md'

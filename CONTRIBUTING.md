@@ -28,6 +28,11 @@ git fetch origin
 git switch -c "fix/$(gh api user --jq .login)-$(openssl rand -hex 3)-empty-input" origin/develop
 ```
 
+For MSYS2 fish, use the [work branch commands](docs/setup.md#work-branches).
+Run `build.cmd` and `build.cmd test` from `prototypes/native` on Windows.
+Keep real hostnames, addresses, SSH configuration and output out of screenshots
+and test fixtures. Use demo data when recording a design change.
+
 Use `<type>/<github-user>-<six-hex-id>-<description>`. Replace `fix` and
 `empty-input` with the relevant type and a short hyphenated description.
 [Install and enable the hooks](docs/setup.md#tools) before committing.
