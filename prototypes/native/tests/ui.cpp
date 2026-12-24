@@ -2,6 +2,73 @@
 #include <cassert>
 #include <cstdio>
 #include "profile.hpp"
+#include "server_edits.hpp"
+
+static void checkTrayMenu(App &app, bool preview) {
+    TrayMenu menu;
+    HIGHCONTRASTW contrast{sizeof(contrast)};
+    SystemParametersInfoW(SPI_GETHIGHCONTRAST, sizeof(contrast), &contrast, 0);
+    bool custom = menu.theme(144);
+    assert(custom == !(contrast.dwFlags & HCF_HIGHCONTRASTON));
+    assert(menu.populate(custom, false, true));
+    assert(GetMenuDefaultItem(menu.handle, FALSE, 0) == 1);
+    assert(GetMenuState(menu.handle, 2, MF_BYCOMMAND) & MF_DISABLED);
+    assert(GetMenuState(menu.handle, 3, MF_BYCOMMAND) & MF_CHECKED);
+    if (!custom)
+        return;
+    assert(GetMenuItemCount(menu.handle) == 5);
+    app.tray.activeMenu = &menu;
+    int width = 294, height = 291;
+    auto dc = CreateCompatibleDC(nullptr);
+    BITMAPINFO info{};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), width, -height, 1, 32};
+    void *bits = nullptr;
+    auto bitmap = CreateDIBSection(dc, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    assert(bitmap && bits);
+    auto old = SelectObject(dc, bitmap);
+    int y = 0;
+    for (UINT id = 1; id <= 5; ++id) {
+        MEASUREITEMSTRUCT measure{};
+        measure.CtlType = ODT_MENU;
+        measure.itemID = id;
+        assert(SendMessageW(app.window, WM_MEASUREITEM, 0, LPARAM(&measure)));
+        assert(measure.itemWidth == 294 && measure.itemHeight == (id == 1 || id == 5 ? 69u : 51u));
+        MENUITEMINFOW item{sizeof(item)};
+        wchar_t label[64]{};
+        item.fMask = MIIM_FTYPE | MIIM_STRING;
+        item.dwTypeData = label;
+        item.cch = 64;
+        assert(GetMenuItemInfoW(menu.handle, id, FALSE, &item));
+        assert((item.fType & MFT_OWNERDRAW) && wstring(label) == TrayMenu::labels[id - 1]);
+        DRAWITEMSTRUCT draw{};
+        draw.CtlType = ODT_MENU;
+        draw.itemID = id;
+        draw.hwndItem = HWND(menu.handle);
+        draw.itemState = id == 2 ? ODS_DISABLED : id == 3 ? ODS_CHECKED | ODS_SELECTED : 0;
+        draw.hDC = dc;
+        draw.rcItem = {0, y, width, y + int(measure.itemHeight)};
+        assert(SendMessageW(app.window, WM_DRAWITEM, 0, LPARAM(&draw)));
+        assert(GetPixel(dc, 1, y + 12) == RGB(20, 23, 35));
+        if (id == 3)
+            assert(GetPixel(dc, 12, y + 24) == RGB(51, 43, 84));
+        y = draw.rcItem.bottom;
+    }
+    assert(y == height);
+    if (preview) {
+        GdiFlush();
+        ComPtr<IWICBitmap> image;
+        require(app.wic->CreateBitmapFromHBITMAP(bitmap, nullptr, WICBitmapIgnoreAlpha, &image));
+        writePreview(app.wic.Get(), image.Get(), L"build/tray-menu.png");
+    }
+    SelectObject(dc, old);
+    DeleteObject(bitmap);
+    DeleteDC(dc);
+    app.tray.activeMenu = nullptr;
+    TrayMenu fallback;
+    assert(fallback.populate(false, true, false));
+    assert(!(GetMenuState(fallback.handle, 2, MF_BYCOMMAND) & MF_DISABLED));
+    assert(!(GetMenuState(fallback.handle, 3, MF_BYCOMMAND) & MF_CHECKED));
+}
 
 // Hidden native window, real EDIT controls and the application's event handlers.
 // No network requests or credentials. Use an isolated synthetic profile.
@@ -9,6 +76,7 @@ int main(int argc, char **argv) {
     require(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
     {
         checkProfiles();
+        checkServerEdits();
         ScratchProfile scratch;
         App app;
         assert(app.openProfile(scratch.dir));
@@ -21,6 +89,7 @@ int main(int argc, char **argv) {
         auto hwnd = CreateWindowExW(0, c.lpszClassName, L"Test", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0,
                                     0, 1440, 920, nullptr, nullptr, c.hInstance, &app);
         assert(hwnd);
+        checkTrayMenu(app, argc == 2 && std::string(argv[1]) == "--menu-preview");
         auto render = [&] {
             app.paint();
             assert(!app.hits.empty());
@@ -82,10 +151,20 @@ int main(int argc, char **argv) {
         assert(app.overlay == ServerForm);
         type(1, L"example-2");
         app.key(VK_RETURN);
-        app.mockAt = 1;
-        app.update();
+        assert(!app.verifying && !app.mockAt && app.overlay == Inspector);
         render();
         assert(app.demo.hosts.size() == 9 && h->name == L"example-2");
+        app.hostForm(h->id);
+        type(2, L"changed.invalid");
+        app.saveHost();
+        assert(app.verifying);
+        app.mockAt = 1;
+        app.update();
+        assert(!app.problem.empty() && h->address == L"example.test");
+        type(2, L"example.test");
+        app.saveHost();
+        assert(!app.verifying && app.overlay == Inspector);
+        render();
         click(app.W - 48, 173);
         assert(app.overlay == RemoveServer);
         click(app.W / 2 + 193, app.H / 2 + 77);

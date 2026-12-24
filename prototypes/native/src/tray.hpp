@@ -95,6 +95,7 @@ inline wstring changes(const Host &before, const Host &after, bool packages, boo
 
 #ifdef _WIN32
 #include "tray_popup.hpp"
+#include "tray_menu.hpp"
 struct Tray {
     static constexpr UINT event = WM_APP + 41, restore = WM_APP + 42;
     UINT recreated = RegisterWindowMessageW(L"TaskbarCreated");
@@ -103,6 +104,7 @@ struct Tray {
     HICON iconHandle = nullptr, large = nullptr;
     Badge shown = Badge::Clear;
     TrayPopup hover;
+    TrayMenu *activeMenu = nullptr;
     std::optional<TraySummary> previous;
     Tick retry = 0;
     NOTIFYICONDATAW data() const {
@@ -240,20 +242,18 @@ struct Tray {
         return balloon(L"COSMOS · Test notification", L"Tray notifications are connected. This is a test.");
     }
     int menu(POINT pos, bool canRefresh) {
-        HMENU popup = CreatePopupMenu();
-        if (!popup)
+        if (activeMenu)
             return 0;
-        AppendMenuW(popup, MF_STRING, 1, L"Open COSMOS");
-        SetMenuDefaultItem(popup, 1, FALSE);
-        AppendMenuW(popup, MF_STRING | (canRefresh ? 0 : MF_GRAYED), 2, L"Check now");
-        AppendMenuW(popup, MF_STRING | (enabled ? MF_CHECKED : 0), 3, L"Notifications");
-        AppendMenuW(popup, MF_STRING, 4, L"Test notification");
-        AppendMenuW(popup, MF_SEPARATOR, 0, nullptr);
-        AppendMenuW(popup, MF_STRING, 5, L"Exit COSMOS");
+        TrayMenu popup;
+        auto source = WindowFromPoint(pos);
+        bool custom = popup.theme(GetDpiForWindow(source ? source : owner));
+        if (!popup.handle || !popup.populate(custom, canRefresh, enabled))
+            return 0;
+        activeMenu = &popup;
         SetForegroundWindow(owner);
-        int id = TrackPopupMenu(popup, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
+        int id = TrackPopupMenu(popup.handle, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
                                 pos.x, pos.y, 0, owner, nullptr);
-        DestroyMenu(popup);
+        activeMenu = nullptr;
         PostMessageW(owner, WM_NULL, 0, 0);
         if (!id) {
             auto n = data();

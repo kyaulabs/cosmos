@@ -440,13 +440,18 @@ struct Window {
                             k.repeat = 0;
                         return;
                     }
-                    if (k.ctrl() && xkb_state_key_get_one_sym(k.state, code) == XKB_KEY_v) {
+                    if (!k.state)
+                        return;
+                    auto symbol = xkb_state_key_get_one_sym(k.state, code);
+                    if (k.ctrl() && symbol == XKB_KEY_v) {
                         self(p).paste();
                         return;
                     }
                     k.press(code);
-                    k.repeat =
-                        k.map && k.interval && xkb_keymap_key_repeats(k.map, code) && !k.ctrl() ? code : 0;
+                    bool repeatable = !k.ctrl() || symbol == XKB_KEY_Left || symbol == XKB_KEY_Right;
+                    k.repeat = repeatable && k.map && k.interval && xkb_keymap_key_repeats(k.map, code)
+                                   ? code
+                                   : 0;
                     k.next = now() + k.delay;
                 },
                 [](void *p, auto *, uint32_t, uint32_t down, uint32_t latched, uint32_t locked,

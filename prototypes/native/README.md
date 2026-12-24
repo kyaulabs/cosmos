@@ -40,13 +40,15 @@ On Windows, if saving fails, retry after checking disk space and folder permissi
 4. Choose **Test SSH & save**. The existing SSH setup must trust the host and allow noninteractive public-key authentication. A YubiKey may still require a touch. If the host key is unknown or has changed, verify the fingerprint independently with your SSH client. COSMOS cannot approve a key or enter a PIN for you.
 5. A successful test starts system and service checks. The default interval is one minute. Repository checks run hourly using `checkupdates` from `pacman-contrib` on each Arch host. The prototype does not query the AUR, install packages, change services or deploy a remote agent.
 
+When editing a server, **Save changes** keeps its history and pause state. User, port and service changes apply on the next check. Only changing **Hostname, IP or SSH alias** switches the button back to **Test SSH & save**. A failed test leaves the saved server unchanged.
+
 **Offline** means the SSH endpoint was unreachable from this PC. **Access** covers authentication, trust and refused connections. For an access failure, correct the cause and click Refresh to retry. A dash in Updates means there is no current successful result. **Current** means the repository check completed and found no updates.
 
 ## Tray behavior
 
 Hover over the tray icon to see the [status card](preview/tray-card.png). It shows online servers out of the total, issues and available updates. The header shows offline and paused counts when present. Paused servers stay in the total but contribute no issues or updates. The card contains no server names or addresses.
 
-The bottom-right badge reflects the selected workspace. Red takes priority over yellow. Left-click to reopen COSMOS. Right-click for Check now, Notifications, Test notification and Exit. Muting alerts leaves the badge active. Desktop notification preferences and Do Not Disturb can suppress banners.
+The bottom-right badge reflects the selected workspace. Red takes priority over yellow. Left-click to reopen COSMOS. Right-click for Check now, Notifications, Test notification and Exit. The [Windows menu](preview/tray-menu.png) uses COSMOS colors unless Windows high contrast is on. Muting alerts leaves the badge active. Desktop notification preferences and Do Not Disturb can suppress banners.
 
 | Badge | Meaning |
 | --- | --- |

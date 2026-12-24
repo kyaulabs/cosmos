@@ -43,7 +43,7 @@ For the design review, try one small window and one maximized window. Compare ho
 2. Choose the MSYS2 root on Windows. Choose the login shell on either platform. Validate the two local executable paths. A successful path check only confirms the files exist.
 3. Enter a display name, SSH alias or address, optional username and optional port. Leaving both overrides blank preserves SSH config decisions. Group membership is many-to-many. A remote VM is one record with two labels.
 4. Choose units to observe. Start with `nftables`, `sshd`, `unbound`, `nginx`, `mariadb`, `postgresql` and `docker`. Each server can have its own list. Accept names with or without the `.service` suffix.
-5. Run a short SSH test and require a Linux response. Preserve the draft on failure. Keep the old record active until an edit passes validation. After success, queue a full probe and the first package check.
+5. Validate every save. Test SSH when adding a server or changing its hostname, IP or SSH alias. Keep the draft on failure. Other edits preserve history and pause state. Apply user, port and service changes at the next check.
 6. Removing a group detaches its label from servers. Removing a server stops its monitoring. Neither action changes the remote machine.
 
 **Proposed refinement** — Move service selection after verification. Detect installed units from the candidate list, then let the user mark each as **Required**, **Observe** or **Ignore**. A required service that disappears deserves an alert. An optional database engine that was never installed should stay quiet. Preserve the distinction between a stopped service and a firewall whose one-shot initialization finished successfully.
@@ -52,7 +52,7 @@ For the design review, try one small window and one maximized window. Compare ho
 
 | Check | Prototype cadence and limits | Interpretation |
 | --- | --- | --- |
-| Add or edit | One attempt, 5 s connect timeout, 15 s total | Require the SSH command marker and Linux kernel response before accepting the record. |
+| Add or change address | One attempt, 5 s connect timeout, 15 s total | Require the SSH command marker and Linux kernel response before accepting the record. |
 | Identity and services | Every 60 s by default, 30 s or 5 min selectable, 20 s total | Collect kernel release, OS name and systemd properties in one session. |
 | Arch repositories | Initially and hourly, 60 s total | Compare installed and available package versions. Preserve the last good snapshot on error. |
 | Manual refresh | Requested on demand | Queue a new health and package check. Skip paused hosts. |
@@ -120,7 +120,7 @@ The UI thread draws snapshots and accepts edits. A single worker currently seria
 
 ## 7. Local storage
 
-Windows saves one versioned [local profile](../prototypes/native/README.md#local-profile) per Windows user. The app resolves Local AppData through Windows, encrypts the profile with DPAPI and flushes a temporary file in the same directory before replacing the saved copy. A failed read leaves the file untouched and starts a temporary Demo session. On Arch, [the Linux profile](wayland.md) uses owner-only permissions and atomic replacement. Preview generation skips profile access on both platforms.
+Windows saves one versioned [local profile](../prototypes/native/README.md#local-profile) per Windows user. The app resolves Local AppData through Windows, encrypts the profile with DPAPI and flushes a temporary file in the same directory before replacing the saved copy. A failed read leaves the file untouched and starts a temporary Demo session. On Arch, [the Linux profile](wayland.md) uses systemd credentials, owner-only permissions and atomic replacement. Preview generation skips profile access on both platforms.
 
 | Record | Fields to retain |
 | --- | --- |

@@ -285,6 +285,44 @@ struct App : Canvas {
         cancel = std::make_shared<std::atomic_bool>(false);
         pending = std::async(std::launch::async, monitor::collect, h, prefs, which, cancel);
     }
+    bool needsVerification() {
+        auto *current = fleet().get(draft.id);
+        return !current || trim(inputs[2].value) != current->address;
+    }
+    void saveDetails(Host &h) {
+        // Discard only work that used superseded SSH options or services.
+        bool loginChanged = h.user != draft.user || h.port != draft.port;
+        if (live && h.busy && jobHost == h.id && (loginChanged || h.watch != draft.watch))
+            abandon();
+        if (loginChanged && h.state == State::Access) {
+            // Allow the next scheduled poll to try the corrected login.
+            h.state = State::Pending;
+            h.reason.clear();
+        }
+        h.name = draft.name;
+        h.groups = draft.groups;
+        h.user = draft.user;
+        h.port = draft.port;
+        if (h.watch != draft.watch) {
+            vector<Unit> units;
+            for (auto &name : draft.watch) {
+                auto old = std::find_if(h.units.begin(), h.units.end(),
+                                        [&](auto &unit) { return unit.name == name; });
+                if (old != h.units.end())
+                    units.push_back(*old);
+                else if (live)
+                    units.push_back({name, {}, {}, {}});
+                else
+                    units.push_back({name, L"loaded", L"active", L"running"});
+            }
+            h.watch = draft.watch;
+            h.units = std::move(units);
+        }
+        persist();
+        go(Inventory);
+        showHost(h.id);
+        toast(L"Server saved.");
+    }
     void commit(Host h) {
         h.busy = false;
         if (h.id) {
@@ -318,6 +356,10 @@ struct App : Canvas {
         problem = validate(draft, fleet());
         if (!problem.empty())
             return;
+        if (!needsVerification()) {
+            saveDetails(*fleet().get(draft.id));
+            return;
+        }
         if (live && !toolsReady(prefs)) {
             problem = L"Check the login shell and SSH client in Settings.";
             return;
@@ -404,28 +446,8 @@ struct App : Canvas {
             if (draft.address.ends_with(L".invalid"))
                 problem = L"Demo failed. The host could not be resolved.";
             else {
-                auto previous = demo.get(draft.id);
-                if (previous && previous->address == draft.address) {
-                    auto old = *previous;
-                    old.name = draft.name;
-                    old.groups = draft.groups;
-                    old.user = draft.user;
-                    old.port = draft.port;
-                    old.watch = draft.watch;
-                    old.units.clear();
-                    for (auto &name : draft.watch) {
-                        auto found = std::find_if(previous->units.begin(), previous->units.end(),
-                                                  [&](auto &u) { return u.name == name; });
-                        if (found != previous->units.end())
-                            old.units.push_back(*found);
-                        else
-                            old.units.push_back({name, L"loaded", L"active", L"running"});
-                    }
-                    commit(old);
-                } else {
-                    mockCheck(draft);
-                    commit(draft);
-                }
+                mockCheck(draft);
+                commit(draft);
             }
             repaint();
         }
@@ -445,7 +467,8 @@ struct App : Canvas {
                 } else if (auto *target = real.get(h.id)) {
                     auto message =
                         changes(*target, h, task == monitor::Task::Packages, tray.includeUpdates);
-                    // A group can be deleted while a sample is in flight.
+                    // Renames and group edits can happen while a sample is in flight.
+                    h.name = target->name;
                     h.groups = target->groups;
                     *target = h;
                     tray.sync(real);
