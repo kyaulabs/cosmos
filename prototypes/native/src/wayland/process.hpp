@@ -87,12 +87,32 @@ inline Result execute(vector<std::string> command, Tick timeout, const Cancel &c
     return {static_cast<unsigned long>(WEXITSTATUS(status)), wide(out.data), wide(err.data),
             int(now() - start)};
 }
+// Plasma may start COSMOS without the agent exported by an interactive terminal.
+// Check *after* login initialization. Never replace a selected socket, start an agent,
+// set IdentityAgent or copy keys. An absent gpgconf leaves the usual OpenSSH defaults.
+inline vector<std::string> loginCommand(const Prefs &p, const std::string &gpgconf) {
+    static constexpr auto fish = R"(if not set -q SSH_AUTH_SOCK; and test -x "$argv[1]"
+    set -l agent ("$argv[1]" --list-dirs agent-ssh-socket 2>/dev/null)
+    if test -S "$agent"
+        set -gx SSH_AUTH_SOCK "$agent"
+    end
+end
+exec $argv[2..])";
+    static constexpr auto bash = R"(if [[ ! -v SSH_AUTH_SOCK && -x "$1" ]]; then
+    if agent=$("$1" --list-dirs agent-ssh-socket 2>/dev/null) && [[ -S "$agent" ]]; then
+        export SSH_AUTH_SOCK="$agent"
+    fi
+fi
+shift
+exec "$@")";
+    return {utf8(shellPath(p)), "-lc", p.fish ? fish : bash, "--", gpgconf, utf8(p.root)};
+}
 inline Result run(const Prefs &p, Host h, Task task, const Cancel &cancel) {
     const Fleet empty;
     if (!validate(h, empty).empty() || !toolsReady(p))
         return {254, L"", L"Check the selected login shell, OpenSSH and connection fields."};
-    vector<std::string> args{utf8(shellPath(p)), "-lc",
-                             p.fish ? "exec /usr/bin/ssh $argv" : "exec /usr/bin/ssh \"$@\"", "--"};
+    // Forward the client filename as data, including any spaces and shell metacharacters.
+    auto args = loginCommand(p, "/usr/bin/gpgconf");
     for (auto &word : sshArguments(h, task))
         args.push_back(utf8(word));
     return execute(std::move(args), timeoutFor(task), cancel);

@@ -7,6 +7,7 @@
 #include <windows.h>
 #else
 #include <unistd.h>
+#include <sys/stat.h>
 #include "wayland/strings.hpp"
 #endif
 #include <algorithm>
@@ -220,7 +221,8 @@ struct Prefs {
 #ifdef _WIN32
     wstring root = L"C:\\msys64";
 #else
-    wstring root = L"/usr";
+    // The shared local-tool setting holds the full client path on Linux.
+    wstring root = L"/bin/ssh";
 #endif
     bool fish = true;
     int seconds = 60;
@@ -248,11 +250,17 @@ inline wstring shellPath(const Prefs &p) {
     return p.fish ? L"/usr/bin/fish" : L"/usr/bin/bash";
 }
 inline bool localRoot(const wstring &s) {
-    return s == L"/usr";
+    return s.size() > 1 && s.front() == L'/' && s.find_first_of(L"\r\n") == wstring::npos &&
+           s.find(L'\0') == wstring::npos && utf8(s).size() < 4096;
+}
+inline bool executableFile(const wstring &path) {
+    auto filename = utf8(path);
+    struct stat attributes{};
+    return localRoot(path) && stat(filename.c_str(), &attributes) == 0 && S_ISREG(attributes.st_mode) &&
+           access(filename.c_str(), X_OK) == 0;
 }
 inline bool toolsReady(const Prefs &p) {
-    return localRoot(p.root) && access("/usr/bin/ssh", X_OK) == 0 &&
-           access(utf8(shellPath(p)).c_str(), X_OK) == 0;
+    return executableFile(p.root) && executableFile(shellPath(p));
 }
 #endif
 inline bool token(const wstring &s, const wstring &extra) {

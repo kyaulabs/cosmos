@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           pacman -Syu --needed --noconfirm git wayland wayland-protocols libxkbcommon cairo pango \
-            freetype2 systemd openssh fish noto-fonts dbus kwin weston mesa python
+            freetype2 systemd openssh fish noto-fonts dbus kwin weston mesa python shared-mime-info desktop-file-utils
           dbus-uuidgen --ensure=/etc/machine-id
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -44,6 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           make -j2 all test preview
+          bash tests/desktop.sh
           test "$(ls -A dist)" = cosmos
           test -x dist/cosmos
           for name in overview server settings tray; do

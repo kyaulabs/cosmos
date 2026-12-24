@@ -495,15 +495,20 @@ struct App : Canvas {
     }
 #endif
     void checkPath(bool save) {
-#ifdef _WIN32
         proposed.root = trim(inputs[6].value);
         okPath = toolsReady(proposed);
+#ifdef _WIN32
         pathInfo = okPath ? L"Found ssh.exe and the selected shell."
                           : L"Choose a local MSYS2 folder containing SSH and the selected shell.";
 #else
-        okPath = toolsReady(proposed);
-        pathInfo = okPath ? L"OpenSSH and the selected login shell are available."
-                          : L"Install openssh and the selected shell before using Live SSH.";
+        if (!localRoot(proposed.root))
+            pathInfo = L"Enter the absolute path to the SSH executable.";
+        else if (!executableFile(proposed.root))
+            pathInfo = L"Choose an existing executable file for SSH.";
+        else if (!okPath)
+            pathInfo = L"The selected login shell is unavailable.";
+        else
+            pathInfo = L"SSH executable and login shell found. Test access when adding a server.";
 #endif
         if (save && okPath) {
             if (live)

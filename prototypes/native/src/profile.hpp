@@ -153,6 +153,11 @@ struct Reader {
             number(1, 1);
             Options o;
             o.prefs.root = string(32767);
+#ifndef _WIN32
+            // Linux 0.0.3 stored a fixed prefix here instead of a client filename.
+            if (o.prefs.root == L"/usr")
+                o.prefs.root = Prefs{}.root;
+#endif
             o.prefs.fish = flag();
             int seconds = number(300);
             if (!localRoot(o.prefs.root) || (seconds != 30 && seconds != 60 && seconds != 300))
