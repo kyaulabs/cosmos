@@ -34,7 +34,7 @@ On Windows, if saving fails, retry after checking disk space and folder permissi
 
 ## Monitor a real machine
 
-1. Under **[Settings](preview/settings.png)**, select your MSYS2 root on Windows, normally `C:\msys64`. Linux uses `/usr/bin/ssh`. Choose **fish** (default) or **bash**, click **Check path** (**Check tools** on Linux), then **Save settings**. This verifies the two executables. Authentication happens when a server is tested.
+1. Under **[Settings](preview/settings.png)**, select your MSYS2 root on Windows, normally `C:\msys64`. On Linux, set the [SSH executable](../../docs/wayland.md) if it differs from `/bin/ssh`. Choose **fish** (default) or **bash**, click **Check path** (**Check tools** on Linux), then **Save settings**. This verifies the two executables. Authentication happens when a server is tested.
 2. Select **Demo data → Use live SSH** at the top of the window. The live list starts empty. Moving back to Demo suspends live checks.
 3. Choose **[Add server](preview/add-server.png)**. Give the host a name and enter its SSH alias, DNS name or IP. Blank user and port fields inherit SSH configuration. Select groups and edit the comma-separated list of service names.
 4. Choose **Test SSH & save**. The existing SSH setup must trust the host and allow noninteractive public-key authentication. A YubiKey may still require a touch. If the host key is unknown or has changed, verify the fingerprint independently with your SSH client. COSMOS cannot approve a key or enter a PIN for you.

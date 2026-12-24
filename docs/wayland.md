@@ -15,7 +15,13 @@ sudo pacman -S --needed wayland libxkbcommon cairo pango freetype2 systemd-libs 
 
 ![COSMOS overview on Wayland with example servers](../prototypes/native/preview/wayland/overview.png)
 
-Open **[Settings](../prototypes/native/preview/wayland/settings.png)**, choose fish or bash and select **Check tools**. Save your settings and switch to **Live SSH**. The [server walkthrough](../prototypes/native/README.md#monitor-a-real-machine) applies with `/usr/bin/ssh` and your normal agent. Verify unfamiliar host keys independently. A hardware key may require a touch for each check.
+To show the COSMOS icon on the executable in Dolphin, move the file to its permanent location and choose **[Settings](../prototypes/native/preview/wayland/settings.png) → Install icon**. This also adds COSMOS to the Plasma application menu. Refresh Dolphin if it already has the folder open.
+
+The same action is available as `./cosmos --install-desktop`. It uses `update-mime-database` from `shared-mime-info` to register only binaries with the COSMOS ELF marker. The launcher, icon and file type live under `$XDG_DATA_HOME` or `~/.local/share`. Run it again after moving the executable to update the launcher. Use `./cosmos --remove-desktop` to remove the integration and keep your profile.
+
+In **Settings**, set **SSH executable** to the absolute path of an OpenSSH-compatible client. The default is `/bin/ssh`. Choose fish or bash, select **Check tools**, then **Save settings**. Checking verifies the files are executable. Authentication happens in **Live SSH** when you [add a server](../prototypes/native/README.md#monitor-a-real-machine). Leave the user and port empty to use the SSH alias defaults. Verify unfamiliar host keys independently. A hardware key may require a touch for each check.
+
+COSMOS respects the SSH agent chosen by your login shell and the `IdentityAgent` setting in OpenSSH. When the shell leaves `SSH_AUTH_SOCK` unset, COSMOS asks `gpgconf` for an existing GnuPG SSH socket. This lets a Plasma launch use a YubiKey even when only an interactive terminal sets up the agent. COSMOS never starts an agent or saves the socket path.
 
 Plasma registers the COSMOS icon through its StatusNotifierWatcher. A red dot means a server is unreachable. Yellow means a check needs attention. Click the icon to reopen the window or right-click for controls, including Exit. Plasma controls banner delivery. A virtual compositor test covers window presentation. Check tray visibility, notifications and fractional scaling on your own desktop.
 
@@ -26,13 +32,16 @@ COSMOS stores both inventories and preferences in `$XDG_CONFIG_HOME/cosmos/profi
 From the repository root on an up-to-date Arch system, install the build dependencies, then build as a regular user.
 
 ```fish
-sudo pacman -S --needed base-devel wayland-protocols systemd dbus
+sudo pacman -S --needed base-devel wayland-protocols systemd dbus shared-mime-info desktop-file-utils
 cd prototypes/native
 make -j2
 make test
+bash tests/desktop.sh
 make preview
 ./dist/cosmos --smoke
 ```
+
+For an optional live check, run `./build/wayland/checks <trusted-ssh-alias>` in fish, replacing the placeholder with your own trusted alias. The check verifies a Linux response without loading a COSMOS profile or printing server details.
 
 Distribute only `dist/cosmos`. The tests use synthetic data and a private D-Bus session. The preview command writes sample PNGs under `build/wayland/preview` without opening a display. Run `--smoke` in Wayland to open a temporary window and wait for the first compositor callback. Both modes skip the user profile and live SSH.
 

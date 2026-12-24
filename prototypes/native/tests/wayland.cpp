@@ -1,6 +1,40 @@
 #define COSMOS_TEST
 #include "../src/wayland/main.cpp"
 #include <cassert>
+#include <sys/socket.h>
+#include <sys/un.h>
+
+static void checkAgent(const std::string &dir) {
+    // Simulate gpgconf and an existing socket without accessing a key or a live agent.
+    auto helper = dir + "/mock-gpgconf";
+    auto out = fopen(helper.c_str(), "wx");
+    assert(out);
+    fputs(R"(#!/bin/sh
+test "$1" = --list-dirs && test "$2" = agent-ssh-socket || exit 1
+printf '%s/agent.sock\n' "${0%/*}"
+)",
+          out);
+    assert(!fclose(out) && !chmod(helper.c_str(), 0700));
+    auto path = dir + "/agent.sock";
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    assert(path.size() < sizeof(addr.sun_path));
+    strcpy(addr.sun_path, path.c_str());
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    assert(fd >= 0 && !bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)));
+    for (bool fish : {false, true}) {
+        auto invocation = monitor::loginCommand(Prefs{L"/bin/printenv", fish}, helper);
+        invocation.push_back("SSH_AUTH_SOCK");
+        invocation.insert(invocation.begin(), {"/usr/bin/env", "-u", "SSH_AUTH_SOCK"});
+        auto result = monitor::execute(invocation, 4000, nullptr);
+        assert(!result.code && trim(result.output).ends_with(wide(path)));
+        invocation.insert(invocation.begin() + 3, "SSH_AUTH_SOCK=existing-selection");
+        result = monitor::execute(invocation, 4000, nullptr);
+        assert(!result.code && trim(result.output).ends_with(L"existing-selection"));
+    }
+    close(fd);
+    assert(!unlink(path.c_str()) && !unlink(helper.c_str()));
+}
 
 static void checkBus() {
     // dbus-run-session supplies a private bus. Never contact a desktop notification service.
@@ -66,6 +100,19 @@ int main() {
     char temp[] = "/tmp/cosmos-test-XXXXXX";
     assert(mkdtemp(temp));
     wstring dir = wide(temp);
+    auto client = dir + L"/ssh $sample; Ω";
+    {
+        // A 0.0.3 Linux profile stored a fixed /usr prefix. Retain the remaining fields.
+        profile::Options legacy, restored;
+        legacy.prefs.root = L"/usr";
+        legacy.prefs.seconds = 300;
+        profile::Writer writer;
+        Fleet sample = examples(), empty;
+        writer.encode(legacy, sample, empty);
+        profile::Reader reader{writer.bytes};
+        assert(reader.decode(restored, sample, empty));
+        assert(restored.prefs.root == L"/bin/ssh" && restored.prefs.seconds == 300);
+    }
     {
         App app;
         app.init();
@@ -113,9 +160,52 @@ int main() {
         assert(app.groupId == 5);
         app.go(Preferences);
         render();
+        assert(app.inputs[6].value == L"/bin/ssh");
+        click(360, 270);
+        assert(app.editing == 6);
+        auto replace = [&](const wstring &path) {
+            app.key(XKB_KEY_a, true, false, L"");
+            app.key(0, false, false, path);
+            assert(app.pathInfo.empty());
+        };
+        for (auto &path : {wstring(L"ssh"), dir, client}) {
+            replace(path);
+            app.checkPath(true);
+            assert(!app.okPath && app.prefs.root == L"/bin/ssh");
+        }
+        auto file = fopen(utf8(client).c_str(), "wx");
+        assert(file);
+        fputs(R"(#!/bin/sh
+test "$1" = "-nT" || exit 41
+while test "$#" -gt 0 && test "$1" != "--"; do shift; done
+test "$#" = 3 && test "$2" = "node.example.test" || exit 42
+case "$3" in
+  *checkupdates*) printf 'COSMOS_START\n'; exit 2 ;;
+  *uname*) printf 'COSMOS_START\nLinux\n6.12\n' ;;
+  *) exit 43 ;;
+esac
+)",
+              file);
+        assert(fclose(file) == 0);
+        app.checkPath(true);
+        assert(!app.okPath);
+        assert(chmod(utf8(client).c_str(), 0700) == 0);
+        app.checkPath(false);
+        assert(app.okPath && app.prefs.root == L"/bin/ssh");
         click(443, 382);
         click(1340, 78);
-        assert(!app.prefs.fish && app.okPath);
+        assert(!app.prefs.fish && app.okPath && app.prefs.root == client);
+        for (bool fish : {false, true}) {
+            auto prefs = app.prefs;
+            prefs.fish = fish;
+            Host h;
+            h.address = L"node.example.test";
+            h.name = L"sample";
+            for (auto task : {monitor::Task::Verify, monitor::Task::Poll, monitor::Task::Packages}) {
+                auto response = monitor::run(prefs, h, task, nullptr);
+                assert(monitor::parse(h, task, response));
+            }
+        }
         app.changeMode();
         assert(!app.storage.unsaved && app.real.hosts.empty());
         App second;
@@ -133,6 +223,9 @@ int main() {
     {
         App app;
         assert(app.openProfile(dir) && app.live && !app.prefs.fish && app.real.hosts.empty());
+        assert(app.prefs.root == client);
+        assert(unlink(utf8(client).c_str()) == 0);
+        assert(!toolsReady(app.prefs));
         assert(app.demo.hosts.front().name == L"fixture Ω" && app.demo.hosts.front().paused);
         assert(app.demo.group(5) && app.demo.group(5)->name == L"Test group");
         assert(!truncate(utf8(app.storage.file).c_str(), 8));
@@ -142,6 +235,7 @@ int main() {
         assert(!app.openProfile(dir) && app.storage.blocked && !app.live);
         assert(unlink(utf8(app.storage.file).c_str()) == 0);
     }
+    checkAgent(temp);
     assert(!rmdir(temp));
     auto result = monitor::execute({"/usr/bin/printf", "%s", "offline fixture"}, 1000, nullptr);
     assert(!result.code && result.output == L"offline fixture");

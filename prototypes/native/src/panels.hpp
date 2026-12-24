@@ -1,5 +1,8 @@
 #pragma once
 #include "views.hpp"
+#ifndef _WIN32
+#include "wayland/desktop.hpp"
+#endif
 
 inline void App::settings() {
     float x = railW + margin, y = H < 800 ? 110.f : 126.f, w = W - margin - x;
@@ -27,16 +30,18 @@ inline void App::settings() {
          : okPath         ? mint
                           : pink);
 #else
+    action(x + w - 178, y + 16, 152, L"Install icon", Box, [this] {
+        auto error = desktop::configure(false);
+        toast(error ? wide(error) : L"Plasma launcher and Dolphin icon installed.");
+    });
     text(L"Linux connection", a + 37, y + 18, w - 80, 34, 19, white, 600);
     text(L"COSMOS uses your existing SSH configuration, known hosts and login shell.", a, y + 57, w - 60,
          24, 14, muted);
-    text(L"System OpenSSH", a, y + 94, 230, 23, 14, body, 600);
-    fill(at(a, y + 124, w - 218, 40), field, 7);
-    text(L"/usr/bin/ssh", a + 12, y + 124, w - 248, 40, 14, body, 400, Start, true);
+    text(L"SSH executable", a, y + 94, 230, 23, 14, body, 600);
+    input(6, a, y + 124, w - 212, L"/bin/ssh");
     action(x + w - 171, y + 125, 145, L"Check tools", Check, [this] { checkPath(false); });
-    text(pathInfo.empty() ? L"Arch Linux  ·  Install openssh and your preferred shell with pacman."
-                          : pathInfo,
-         a, y + 169, w - 55, 22, 13,
+    text(pathInfo.empty() ? L"Use an absolute path to an OpenSSH-compatible client." : pathInfo, a, y + 169,
+         w - 55, 22, 13,
          pathInfo.empty() ? muted
          : okPath         ? mint
                           : pink);
