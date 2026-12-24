@@ -38,9 +38,13 @@ On Windows, if saving fails, retry after checking disk space and folder permissi
 2. Select **Demo data → Use live SSH** at the top of the window. The live list starts empty. Moving back to Demo suspends live checks.
 3. Choose **[Add server](preview/add-server.png)**. Give the host a name and enter its SSH alias, DNS name or IP. Blank user and port fields inherit SSH configuration. Select groups and edit the comma-separated list of service names.
 4. Choose **Test SSH & save**. The existing SSH setup must trust the host and allow noninteractive public-key authentication. A YubiKey may still require a touch. If the host key is unknown or has changed, verify the fingerprint independently with your SSH client. COSMOS cannot approve a key or enter a PIN for you.
-5. A successful test starts system and service checks. The default interval is one minute. Repository checks run hourly using `checkupdates` from `pacman-contrib` on each Arch host. The prototype does not query the AUR, install packages, change services or deploy a remote agent.
+5. A successful test starts system and service checks. In [Settings](preview/settings.png), choose 5, 10, 15 or 30 minutes. The default is 5 minutes. Existing 30-second and 1-minute profiles use 5 minutes on upgrade. Save 5 minutes before returning to v0.0.6, which cannot read longer intervals. Repository checks run hourly using `checkupdates` from `pacman-contrib` on each Arch host. The prototype does not query the AUR, install packages, change services or deploy a remote agent.
 
 When editing a server, **Save changes** keeps its history and pause state. User, port, WireGuard IP and service changes apply on the next check. Only changing **Hostname, IP or SSH alias** switches the button back to **Test SSH & save**. A failed test leaves the saved server unchanged.
+
+Click a column heading in [Services](preview/services.png) or [Updates](preview/updates.png) to sort. Click again to reverse the order. **Checked** starts with the most recent result. Version numbers sort by numeric parts, so 1.9 comes before 1.10.
+
+**Loaded** means systemd recorded a successful one-shot run of `nftables.service` this boot. COSMOS uses the normal SSH account. A later firewall flush or a change in packet counts is outside this check. Missing execution details show **Unknown**, and an unsuccessful run shows **Failed**.
 
 ### WireGuard fallback
 
