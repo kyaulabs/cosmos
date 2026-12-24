@@ -1,21 +1,30 @@
-# COSMOS on Arch Linux
+# COSMOS on Linux
 
-Download [`cosmos` for x86-64](https://github.com/kyaulabs/cosmos/releases) in a KDE Plasma Wayland session. Run `sha256sum cosmos` in the download folder and compare it with the Linux hash in the release notes. Then run the following commands as your desktop user.
-
-```fish
-chmod +x cosmos
-./cosmos
-```
-
-COSMOS opens in Demo on first launch. It uses the system Wayland client and cursor libraries, libxkbcommon, Cairo, Pango, FreeType, libsystemd and the standard C and C++ libraries. A current Arch Plasma installation provides the desktop libraries. Install any missing dependencies and the tools for live checks with pacman.
+Choose a [prerelease](https://github.com/kyaulabs/cosmos/releases) for your x86-64 Plasma Wayland desktop and download its matching `.sha256` file. Run **one** pair of commands in the download folder. Replace the version for later releases.
 
 ```fish
-sudo pacman -S --needed wayland libxkbcommon cairo pango freetype2 systemd-libs openssh fish
+# Arch Linux
+sha256sum -c cosmos-0.0.8-1-x86_64.pkg.tar.zst.sha256
+sudo pacman -U ./cosmos-0.0.8-1-x86_64.pkg.tar.zst
+
+# Ubuntu 26.04
+sha256sum -c cosmos_0.0.8-1ubuntu26.04_amd64.deb.sha256
+sudo apt install ./cosmos_0.0.8-1ubuntu26.04_amd64.deb
+
+# Fedora 43
+sha256sum -c cosmos-0.0.8-1.fc43.x86_64.rpm.sha256
+sudo dnf install ./cosmos-0.0.8-1.fc43.x86_64.rpm
+
+# Fedora 44
+sha256sum -c cosmos-0.0.8-1.fc44.x86_64.rpm.sha256
+sudo dnf install ./cosmos-0.0.8-1.fc44.x86_64.rpm
 ```
+
+Install only after the checksum passes. If you registered a previous portable build, run `./cosmos --remove-desktop` from its folder before switching. Packages install the launcher, icon and executable together. Open COSMOS from Plasma as your regular user. Monitored servers still run Arch Linux.
 
 ![COSMOS overview on Wayland with example servers](../prototypes/native/preview/wayland/overview.png)
 
-To show the COSMOS icon on the executable in Dolphin, move the file to its permanent location and choose **[Settings](../prototypes/native/preview/wayland/settings.png) → Install icon**. This also adds COSMOS to the Plasma application menu. Refresh Dolphin if it already has the folder open.
+For a standalone build only, to show the COSMOS icon on the executable in Dolphin, move the file to its permanent location and choose **[Settings](../prototypes/native/preview/wayland/settings.png) → Install icon**. This also adds COSMOS to the Plasma application menu. Refresh Dolphin if it already has the folder open.
 
 The same action is available as `./cosmos --install-desktop`. It uses `update-mime-database` from `shared-mime-info` to register only binaries with the COSMOS ELF marker. The launcher, icon and file type live under `$XDG_DATA_HOME` or `~/.local/share`. Run it again after moving the executable to update the launcher. Use `./cosmos --remove-desktop` to remove the integration and keep your profile.
 
@@ -42,7 +51,7 @@ If you see **Profile locked**, check that the original account and system are in
 From the repository root on an up-to-date Arch system, install the build dependencies, then build as a regular user.
 
 ```fish
-sudo pacman -S --needed base-devel wayland-protocols systemd dbus shared-mime-info desktop-file-utils
+sudo pacman -S --needed base-devel wayland wayland-protocols libxkbcommon pango cairo freetype2 systemd openssl dbus shared-mime-info desktop-file-utils openssh fish
 cd prototypes/native
 make -j2
 make test
@@ -53,6 +62,6 @@ make preview
 
 For an optional live check, run `./build/wayland/checks <trusted-ssh-alias>` in fish, replacing the placeholder with your own trusted alias. The check verifies a Linux response without loading a COSMOS profile or printing server details.
 
-Distribute only `dist/cosmos`. The tests use synthetic data and a private D-Bus session. The preview command writes sample PNGs under `build/wayland/preview` without opening a display. Run `--smoke` in Wayland to open a temporary window and wait for the first compositor callback. Both modes skip the user profile and live SSH.
+The single executable is `dist/cosmos`. It links the system OpenSSL 3 library for encrypted [server transfers](../prototypes/native/README.md#transfer-servers). The tests use synthetic data and a private D-Bus session. The preview command writes sample PNGs under `build/wayland/preview` without opening a display. Run `--smoke` in Wayland to open a temporary window and wait for the first compositor callback. Both modes skip the user profile and live SSH.
 
 The [Wayland code](../prototypes/native/src/wayland/) handles xdg-shell, shared memory buffers, display scaling, keyboard and pointer input, the tray, local files and child processes. The two builds share the C++ views, icons, state, validation, profile serialization, SSH arguments, service and package parsing, scheduling and alert rules. The Linux application links directly to native libraries and needs no Qt or GTK application framework. In any text field, **Ctrl+Left** and **Ctrl+Right** move by word. Hold **Shift** with either shortcut to extend or shrink the selection. Punctuation separates components in hostnames and paths. Full input method support remains open.

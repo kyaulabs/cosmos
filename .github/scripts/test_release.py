@@ -1,4 +1,9 @@
+import tempfile
 import unittest
+from pathlib import Path
+from zipfile import ZipFile
+from assemble import assemble, downloads, notes
+from release import NATIVE, stage, verify_windows
 from release import metadata, privacy_check, render_notes, verify_channel
 
 SAMPLE = """#define COSMOS_VERSION "0.0.1"
@@ -62,6 +67,33 @@ class Releases(unittest.TestCase):
                 render_notes(version, True, "1" * 64, linux_digest=invalid)
         with self.assertRaises(ValueError):
             render_notes("0.0.2", True, "1" * 64, linux_digest="2" * 64)
+
+    def test_packaged_downloads(self):
+        version, pre = metadata((NATIVE / "src/version.h").read_text())
+        names = [name for _, name in downloads(version).values()]
+        self.assertEqual(len(set(names)), 6)
+        body = notes(version, pre, "1234")
+        self.assertIn(f"cosmos-{version}-SHA256SUMS", body)
+        self.assertNotIn("{{", body)
+        for name in names:
+            self.assertIn(f"/releases/download/v{version}/{name})", body)
+            self.assertIn(f"/releases/download/v{version}/{name}.sha256)", body)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            binary = root / "COSMOS.exe"
+            binary.write_bytes(b"MZtest")
+            stage(binary, root / "portable", "v" + version)
+            path, = (root / "portable").iterdir()
+            self.assertEqual(verify_windows(path), binary.read_bytes())
+            with self.assertRaises(ValueError):
+                assemble(root / "portable", root / "out")
+            with ZipFile(path, "a") as archive:
+                archive.writestr("unexpected", b"data")
+            with self.assertRaises(ValueError):
+                verify_windows(path)
+            binary.write_bytes(b"MZ...COSMOS-PROFILE/2\nprivate")
+            with self.assertRaises(ValueError):
+                stage(binary, root / "unsafe")
 
     def test_linux_payload(self):
         for offset in range(4):

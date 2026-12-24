@@ -12,42 +12,49 @@
 
 ## 📦 Downloads
 
-| Platform | Channel | File |
-| --- | --- | --- |
-| Windows x64 | {{CHANNEL}} | [`COSMOS.exe`](https://github.com/kyaulabs/cosmos/releases/download/v{{VERSION}}/COSMOS.exe){{LINUX_ROW}} |
+**{{CHANNEL}}** · Choose the package for the computer running COSMOS. All desktop builds are x86-64.
 
-{{PACKAGING}}
+{{DOWNLOADS}}
+
+### Verify your download
+
+Download the matching checksum or the [complete checksum list]({{BASE}}/{{SUMS}}). On Linux, run `sha256sum -c <filename>.sha256` with the matching filename. On Windows, compare the result below with the ZIP checksum.
+
+```powershell
+Get-FileHash -Algorithm SHA256 .\{{WINDOWS}}
+```
 
 ## 🛠️ Installation and upgrade
 
 {{UPGRADE}}
 
-On Windows, download the executable and run the following command in PowerShell from the download folder. Compare the result with the SHA-256 below before opening COSMOS.
+**Windows** — Extract the ZIP and run `COSMOS.exe`. There is no installer.
 
-```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\COSMOS.exe
-```
+**Linux** — Run the command for your distribution from the download directory. Then open COSMOS from the Plasma launcher in a Wayland session.
 
-```text
-{{SHA256}}
-```
+| Distribution | Install or upgrade |
+| --- | --- |
+| Arch Linux | `sudo pacman -U ./{{ARCH}}` |
+| Ubuntu 26.04 | `sudo apt install ./{{UBUNTU}}` |
+| Fedora 43 | `sudo dnf install ./{{FC43}}` |
+| Fedora 44 | `sudo dnf install ./{{FC44}}` |
 
-{{LINUX_SETUP}}## 📚 Documentation
+## 📚 Documentation
 
 - [Setup, controls and tray badges](https://github.com/kyaulabs/cosmos/blob/v{{VERSION}}/prototypes/native/README.md)
 - [Monitoring behavior and project plan](https://github.com/kyaulabs/cosmos/blob/v{{VERSION}}/docs/plan.md)
 
 ## ⚠️ Compatibility and known limitations
 
-{{SSH}} Select **fish** (default) or **bash** in Settings. Arch repository checks require `checkupdates` from `pacman-contrib` on the monitored server. A YubiKey that requires a touch for each login may interrupt unattended checks.
+Live SSH uses MSYS2 on Windows and system OpenSSH on Linux. The monitored servers still run Arch Linux. Select **fish** (default) or **bash** in Settings. Arch repository checks require `checkupdates` from `pacman-contrib` on the monitored server. A YubiKey that requires a touch for each login may interrupt unattended checks.
 
 ## 🔒 Security and privacy
 
-COSMOS leaves private keys and PINs with your SSH setup. The signed Git tag identifies the source revision. The Windows executable has no Authenticode signature.
+COSMOS leaves private keys and PINs with your SSH setup. The signed Git tag identifies the source revision. The packages and Windows executable are unsigned.
 
 ## ✅ Validation
 
-The [release workflow]({{CHECKS}}) checks the signed tag, {{VALIDATION}}
+The [release workflow]({{CHECKS}}) checks the signed tag, tests both desktop builds, installs and removes each Linux package in a fresh container and verifies every draft download before publication.
 
 ## 📜 Changelog
 

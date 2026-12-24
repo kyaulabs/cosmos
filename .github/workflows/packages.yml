@@ -3,6 +3,7 @@ name: Native packages
 on:
   workflow_call:
   pull_request:
+    branches: [develop]
   workflow_dispatch:
   push:
     branches: ['feat/**', 'fix/**']
