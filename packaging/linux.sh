@@ -60,16 +60,16 @@ fi
 case "$ID" in
     arch)
         pacman -Syu --needed --noconfirm base-devel wayland wayland-protocols libxkbcommon cairo \
-            pango freetype2 systemd python shared-mime-info desktop-file-utils ;;
+            pango freetype2 systemd openssl python shared-mime-info desktop-file-utils ;;
     ubuntu)
         apt-get update
         apt-get install -y --no-install-recommends build-essential dpkg-dev pkg-config libsystemd-dev \
             libwayland-dev wayland-protocols libxkbcommon-dev libcairo2-dev libpango1.0-dev \
-            libfreetype-dev python3 shared-mime-info desktop-file-utils ;;
+            libfreetype-dev libssl-dev python3 shared-mime-info desktop-file-utils ;;
     fedora)
         dnf install -y gcc-c++ make tar gzip pkgconf-pkg-config rpm-build redhat-rpm-config \
             wayland-devel wayland-protocols-devel libxkbcommon-devel cairo-devel pango-devel \
-            freetype-devel systemd-devel python3 shared-mime-info desktop-file-utils ;;
+            freetype-devel systemd-devel openssl-devel python3 shared-mime-info desktop-file-utils ;;
 esac
 
 cd /tmp

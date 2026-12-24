@@ -118,6 +118,8 @@ void App::key(WPARAM code) {
                 saveHost();
             else if (overlay == GroupForm)
                 saveGroup();
+            else if (overlay == InventoryTransfer)
+                transferServers();
             else if (overlay == Closed && page == Preferences)
                 checkPath(true);
         }
@@ -289,6 +291,8 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             wstring value(GetWindowTextLengthW(h) + 1, 0);
             value.resize(GetWindowTextW(h, value.data(), int(value.size())));
             a.inputs[i].value = value;
+            if (i >= 10 && !value.empty())
+                transfer::clear(value.data(), value.size() * sizeof(wchar_t));
             if (!i)
                 a.scroll = 0;
             if (i == 6)

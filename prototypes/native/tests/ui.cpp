@@ -4,6 +4,7 @@
 #include "profile.hpp"
 #include "server_edits.hpp"
 #include "lists.hpp"
+#include "transfer.hpp"
 
 static void checkTrayMenu(App &app, bool preview) {
     TrayMenu menu;
@@ -152,6 +153,7 @@ int main(int argc, char **argv) {
         };
         checkLists(app, render);
         checkIntervals();
+    checkTransfer();
         render();
         click(85, 166);
         assert(app.page == Inventory);

@@ -17,6 +17,7 @@ inline void App::settings() {
     float a = x + 26;
     icon(Terminal, a + 11, y + 36, 23, purple);
 #ifdef _WIN32
+    action(x + w - 201, y + 16, 175, L"Import / Export", FolderIcon, [this] { transferForm(); });
     text(L"MSYS2 connection", a + 37, y + 18, w - 80, 34, 19, white, 600);
     text(L"COSMOS uses the SSH config, known hosts and YubiKey agent in your login shell.", a, y + 57,
          w - 60, 24, 14, muted);
@@ -30,6 +31,7 @@ inline void App::settings() {
          : okPath         ? mint
                           : pink);
 #else
+    action(x + w - 365, y + 16, 175, L"Import / Export", FolderIcon, [this] { transferForm(); });
     action(x + w - 178, y + 16, 152, L"Install icon", Box, [this] {
         auto error = desktop::configure(false);
         toast(error ? wide(error) : L"Plasma launcher and Dolphin icon installed.");
@@ -119,6 +121,39 @@ inline void App::settings() {
         },
         plain ? 3 : 0);
 }
+inline void App::transferPanel() {
+    float x = floorf((W - 596) / 2), y = floorf((H - 484) / 2), a = x + 28;
+    fill(at(x, y, 596, 484), panel, 14);
+    outline(at(x, y, 596, 484), border, 14);
+    text(L"Transfer servers", a, y + 18, 460, 38, 23, white, 600);
+    icon(Close, x + 557, y + 37, 18, body);
+    hit(at(x + 536, y + 16, 42, 42), [this] { close(); });
+    for (bool out : {true, false})
+        action(a + (out ? 0 : 137), y + 71, 126, out ? L"Export" : L"Import", None, [this, out] {
+            exporting = out;
+            setOverlay(InventoryTransfer);
+        }, exporting == out ? 3 : 0);
+    text(to_wstring(real.hosts.size()) + L" Live SSH servers", a + 285, y + 71, 255, 38, 14, muted, 500, End);
+    text(exporting ? L"Encrypt your Live SSH servers and their groups. Settings stay here."
+                   : L"Add new servers paused. Duplicates are skipped. Settings stay here.",
+         a, y + 122, 540, 26, 14, body);
+    text(L"Server file   ·   ~/ means your home folder", a, y + 168, 540, 24, 14, body, 600);
+    input(9, a, y + 197, 540, L"~/servers.cosmosx");
+    text(L"Passphrase", a, y + 256, 257, 23, 14, body, 600);
+    input(10, a, y + 285, exporting ? 262.f : 540.f, exporting ? L"At least 12 characters" : L"File passphrase");
+    if (exporting) {
+        text(L"Confirm passphrase", a + 278, y + 256, 262, 23, 14, body, 600);
+        input(11, a + 278, y + 285, 262, L"Repeat passphrase");
+    }
+    text(exporting ? L"Use a new filename. You’ll need this passphrase on the other computer."
+                   : L"Only import files from someone you trust. Review servers before resuming.",
+         a, y + 340, 540, 24, 13, muted);
+    text(problem, a, y + 372, 540, 25, 13, pink);
+    action(a + 246, y + 417, 108, L"Cancel", None, [this] { close(); });
+    action(a + 366, y + 417, 174, exporting ? L"Export servers" : L"Import servers", None,
+           [this] { transferServers(); }, 1);
+}
+
 inline void App::trayOptions() {
     float x = floorf((W - 576) / 2), y = floorf((H - 522) / 2), a = x + 30;
     fill(at(x, y, 576, 522), panel, 14);
@@ -493,6 +528,8 @@ inline void App::render() {
             inspector();
         else if (overlay == TrayOptions)
             trayOptions();
+        else if (overlay == InventoryTransfer)
+            transferPanel();
         else
             dialog();
     }

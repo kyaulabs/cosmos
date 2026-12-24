@@ -7,7 +7,7 @@ arch=(x86_64)
 url='https://github.com/kyaulabs/cosmos'
 license=(AGPL-3.0-only OFL-1.1)
 depends=(gcc-libs glibc wayland libxkbcommon cairo pango freetype2 fontconfig glib2
-         systemd systemd-libs openssh fish shared-mime-info hicolor-icon-theme)
+         systemd systemd-libs openssl openssh fish shared-mime-info hicolor-icon-theme)
 options=(!strip !debug)
 
 package() {

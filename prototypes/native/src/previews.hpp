@@ -27,6 +27,8 @@ inline void previews(App &app) {
     app.preview(L"preview/ssh-activity.png");
     app.go(Preferences);
     app.preview(L"preview/settings.png");
+    app.transferForm();
+    app.preview(L"preview/transfer.png");
     app.setOverlay(TrayOptions);
     app.preview(L"preview/tray.png");
     app.go(Services);

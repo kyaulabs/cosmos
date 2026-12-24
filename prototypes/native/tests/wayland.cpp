@@ -6,6 +6,7 @@
 #include <sys/un.h>
 #include "server_edits.hpp"
 #include "lists.hpp"
+#include "transfer.hpp"
 
 static void checkWordNavigation() {
     App app;
@@ -360,6 +361,7 @@ int main() {
         };
         checkLists(app, render);
         checkIntervals();
+    checkTransfer();
         render();
         click(85, 166);
         assert(app.page == Inventory);

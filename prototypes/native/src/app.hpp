@@ -1,6 +1,7 @@
 #pragma once
 #include "monitor.hpp"
 #include "profile.hpp"
+#include "transfer.hpp"
 #include "tray.hpp"
 #include "art.hpp"
 #include <functional>
@@ -29,7 +30,8 @@ enum Overlay {
     RemoveServer,
     RemoveGroup,
     Workspace,
-    TrayOptions
+    TrayOptions,
+    InventoryTransfer
 };
 struct App : Canvas {
     Tray tray;
@@ -124,7 +126,8 @@ struct App : Canvas {
         wstring value;
         bool visible = false;
     };
-    std::array<Input, 9> inputs;
+    std::array<Input, 12> inputs;
+    bool exporting = true;
 #ifdef _WIN32
     HBRUSH editBrush = CreateSolidBrush(RGB(16, 19, 31));
     HFONT font = nullptr;
@@ -171,7 +174,21 @@ struct App : Canvas {
             caret = anchor = s.size();
 #endif
     }
+    void clearPasswords() {
+        for (int i : {10, 11}) {
+            auto &value = inputs[i].value;
+            if (!value.empty())
+                transfer::clear(value.data(), value.size() * sizeof(wchar_t));
+            setInput(i, L"");
+#ifdef _WIN32
+            if (inputs[i].h)
+                SendMessageW(inputs[i].h, EM_EMPTYUNDOBUFFER, 0, 0);
+#endif
+        }
+    }
     void setOverlay(Overlay o) {
+        if (overlay == InventoryTransfer)
+            clearPasswords();
         overlay = o;
         problem.clear();
         focus = -1;
@@ -547,6 +564,58 @@ struct App : Canvas {
         }
     }
 #endif
+    void transferForm() {
+        exporting = !real.hosts.empty();
+        setOverlay(InventoryTransfer);
+        setInput(9, L"~/servers.cosmosx");
+    }
+    void transferServers() {
+        if (capture)
+            return;
+        auto path = transfer::expand(trim(inputs[9].value));
+        auto &password = inputs[10].value;
+        if (path.empty())
+            problem = L"Enter a full path or ~/filename ending in .cosmosx.";
+        else if (password.empty() || (exporting && password.size() < 12))
+            problem = L"Use a passphrase of at least 12 characters.";
+        else if (exporting && password != inputs[11].value)
+            problem = L"The passphrases do not match.";
+        else if (exporting) {
+            if (real.hosts.empty())
+                problem = L"Add a Live SSH server before exporting.";
+            else if (!transfer::writeFile(path, transfer::seal(real, password)))
+                problem = L"Choose a new file in a writable folder. Existing files are kept.";
+            else {
+                close();
+                toast(L"Encrypted server list exported.");
+            }
+        } else {
+            auto file = transfer::readFile(path);
+            auto incoming = transfer::open(file, password);
+            if (file.empty())
+                problem = L"Cannot read this file. Check the path and permissions.";
+            else if (incoming.hosts.empty())
+                problem = L"Wrong passphrase or invalid server file.";
+            else {
+                Fleet candidate = real;
+                int count = transfer::merge(candidate, incoming);
+                profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates};
+                if (count < 0)
+                    problem = L"Not enough room for these servers or groups. Nothing imported.";
+                else if (count && (storage.blocked || !storage.save(options, demo, candidate)))
+                    problem = L"Could not save the local profile. Nothing imported.";
+                else {
+                    real = std::move(candidate);
+                    if (count)
+                        storage.unsaved = false;
+                    close();
+                    toast(to_wstring(count) + L" imported paused   ·   " +
+                          to_wstring(incoming.hosts.size() - count) + L" duplicates skipped");
+                }
+            }
+        }
+        repaint();
+    }
     void checkPath(bool save) {
         proposed.root = trim(inputs[6].value);
         okPath = toolsReady(proposed);
@@ -607,6 +676,7 @@ struct App : Canvas {
     void settings();
     void inspector();
     void trayOptions();
+    void transferPanel();
     void dialog();
     void render();
 #ifdef _WIN32
@@ -614,7 +684,8 @@ struct App : Canvas {
     HWND editHandle(int index) {
         auto &in = inputs[index];
         if (!in.h && window) {
-            in.h = CreateWindowExW(0, L"EDIT", in.value.c_str(), WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0,
+            in.h = CreateWindowExW(0, L"EDIT", in.value.c_str(), WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP |
+                                   (index >= 10 ? ES_PASSWORD : 0), 0,
                                    0, 1, 1, window, (HMENU)(INT_PTR)(500 + index),
                                    GetModuleHandleW(nullptr), nullptr);
             if (in.h)

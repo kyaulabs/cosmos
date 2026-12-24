@@ -39,13 +39,36 @@ struct Options {
 // Version 2 adds a WireGuard IP after each address. Version 3 adds the interval and AUR overrides.
 // Use the oldest compatible format so the default cadence works with earlier profiles.
 // Only explicitly listed configuration fields cross the persistence boundary.
+// Portable inventories use UTF-8. Local profiles retain the native wchar_t representation.
+inline std::string encodeText(const wstring &text) {
+#ifdef _WIN32
+    if (text.empty())
+        return {};
+    int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string bytes(n, 0);
+    if (!n || !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), int(text.size()),
+                                   bytes.data(), n, nullptr, nullptr))
+        return {};
+    return bytes;
+#else
+    return utf8(text);
+#endif
+}
+
 struct Writer {
     vector<uint8_t> bytes;
+    bool portable = false;
     void number(uint32_t n) {
         auto p = reinterpret_cast<const uint8_t *>(&n);
         bytes.insert(bytes.end(), p, p + sizeof(n));
     }
     void string(const wstring &s) {
+        if (portable) {
+            auto encoded = encodeText(s);
+            number(uint32_t(encoded.size()));
+            bytes.insert(bytes.end(), encoded.begin(), encoded.end());
+            return;
+        }
         number(uint32_t(s.size()));
         auto p = reinterpret_cast<const uint8_t *>(s.data());
         bytes.insert(bytes.end(), p, p + s.size() * sizeof(wchar_t));
@@ -108,6 +131,7 @@ struct Writer {
 struct Invalid {};
 struct Reader {
     std::span<const uint8_t> bytes;
+    bool portable = false;
     int number(int high, int low = 0) {
         uint32_t n;
         if (bytes.size() < sizeof(n))
@@ -120,6 +144,24 @@ struct Reader {
     }
     bool flag() { return number(1) != 0; }
     wstring string(int high) {
+        if (portable) {
+            int n = number(high * 4);
+            if (size_t(n) > bytes.size())
+                throw Invalid{};
+            std::string encoded(reinterpret_cast<const char *>(bytes.data()), n);
+            bytes = bytes.subspan(n);
+#ifdef _WIN32
+            wstring value(MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, encoded.data(), n, nullptr, 0), 0);
+            if (n && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, encoded.data(), n, value.data(), int(value.size())))
+                throw Invalid{};
+#else
+            auto value = wide(encoded);
+#endif
+            if (value.size() > size_t(high) || encodeText(value) != encoded ||
+                std::any_of(value.begin(), value.end(), [](wchar_t c) { return c < 32 || c == 127; }))
+                throw Invalid{};
+            return value;
+        }
         int length = number(high);
         size_t size = length * sizeof(wchar_t);
         if (size > bytes.size())

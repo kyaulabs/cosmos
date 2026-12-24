@@ -28,6 +28,10 @@ inline void App::packageLabel(const Package &p, float x, float y, float width) {
 }
 inline void App::input(int i, float x, float y, float w, wstring hint, bool search) {
     auto &in = inputs[i];
+    wstring mask;
+    if (i >= 10)
+        mask.assign(in.value.size(), L'•');
+    const auto &display = i >= 10 ? mask : in.value;
     float height = search ? 36.f : 40.f;
     float extra = search ? 36.f : 12.f;
     auto r = at(x, y, w, height);
@@ -74,15 +78,15 @@ inline void App::input(int i, float x, float y, float w, wstring hint, bool sear
     }
     if (focused) {
         clip(at(x + extra, y, ww, height));
-        int cursor = measure(in.value.substr(0, caret)), other = measure(in.value.substr(0, anchor));
+        int cursor = measure(display.substr(0, caret)), other = measure(display.substr(0, anchor));
         float base = x + extra - max(0.f, cursor - ww + 3);
         fill(at(base + min(cursor, other), y + 7, float(abs(cursor - other)), height - 14), 0x44386b);
-        text(in.value, base, y - 1, float(measure(in.value) + 4), height, 14);
+        text(display, base, y - 1, float(measure(display) + 4), height, 14);
         line(base + cursor, y + 10, base + cursor, y + height - 10, purple, 1.4f);
         unclip();
     } else
 #endif
-        text(in.value.empty() ? hint : in.value, x + extra, y - 1, ww, height, 14,
+        text(display.empty() ? hint : display, x + extra, y - 1, ww, height, 14,
              in.value.empty() ? faint : white);
     if (search && !in.value.empty()) {
         icon(Close, x + w - 17, y + height / 2, 16, body);

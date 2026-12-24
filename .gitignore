@@ -31,5 +31,6 @@ Desktop.ini
 *.local.ini
 *.local.json
 profile.cosmos*
+*.cosmosx
 __pycache__/
 *.pyc
