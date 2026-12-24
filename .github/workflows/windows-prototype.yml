@@ -34,9 +34,19 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Build native prototype
-        shell: cmd
-        run: build.cmd
+      - name: Build, inspect and compress the portable executable
+        shell: pwsh
+        run: |
+          python -B ../../.github/scripts/packer.py windows build
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\build.cmd compact
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B ../../.github/scripts/release.py --output build/unpacked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\build\upx.exe --best --lzma dist\COSMOS.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          .\build\upx.exe -t dist\COSMOS.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
       - name: Test fixtures and hidden desktop controls
         shell: cmd
@@ -53,10 +63,18 @@ jobs:
           New-Item -ItemType Directory -Path (Join-Path $output.FullName 'preview') | Out-Null
           $process = Start-Process -FilePath $files[0].FullName -ArgumentList '--preview' -WorkingDirectory $output.FullName -WindowStyle Hidden -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw 'Offline render failed.' }
-          foreach ($name in 'overview', 'server', 'settings', 'tray', 'tray-card') {
+          foreach ($name in 'overview', 'server', 'security', 'security-panel', 'security-report', 'settings', 'tray', 'tray-card') {
             $image = Get-Item -LiteralPath (Join-Path $output.FullName "preview\$name.png")
             if ($image.Length -eq 0) { throw "Empty preview $name" }
           }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cosmos-preview-windows
+          path: prototypes/native/build/render/preview/*.png
+          retention-days: 2
+          overwrite: true
+          if-no-files-found: error
 
       - name: Check version, privacy and release channel
         id: package

@@ -44,6 +44,8 @@ if [[ $mode == test ]]; then
     cd /tmp/render
     cosmos --preview
     test -s preview/overview.png
+    test -s preview/security-report.png
+    grep -aqF 'UPX!' /usr/bin/cosmos
     case "$ID" in
         arch) pacman -R --noconfirm cosmos ;;
         ubuntu) apt-get remove -y cosmos ;;
@@ -93,8 +95,16 @@ entry="$stage/usr/share/applications/$id.desktop"
 sed -i -e '/^X-COSMOS-Managed=/d' -e 's|^Exec=.*|Exec=/usr/bin/cosmos|' "$entry"
 desktop-file-validate "$entry"
 
+# Extract shared library requirements before packing removes the ELF sections.
+compress_executable() {
+    /upx --best --lzma "$stage/usr/bin/cosmos"
+    /upx -t "$stage/usr/bin/cosmos"
+    test "$("$stage/usr/bin/cosmos" --version)" = "COSMOS $version"
+}
+
 case "$ID" in
     arch)
+        compress_executable
         useradd -m builder
         install -d -o builder /tmp/pkg
         sed "s/@VERSION@/$version/g" packaging/PKGBUILD.in > /tmp/pkg/PKGBUILD
@@ -115,6 +125,7 @@ Description: Desktop monitor for Arch Linux servers over SSH
 CONTROL
         deps=$(dpkg-shlibdeps -O -e"$stage/usr/bin/cosmos")
         [[ $deps == shlibs:Depends=* ]]
+        compress_executable
         cat > "$stage/DEBIAN/control" <<CONTROL
 Package: cosmos
 Version: $version-1ubuntu26.04
@@ -130,7 +141,12 @@ Description: Desktop monitor for Arch Linux servers over SSH
 CONTROL
         dpkg-deb --root-owner-group --build "$stage" "/output/$file" ;;
     fedora)
-        sed "s/@VERSION@/$version/g" packaging/cosmos.spec.in > /tmp/cosmos.spec
+        "$(rpm --eval '%{_rpmconfigdir}')/elfdeps" --requires "$stage/usr/bin/cosmos" |
+            LC_ALL=C sort -u | sed 's/^/Requires: /' > /tmp/cosmos-deps
+        grep -q 'libwayland-client' /tmp/cosmos-deps
+        compress_executable
+        sed -e "s/@VERSION@/$version/g" -e '/^ExclusiveArch:/r /tmp/cosmos-deps' \
+            packaging/cosmos.spec.in > /tmp/cosmos.spec
         rpmbuild -bb --define "_topdir /tmp/rpmbuild" --define "_buildhost localhost" /tmp/cosmos.spec
         install -m644 "/tmp/rpmbuild/RPMS/x86_64/$file" "/output/$file" ;;
 esac

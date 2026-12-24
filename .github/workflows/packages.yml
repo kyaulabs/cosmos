@@ -74,10 +74,11 @@ jobs:
           VERSION: ${{ needs.source.outputs.version }}
         run: |
           set -euo pipefail
+          python3 -B .github/scripts/packer.py linux tools
           mkdir output
           docker pull "$IMAGE"
           script="$PWD/packaging/linux.sh:/linux.sh:ro"
-          docker run --rm -v "$script" -v "$PWD/input:/input:ro" -v "$PWD/output:/output" \
+          docker run --rm -v "$PWD/tools/upx:/upx:ro" -v "$script" -v "$PWD/input:/input:ro" -v "$PWD/output:/output" \
             "$IMAGE" bash /linux.sh build "$VERSION"
           docker run --rm -v "$script" -v "$PWD/output:/input:ro" \
             "$IMAGE" bash /linux.sh test "$VERSION"
