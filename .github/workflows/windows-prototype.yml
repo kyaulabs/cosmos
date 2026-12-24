@@ -1,4 +1,4 @@
-name: Windows prototype
+name: windows
 
 on:
   workflow_call:

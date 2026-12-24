@@ -1,4 +1,4 @@
-name: Linux prototype
+name: linux
 
 on:
   workflow_call:
