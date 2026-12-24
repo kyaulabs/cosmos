@@ -67,16 +67,14 @@ jobs:
           export XDG_RUNTIME_DIR
           XDG_RUNTIME_DIR=$(mktemp -d)
           export QT_QUICK_BACKEND=software LIBGL_ALWAYS_SOFTWARE=1
-          /tmp/kwin_wayland --virtual --socket wayland-cosmos --width 1440 --height 920 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true' EXIT
-          export WAYLAND_DISPLAY=wayland-cosmos
-          for _ in {1..200}; do
-            kill -0 "$pid"
-            if test -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY"; then break; fi
-            sleep 0.1
-          done
-          timeout 20 /tmp/cosmos --smoke
+          # Let KWin start the client when the session is ready and propagate its exit status.
+          log="$XDG_RUNTIME_DIR/frame.log"
+          if ! timeout 90 /tmp/kwin_wayland --virtual --socket wayland-cosmos --width 1440 --height 920 \
+              --exit-with-session "/usr/bin/env WAYLAND_DEBUG=client /tmp/cosmos --smoke" >"$log" 2>&1; then
+            tail -80 "$log"
+            exit 1
+          fi
+          grep -F 'Wayland configure, shared-memory frame and compositor callback passed.' "$log"
           KWIN
 
       - name: Verify ELF, privacy and version
