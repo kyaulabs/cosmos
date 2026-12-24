@@ -1,4 +1,9 @@
-# <img src="prototypes/native/art/COSMOS.svg" width="320" alt="COSMOS">
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset=".github/media/COSMOS-light.svg">
+    <img src="prototypes/native/art/COSMOS.svg" width="320" alt="COSMOS">
+  </picture>
+</h1>
 
 [![policy](https://github.com/kyaulabs/cosmos/actions/workflows/repository-policy.yml/badge.svg?branch=develop)](https://github.com/kyaulabs/cosmos/actions/workflows/repository-policy.yml)
 [![license](https://img.shields.io/github/license/kyaulabs/cosmos?label=license)](LICENSE)
