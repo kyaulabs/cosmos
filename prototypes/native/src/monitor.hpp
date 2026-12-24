@@ -13,7 +13,24 @@
 #include <sys/wait.h>
 #endif
 namespace monitor {
-enum class Task { Verify, Poll, Packages };
+enum class Task { Verify, Poll, Packages, Routine, Extended, Idle };
+
+// Poll combines both sets of checks in one login when their deadlines coincide.
+// Zeroing checked queues a full refresh without changing the package deadline.
+inline Task scheduledTask(const Host &h, const Prefs &prefs, Tick current) {
+    if (h.paused || h.busy || (h.state == State::Access && h.checked))
+        return Task::Idle;
+    bool extended = prefs.securityDue(h.securityAttempt, current);
+    if (prefs.servicesDue(h.checked, current))
+        return !h.checked || extended ? Task::Poll : Task::Routine;
+    if (!h.online())
+        return Task::Idle;
+    // A login edit clears the previous account's results. Wait for the next
+    // service poll to establish a baseline without initiating a login on edit.
+    if (extended && h.securityAttempt)
+        return Task::Extended;
+    return prefs.updatesDue(h.packageAttempt, current) ? Task::Packages : Task::Idle;
+}
 struct Result {
     unsigned long code = 0;
     wstring output, error;
@@ -56,7 +73,9 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
         args.insert(args.end(), {L"-o", L"HostName=" + h.wireguard});
     args.insert(args.end(), {L"--", h.address});
     wstring cmd = L"echo COSMOS_START; ";
-    if (task == Task::Packages) {
+    if (task == Task::Extended) {
+        cmd += extendedQuery;
+    } else if (task == Task::Packages) {
         // checkupdates refreshes a separate pacman database. Exit 2 means no repository upgrades.
         // The separator lets a failing helper leave the official results intact.
         auto helper = h.helper();
@@ -72,7 +91,7 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
         cmd += L"; sh -c 'if command -v paru >/dev/null; then echo COSMOS_HELPER=paru; "
                L"elif command -v yay >/dev/null; then echo COSMOS_HELPER=yay; "
                L"else echo COSMOS_HELPER=none; fi'";
-        if (task == Task::Poll) {
+        if (task == Task::Poll || task == Task::Routine) {
             cmd += L"; env LC_ALL=C systemctl show --no-pager -p Id -p LoadState -p ActiveState -p SubState"
                    L" -p Type -p RemainAfterExit -p Result -p ExecMainCode -p ExecMainStatus"
                    L" -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic nftables.service";
@@ -80,7 +99,11 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
                 if (s != L"nftables")
                     cmd += L" " + s + L".service";
             cmd += L"; ";
-            cmd += protectionQuery;
+            cmd += routineQuery;
+            if (task == Task::Poll) {
+                cmd += L"; ";
+                cmd += extendedQuery;
+            }
             cmd += L"; ";
             cmd += journalQuery;
         }
@@ -89,7 +112,7 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
     return args;
 }
 inline Tick timeoutFor(Task task) {
-    return task == Task::Packages ? 60000 : task == Task::Poll ? 20000 : 15000;
+    return task == Task::Packages ? 60000 : task == Task::Poll || task == Task::Routine ? 20000 : 15000;
 }
 
 #ifdef _WIN32
@@ -296,6 +319,11 @@ inline bool parse(Host &h, Task task, const Result &r) {
     bool ready = mark != lines.end();
     if (ready)
         lines.erase(lines.begin(), mark + 1);
+    if (task == Task::Extended) {
+        if (!ready || r.code != 0)
+            lines.clear();
+        return parseExtended(h, lines, wallNow());
+    }
     if (task == Task::Packages) {
         h.packageAttempt = wallNow();
         auto divider = std::find(lines.begin(), lines.end(), L"COSMOS_AUR");
@@ -383,12 +411,14 @@ inline bool parse(Host &h, Task task, const Result &r) {
         if (u->name == L"nftables")
             nftables[key] = v;
     }
-    if (task == Task::Poll) {
+    if (task == Task::Poll || task == Task::Routine) {
         parseJournal(h, lines);
         auto &firewall = byName[L"nftables"];
         if (firewall.load == L"loaded" && firewall.active == L"inactive")
             firewall.completion = nftablesCompletion(nftables);
-        h.protection = parseProtection(lines, firewall);
+        parseRoutine(h.protection, lines, firewall);
+        if (task == Task::Poll)
+            parseExtended(h, lines, h.checked);
         h.units.clear();
         for (auto &n : h.watch) {
             auto &v = byName[n];
@@ -430,7 +460,7 @@ inline Host collectRoutes(Host h, Task task, const Cancel &stop, Attempt attempt
     }
     // A fallback is still just one sample, one history entry and one alert.
     bool success = parse(h, task, r);
-    if (!success && h.viaWireguard) {
+    if (!success && h.viaWireguard && task != Task::Extended) {
         auto &reason = task == Task::Packages ? h.packageNote : h.reason;
         reason = L"WireGuard: " + reason;
     }

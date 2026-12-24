@@ -214,7 +214,7 @@ struct Host {
     Protection protection;
     vector<SshEvent> sshEvents;
     bool journalAvailable = false, journalLimited = false;
-    Tick checked = 0, lastGood = 0, lastPackages = 0, packageAttempt = 0;
+    Tick checked = 0, lastGood = 0, securityAttempt = 0, lastPackages = 0, packageAttempt = 0;
     vector<int> history;
     int elapsed = 0;
     bool busy = false, paused = false, viaWireguard = false;
@@ -313,7 +313,10 @@ struct Prefs {
 #endif
     bool fish = true;
     int seconds = serviceIntervals.front();
-    int updateHours = 6;
+    int updateHours = 6, securityHours = 1;
+    bool securityDue(Tick lastAttempt, Tick current) const {
+        return !lastAttempt || current < lastAttempt || current - lastAttempt >= 3600000ULL * securityHours;
+    }
     bool servicesDue(Tick checked, Tick current) const {
         return !checked || current < checked || current - checked >= 1000ULL * seconds;
     }
@@ -449,7 +452,7 @@ inline wstring validate(Host &h, const Fleet &f) {
     return L"";
 }
 inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
-    h.checked = h.lastGood = h.lastPackages = h.packageAttempt = wallNow();
+    h.checked = h.lastGood = h.securityAttempt = h.lastPackages = h.packageAttempt = wallNow();
     h.state = State::Online;
     bool unreachable = h.address.ends_with(L".invalid");
     h.viaWireguard = unreachable && !h.wireguard.empty();
