@@ -270,6 +270,8 @@ struct Reader {
     }
 };
 
+#include "observations.hpp"
+
 #ifdef _WIN32
 struct Blob : DATA_BLOB {
     Blob() : DATA_BLOB{} {}
@@ -299,12 +301,35 @@ struct Store {
             return false;
         folder = dir;
         file = dir + L"\\profile.cosmos";
-        monitor::Handle in(CreateFileW(file.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+        Blob plain;
+        blocked = !readProtected(file, plain) ||
+                  (plain.cbData && !Reader{{plain.pbData, plain.cbData}}.decode(options, demo, real));
+        return !blocked;
+    }
+    bool loadCache(Fleet &real) const {
+        Blob plain;
+        return !blocked && readProtected(folder + L"\\observations.cosmos", plain) && plain.cbData &&
+               restoreObservations({plain.pbData, plain.cbData}, real, wallNow());
+    }
+    bool saveCache(const Fleet &real) const {
+        Writer writer;
+        bool ok = observations(writer, real, wallNow()) &&
+                  writeProtected(folder + L"\\observations.cosmos", writer.bytes);
+        SecureZeroMemory(writer.bytes.data(), writer.bytes.size());
+        return ok;
+    }
+    bool save(const Options &options, const Fleet &demo, const Fleet &real) const {
+        Writer writer;
+        writer.encode(options, demo, real);
+        return writeProtected(file, writer.bytes);
+    }
+
+  private:
+    static bool readProtected(const wstring &path, Blob &plain) {
+        monitor::Handle in(CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
                                        FILE_FLAG_OPEN_REPARSE_POINT, nullptr));
-        if (in.h == INVALID_HANDLE_VALUE) {
-            blocked = GetLastError() != ERROR_FILE_NOT_FOUND;
-            return !blocked;
-        }
+        if (in.h == INVALID_HANDLE_VALUE)
+            return GetLastError() == ERROR_FILE_NOT_FOUND;
         constexpr DWORD prefix = sizeof(marker) - 1;
         BY_HANDLE_FILE_INFORMATION info{};
         if (!GetFileInformationByHandle(in.h, &info) ||
@@ -317,24 +342,14 @@ struct Store {
             memcmp(data.data(), marker, prefix))
             return false;
         DATA_BLOB encrypted{read - prefix, data.data() + prefix};
-        Blob plain;
-        if (!CryptUnprotectData(&encrypted, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
-                                &plain) ||
-            plain.cbData > maxBytes)
-            return false;
-        Reader reader{{plain.pbData, plain.cbData}};
-        blocked = !reader.decode(options, demo, real);
-        return !blocked;
+        return CryptUnprotectData(&encrypted, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
+                                  &plain) && plain.cbData && plain.cbData <= maxBytes;
     }
 
-    bool save(const Options &options, const Fleet &demo, const Fleet &real) const {
-        if (blocked || file.empty() || !validDirectory(folder))
+    bool writeProtected(const wstring &path, vector<BYTE> &bytes) const {
+        if (blocked || file.empty() || !validDirectory(folder) || bytes.size() > maxBytes)
             return false;
-        Writer writer;
-        writer.encode(options, demo, real);
-        if (writer.bytes.size() > maxBytes)
-            return false;
-        DATA_BLOB input{DWORD(writer.bytes.size()), writer.bytes.data()};
+        DATA_BLOB input{DWORD(bytes.size()), bytes.data()};
         Blob sealed;
         constexpr DWORD prefix = sizeof(marker) - 1;
         if (!CryptProtectData(&input, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN,
@@ -343,7 +358,7 @@ struct Store {
             return false;
 
         // The old file remains intact until the new ciphertext is flushed and closed.
-        wstring temporary = file + L".tmp";
+        wstring temporary = path + L".tmp";
         bool ok;
         {
             // Remove a stale interrupted write. CREATE_NEW refuses an existing file or link.
@@ -358,7 +373,7 @@ struct Store {
                  WriteFile(out.h, sealed.pbData, sealed.cbData, &n, nullptr) && n == sealed.cbData &&
                  FlushFileBuffers(out.h);
         }
-        if (ok && MoveFileExW(temporary.c_str(), file.c_str(),
+        if (ok && MoveFileExW(temporary.c_str(), path.c_str(),
                               MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
             return true;
         DeleteFileW(temporary.c_str());

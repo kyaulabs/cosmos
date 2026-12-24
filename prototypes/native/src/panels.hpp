@@ -571,7 +571,7 @@ inline void App::render() {
 #endif
     if (keyboard && focus >= 0 && focus < int(hits.size()))
         outline(hits[focus].r, purple, 6, 2);
-    bool warning = storage.blocked || storage.unsaved;
+    bool warning = storage.blocked || storage.unsaved || cacheFailed;
     if ((warning || notifyUntil > now()) && overlay != ServerForm && overlay != GroupForm) {
         float x = (overlay == Inspector ? W - 536 : W) / 2 - 193;
         fill(at(x, H - 74, 386, 46), 0x282540, 9);
@@ -579,6 +579,7 @@ inline void App::render() {
         icon(warning ? Warning : CheckCircle, x + 24, H - 51, 19, warning ? gold : mint);
         wstring message = storage.blocked   ? L"Profile unavailable. Changes are temporary."
                           : storage.unsaved ? L"Unsaved changes. Check local storage."
+                          : cacheFailed     ? L"Could not save monitoring results."
                                             : notice;
 #ifndef _WIN32
         if (storage.protectionFailed)

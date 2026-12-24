@@ -1,0 +1,149 @@
+#pragma once
+// Included inside profile. Observations are optional, encrypted separately from the
+// inventory and never read by the portable transfer or offline preview paths.
+constexpr uint32_t observationFormat = 0x434f5301;
+
+inline bool observations(Writer &out, const Fleet &real, Tick current) {
+    out.portable = true; // Compact UTF-8 strings, including on systems with 32-bit wchar_t.
+    out.number(observationFormat);
+    out.number(uint32_t(real.hosts.size()));
+    auto stamp = [&](Tick value) {
+        out.number(uint32_t(value / 1000000000));
+        out.number(uint32_t(value % 1000000000));
+    };
+    for (const auto &h : real.hosts) {
+        out.number(h.id);
+        out.string(h.address);
+        out.string(h.user);
+        out.string(h.port);
+        out.string(h.wireguard);
+        out.string(h.aurHelper);
+        out.string(join(h.watch, L","));
+        stamp(h.checked);
+        stamp(h.lastGood);
+        stamp(h.lastPackages);
+        stamp(h.packageAttempt);
+        out.number(uint32_t(h.state));
+        out.number(h.elapsed);
+        out.number(h.viaWireguard);
+        out.string(h.os);
+        out.string(h.kernel);
+        out.string(h.detectedHelper);
+        out.number(!h.packageNote.empty());
+        out.number(!h.aurWarning.empty());
+        out.number(uint32_t(h.history.size()));
+        for (int sample : h.history)
+            out.number(sample);
+        out.number(uint32_t(h.units.size()));
+        for (auto &unit : h.units) {
+            out.string(unit.name);
+            out.string(unit.load);
+            out.string(unit.active);
+            out.string(unit.sub);
+            out.number(uint32_t(unit.completion));
+        }
+        out.number(uint32_t(h.packages.size()));
+        for (auto &p : h.packages) {
+            out.string(p.name);
+            out.string(p.from);
+            out.string(p.to);
+            out.number(p.aur);
+            if (out.bytes.size() > maxBytes)
+                return false;
+        }
+        auto keep = [&](auto &e) { return e.occurred && !e.expired(current); };
+        auto count = std::count_if(h.sshEvents.begin(), h.sshEvents.end(), keep);
+        out.number(h.journalAvailable);
+        out.number(h.journalLimited && count == 200);
+        out.number(uint32_t(count));
+        for (auto &e : h.sshEvents) {
+            if (!keep(e))
+                continue;
+            stamp(e.occurred);
+            out.number(e.kind == L"Failed login" ? 1 : e.kind == L"Invalid user" ? 2 : 3);
+            out.string(e.address);
+        }
+        if (out.bytes.size() > maxBytes)
+            return false;
+    }
+    return true;
+}
+
+inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tick current) {
+    Reader in{bytes, true};
+    auto stamp = [&]() {
+        Tick hi = in.number(999999);
+        return hi * 1000000000 + in.number(999999999);
+    };
+    try {
+        in.number(observationFormat, observationFormat);
+        Fleet restored = real;
+        std::set<int> seen;
+        for (int i = in.number(maxHosts); i; --i) {
+            int id = in.number(maxId, 1);
+            if (!seen.insert(id).second)
+                return false;
+            auto *target = restored.get(id);
+            auto address = in.string(253), user = in.string(64), port = in.string(5);
+            auto tunnel = in.string(45), helper = in.string(4), watch = in.string(2048);
+            // Never attach stale data to an edited destination or an imported replacement.
+            bool matches = target && target->address == address && target->user == user &&
+                           target->port == port && target->wireguard == tunnel &&
+                           target->aurHelper == helper && join(target->watch, L",") == watch;
+            Host h = matches ? *target : Host{};
+            h.history.clear();
+            h.units.clear();
+            h.packages.clear();
+            h.sshEvents.clear();
+            h.reason.clear();
+            h.packageNote.clear();
+            h.aurWarning.clear();
+            h.checked = stamp();
+            h.lastGood = stamp();
+            h.lastPackages = stamp();
+            h.packageAttempt = stamp();
+            h.state = State(in.number(int(State::Error)));
+            h.elapsed = in.number(86400000);
+            h.viaWireguard = in.flag();
+            h.os = in.string(1024);
+            h.kernel = in.string(256);
+            h.detectedHelper = in.string(4);
+            if (in.flag())
+                h.packageNote = L"Last package check failed.";
+            if (in.flag())
+                h.aurWarning = L"AUR unavailable";
+            for (int j = in.number(36); j; --j)
+                h.history.push_back(in.number(2));
+            for (int j = in.number(24); j; --j)
+                h.units.push_back({in.string(80), in.string(64), in.string(64), in.string(64),
+                                   Unit::Completion(in.number(int(Unit::Completion::Unknown)))});
+            for (int j = in.number(100000); j; --j)
+                h.packages.push_back({in.string(1024), in.string(1024), in.string(1024), in.flag()});
+            h.journalAvailable = in.flag();
+            h.journalLimited = in.flag();
+            for (int j = in.number(200); j; --j) {
+                Tick when = stamp();
+                int kind = in.number(3, 1);
+                auto ip = in.string(45);
+                if (!when || ipKey(ip).empty())
+                    return false;
+                auto two = [](Tick n) { return to_wstring(100 + n).substr(1); };
+                auto time = two(when / 3600000 % 24) + L":" + two(when / 60000 % 60) + L":" + two(when / 1000 % 60);
+                h.sshEvents.push_back({time, kind == 1 ? L"Failed login" : kind == 2 ? L"Invalid user" : L"Attempt limit",
+                                       ip, when});
+            }
+            if (!matches || h.checked > current || h.lastGood > current ||
+                h.packageAttempt > current || h.lastPackages > current)
+                continue;
+            h.expireEvents(current);
+            h.busy = false;
+            *target = std::move(h);
+        }
+        if (!in.bytes.empty())
+            return false;
+        real = std::move(restored);
+        return true;
+    } catch (Invalid) {
+        return false;
+    }
+}

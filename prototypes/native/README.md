@@ -28,7 +28,8 @@ On Windows, COSMOS saves both inventories separately in `%LOCALAPPDATA%\COSMOS\p
 
 - Click **Save settings** to apply the MSYS2 folder, shell and check interval. Appearance, workspace and alert changes save as you make them.
 - Server edits, service lists, group assignments, group icons and pauses persist. Switching to Demo stops live checks. Leaving **Live SSH** selected resumes checks for unpaused servers at the next launch.
-- COSMOS keeps check results and history in memory. It leaves credentials, private keys and trust decisions with your SSH environment.
+- COSMOS saves the last service states, package results, recent check history and their timestamps in an encrypted file named `observations.cosmos` beside the profile. Treat both files as private. Credentials, keys and trust decisions stay with SSH.
+- The service and update schedules resume independently from each server’s last check. Time spent closed counts toward each interval. Missing or unreadable results trigger new checks for unpaused servers in Live SSH. To discard cached results, exit COSMOS from the tray and remove only `observations.cosmos`.
 
 On Windows, if saving fails, retry after checking disk space and folder permissions. Cancel leaves the latest changes in memory. If COSMOS cannot read the profile, it warns you, opens Demo and preserves the file. To start over, exit from the tray and move the file to a private backup location before reopening COSMOS. Version 0.0.1 had no profile to migrate.
 
@@ -42,9 +43,11 @@ On Windows, if saving fails, retry after checking disk space and folder permissi
 
 Install `pacman-contrib` on each Arch server. `checkupdates` uses a separate pacman database. COSMOS detects `paru`, then `yay`, on the server. The **AUR helper** field shows the detected name. Enter either name to override it, `none` to skip AUR checks or clear it to detect again. The helper queries the AUR from the server and can disclose installed foreign package names to that service. Results carry an **AUR** tag. If the helper fails, the server panel shows a warning and retains valid official updates. COSMOS never installs updates.
 
-Open [SSH activity](preview/ssh-activity.png) on a server to see up to 200 recent failed login, invalid user and attempt limit events. Each row shows UTC time, event type and source IP. One connection can produce several events. These entries alone cannot establish a break-in. COSMOS queries the last 24 hours of the system journal during service checks. The SSH account needs journal access, for example through `systemd-journal`. No usernames or full messages are returned. Summaries stay in memory.
+Open [SSH activity](preview/ssh-activity.png) on a server to see up to 200 recent failed login, invalid user and attempt limit events. Each row shows UTC time, event type and source IP. One connection can produce several events. These entries alone cannot establish a break-in. COSMOS queries the last 24 hours of the system journal during service checks. The SSH account needs journal access, for example through `systemd-journal`. No usernames or full messages are returned. COSMOS encrypts these summaries locally and removes events older than 24 hours when running or next opened. Server exports exclude them.
 
 When editing a server, **Save changes** keeps its history and pause state. User, port, WireGuard IP and service changes apply on the next check. Only changing **Hostname, IP or SSH alias** switches the button back to **Test SSH & save**. A failed test leaves the saved server unchanged.
+
+Overview and Servers list Remote before Local, then Bare metal before Virtual machines within each location. Each set sorts A–Z by display name. Servers missing a group in either category sort last in that category. Click a column heading to override this order. Leaving the view resets the sort.
 
 Click a column heading in [Services](preview/services.png) or [Updates](preview/updates.png) to sort. Click again to reverse the order. **Checked** starts with the most recent result. Version numbers sort by numeric parts, so 1.9 comes before 1.10.
 

@@ -20,6 +20,19 @@ static void checkLists(App &app, auto render) {
         app.invoke(id);
         render();
     };
+    hosts[0].groups = {1, 4};
+    hosts[1].groups = {2, 3};
+    app.go(Inventory);
+    render();
+    float x = app.railW + app.margin + 46, y = app.H < 800 ? 185.f : 213.f;
+    click(x, y + 46);
+    assert(app.overlay == Inspector && app.selected == 2);
+    app.close();
+    render();
+    click(x, y);
+    click(x, y + 46);
+    assert(app.sort == 0 && app.selected == 1);
+    app.close();
     const float columns[] = {.1f, .35f, .55f, .75f, .91f};
     const int first[][5] = {{2, 1, 2, 2, 2}, {2, 1, 2, 1, 1}};
     for (auto page : {Services, Updates}) {
@@ -47,6 +60,21 @@ static void checkLists(App &app, auto render) {
         click(left + 25, header + 46);
         assert(app.selected == 2 && app.inputs[0].value == L"Beta");
         assert(app.filter == (page == Services ? 1 : 0));
+    }
+    app.demo = examples();
+    app.go(Inventory);
+    render();
+    // Remove each first row after opening it so the same test works at both viewport sizes.
+    app.demo.hosts[2].name = L"nebula";
+    app.demo.hosts[4].name = L"Vega";
+    app.demo.hosts[5].groups.clear();
+    app.demo.hosts[5].name = L"Aardvark";
+    for (int expected : {7, 3, 5, 1, 4, 2, 8, 6}) {
+        render();
+        click(x, y + 46);
+        assert(app.overlay == Inspector && app.selected == expected);
+        app.close();
+        std::erase_if(app.demo.hosts, [&](auto &h) { return h.id == expected; });
     }
     app.demo = std::move(original);
     app.go(Preferences);

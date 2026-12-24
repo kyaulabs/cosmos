@@ -85,7 +85,7 @@ Use [checkupdates from pacman-contrib](https://man.archlinux.org/man/extra/pacma
 
 Use the detected [paru](https://github.com/Morganamilo/paru) or [yay](https://github.com/Jguer/yay) helper for AUR-only queries. Allow per-server overrides or disabling the query. Deduplicate by package name and keep official updates visible when the helper fails.
 
-Filter SSH journal entries on the server. Limit the view to the latest 200 matching events in 24 hours. Distinguish unavailable data from an empty journal. Keep timestamps, categories and source IPs in memory only.
+Filter SSH journal entries on the server. Limit the view to the latest 200 matching events in 24 hours. Distinguish unavailable data from an empty journal. Encrypt timestamps, categories and source IPs in the local results cache. Drop expired entries at startup and while running. Exclude the cache from server transfers.
 
 ## 5. Tray and notification design
 
@@ -134,7 +134,7 @@ Windows saves one versioned [local profile](../prototypes/native/README.md#local
 | Group | Stable ID, display name, icon key, order |
 | Server | Stable ID, name, target, optional user and port, group IDs, artwork, pause state and watch rules |
 
-Each workspace supports eight groups and up to 1,024 servers. Validate all records, limits and group references before applying the profile. Live servers start with no observations. Refresh only those that are unpaused when Live SSH is active. Demo regenerates simulated results. Keep credentials, SSH configuration, command output, history and incidents outside the profile. COSMOS registers no startup task.
+Each workspace supports eight groups and up to 1,024 servers. Validate all records, limits and group references before applying the profile. Restore each server’s most recent results from a separate encrypted cache when its connection and monitoring configuration still match. Resume the service and package schedules from their own timestamps. Only refresh due, unpaused servers while Live SSH is active. Demo regenerates simulated results. Keep credentials, SSH configuration, command output, history and incidents outside the profile. COSMOS registers no startup task.
 
 ## 8. Release sequence and acceptance gates
 
