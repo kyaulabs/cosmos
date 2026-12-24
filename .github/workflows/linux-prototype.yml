@@ -59,12 +59,15 @@ jobs:
           set -euo pipefail
           useradd -m cosmos-test
           install -m755 prototypes/native/dist/cosmos /tmp/cosmos
+          # The packaged compositor requests scheduling privileges unavailable in a CI container.
+          # Use a plain unprivileged copy for the virtual output.
+          install -m755 /usr/bin/kwin_wayland /tmp/kwin_wayland
           cd /tmp
           runuser -u cosmos-test -- dbus-run-session -- bash -eu <<'KWIN'
           export XDG_RUNTIME_DIR
           XDG_RUNTIME_DIR=$(mktemp -d)
           export QT_QUICK_BACKEND=software LIBGL_ALWAYS_SOFTWARE=1
-          kwin_wayland --virtual --socket wayland-cosmos --width 1440 --height 920 &
+          /tmp/kwin_wayland --virtual --socket wayland-cosmos --width 1440 --height 920 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true' EXIT
           export WAYLAND_DISPLAY=wayland-cosmos
