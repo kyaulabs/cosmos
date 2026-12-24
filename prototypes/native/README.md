@@ -44,7 +44,7 @@ On Windows, if saving fails, retry after checking disk space and folder permissi
 
 ## Tray behavior
 
-The bottom-right badge always reflects the selected workspace. Red takes priority over yellow. The tooltip includes the workspace name and counts. Left-click to reopen COSMOS. Right-click for Check now, Notifications, Test notification and Exit. Muting alerts leaves the badge active. Desktop notification preferences and Do Not Disturb can suppress banners.
+The bottom-right badge always reflects the selected workspace. Red takes priority over yellow. The tooltip shows the online count out of all servers, the issue count and available updates. Paused servers stay in the total and appear in parentheses when present. Left-click to reopen COSMOS. Right-click for Check now, Notifications, Test notification and Exit. Muting alerts leaves the badge active. Desktop notification preferences and Do Not Disturb can suppress banners.
 
 | Badge | Meaning |
 | --- | --- |

@@ -173,7 +173,7 @@ inline void App::trayOptions() {
     toggle(y + 359, L"Include pending updates in the badge and alerts", tray.includeUpdates, [this] {
         tray.includeUpdates = !tray.includeUpdates;
         persist();
-        tray.sync(fleet(), live);
+        tray.sync(fleet());
     });
     text(!problem.empty() ? problem
                           : L"Demo servers affect the badge only. System settings control banners.",

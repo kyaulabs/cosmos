@@ -535,7 +535,7 @@ struct Window {
                 return 0;
             if (!app.openProfile(profile::directory()) && app.storage.inUse)
                 throw std::runtime_error("The local COSMOS profile is already open.");
-            app.tray.sync(app.fleet(), app.live, true);
+            app.tray.sync(app.fleet(), true);
         }
         show();
         auto deadline = now() + 10000;

@@ -57,7 +57,7 @@ static void checkBus() {
     Tray tray;
     int triggered = 0;
     tray.action = [&](int id) { triggered = id; };
-    tray.sync(examples(), false, true);
+    tray.sync(examples(), true);
     assert(tray.shown == Badge::Offline && tray.connect() && tray.bus);
     auto drain = [&] {
         while (sd_bus_process(watch, nullptr) > 0) {
@@ -81,8 +81,41 @@ static void checkBus() {
     };
     std::string dest = "org.cosmos.Monitor";
     assert(request({"get-property", dest, Tray::path, Tray::item, "IconPixmap"}).starts_with(L"a(iiay) 5"));
-    assert(request({"get-property", dest, Tray::path, Tray::item, "ToolTip"}).find(L"COSMOS") !=
-           wstring::npos);
+    auto checkTip = [&](const std::string &body) {
+        assert(tray.tooltip == body);
+        auto value = request({"get-property", dest, Tray::path, Tray::item, "ToolTip"});
+        assert(value.find(L"\"COSMOS\" \"Online: ") != wstring::npos);
+        assert(value.find(L"COSMOS") == value.rfind(L"COSMOS"));
+    };
+    Fleet fleet;
+    tray.sync(fleet);
+    checkTip("Online: 0/0\nIssue: 0\nUpdates: 0");
+    Host sample;
+    sample.state = State::Online;
+    sample.units.push_back({L"nginx", L"loaded", L"failed", L"failed"});
+    sample.lastPackages = 1;
+    sample.packages.resize(144);
+    fleet.hosts.push_back(sample);
+    tray.sync(fleet);
+    checkTip("Online: 1/1\nIssue: 1\nUpdates: 144");
+    sample.paused = true;
+    fleet.hosts.push_back(sample);
+    tray.sync(fleet);
+    checkTip("Online: 1/2 (1 paused)\nIssue: 1\nUpdates: 144");
+    auto revision = tray.revision;
+    tray.enabled = false;
+    tray.sync(fleet);
+    assert(tray.revision > revision);
+    checkTip("Online: 1/2 (1 paused)\nIssue: 1\nUpdates: 144");
+    fleet.hosts.front().paused = true;
+    tray.sync(fleet);
+    checkTip("Online: 0/2 (2 paused)\nIssue: 0\nUpdates: 0");
+    fleet.hosts.front().paused = false;
+    fleet.hosts.back().paused = false;
+    fleet.hosts.back().state = State::Offline;
+    tray.sync(fleet);
+    assert(tray.shown == Badge::Offline);
+    checkTip("Online: 1/2\nIssue: 1\nUpdates: 144");
     assert(request({"call", dest, "/Menu", Tray::menu, "GetLayout", "iias", "0", "1", "0"})
                .find(L"Exit COSMOS") != wstring::npos);
     request({"call", dest, Tray::path, Tray::item, "Activate", "ii", "0", "0"});
