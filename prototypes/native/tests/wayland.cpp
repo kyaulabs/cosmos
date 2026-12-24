@@ -120,7 +120,7 @@ static void checkRemoteQueries(const std::string &dir) {
         fputs(body, f);
         assert(!fclose(f) && !chmod(path.c_str(), 0700));
     };
-    stub("journalctl", R"(echo '2026-01-01T08:31:22+0000 sshd-session[10]: Failed password for example from 192.0.2.5 port 22 ssh2'
+    stub("journalctl", R"(echo '2026-01-01T08:31:22+00:00 sshd-session[10]: Failed password for example from 192.0.2.5 port 22 ssh2'
 echo '2026-01-01T08:20:01+0000 sshd[11]: Invalid user sample from 2001:db8::1 port 2222'
 )");
     stub("checkupdates", "exit 2\n");
