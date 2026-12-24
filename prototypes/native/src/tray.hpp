@@ -2,12 +2,12 @@
 #include "model.hpp"
 #ifdef _WIN32
 #include <shellapi.h>
-#else
-#include "graphics.hpp"
 #endif
+#include <optional>
 
 enum class Badge { Clear, Attention, Offline };
 struct TraySummary {
+    bool operator==(const TraySummary &) const = default;
     Badge badge = Badge::Clear;
     int online = 0, offline = 0, issues = 0, updates = 0, paused = 0, total = 0;
     TraySummary(const Fleet &f, bool countUpdates) {
@@ -47,6 +47,8 @@ struct TraySummary {
     // Explorer takes one string. Plasma receives the title separately.
     wstring tip() const { return L"COSMOS\n" + tooltipBody(); }
 };
+
+#include "tray_card.hpp"
 
 // A successful first sample establishes the baseline. Compare only consecutive
 // available values, so an SSH failure cannot masquerade as a service recovery.
@@ -92,6 +94,7 @@ inline wstring changes(const Host &before, const Host &after, bool packages, boo
 }
 
 #ifdef _WIN32
+#include "tray_popup.hpp"
 struct Tray {
     static constexpr UINT event = WM_APP + 41, restore = WM_APP + 42;
     UINT recreated = RegisterWindowMessageW(L"TaskbarCreated");
@@ -99,7 +102,8 @@ struct Tray {
     bool installed = false, enabled = true, includeUpdates = true, hinted = false;
     HICON iconHandle = nullptr, large = nullptr;
     Badge shown = Badge::Clear;
-    wstring lastTip;
+    TrayPopup hover;
+    std::optional<TraySummary> previous;
     Tick retry = 0;
     NOTIFYICONDATAW data() const {
         NOTIFYICONDATAW n = {};
@@ -169,6 +173,7 @@ struct Tray {
         return composed;
     }
     void remove() {
+        hover.close();
         if (installed) {
             auto n = data();
             Shell_NotifyIconW(NIM_DELETE, &n);
@@ -186,10 +191,10 @@ struct Tray {
             return;
         TraySummary summary(f, includeUpdates);
         auto tip = summary.tip();
-        if (!force && installed && lastTip == tip && summary.badge == shown)
+        if (!force && installed && previous == summary)
             return;
         auto n = data();
-        n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
+        n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         n.uCallbackMessage = event;
         wcscpy_s(n.szTip, tip.substr(0, 127).c_str());
         auto fresh = makeIcon(summary.badge, GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()));
@@ -213,7 +218,8 @@ struct Tray {
         if (iconHandle)
             DestroyIcon(iconHandle);
         iconHandle = fresh;
-        lastTip = tip;
+        previous = summary;
+        hover.update(summary);
         shown = summary.badge;
         installed = true;
     }
@@ -221,7 +227,7 @@ struct Tray {
         if (!installed || message.empty())
             return false;
         auto n = data();
-        n.uFlags = NIF_INFO | NIF_SHOWTIP;
+        n.uFlags = NIF_INFO;
         wcscpy_s(n.szInfoTitle, title.substr(0, 63).c_str());
         wcscpy_s(n.szInfo, message.substr(0, 255).c_str());
         if (!large)

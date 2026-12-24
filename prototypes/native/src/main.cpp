@@ -1,5 +1,13 @@
 #include "previews.hpp"
 
+static void writePreview(IWICImagingFactory *wic, IWICBitmap *bitmap, const wchar_t *filename);
+
+static void previewTrayCard(const TraySummary &summary) {
+    TrayCard card;
+    auto image = renderTrayCard(card, summary, 192);
+    writePreview(card.wic.Get(), image.Get(), L"preview/tray-card.png");
+}
+
 void App::preview(const wchar_t *filename, int width, int height) {
     if (storage.blocked || !storage.file.empty())
         throw profile::Invalid{};
@@ -17,6 +25,11 @@ void App::preview(const wchar_t *filename, int width, int height) {
     rt->BeginDraw();
     render();
     require(rt->EndDraw());
+    writePreview(wic.Get(), bitmap.Get(), filename);
+}
+static void writePreview(IWICImagingFactory *wic, IWICBitmap *bitmap, const wchar_t *filename) {
+    UINT width, height;
+    require(bitmap->GetSize(&width, &height));
     ComPtr<IWICStream> stream;
     require(wic->CreateStream(&stream));
     require(stream->InitializeFromFilename(filename, GENERIC_WRITE));
@@ -29,7 +42,7 @@ void App::preview(const wchar_t *filename, int width, int height) {
     require(frame->SetSize(width, height));
     auto format = GUID_WICPixelFormat32bppBGRA;
     require(frame->SetPixelFormat(&format));
-    require(frame->WriteSource(bitmap.Get(), nullptr));
+    require(frame->WriteSource(bitmap, nullptr));
     require(frame->Commit());
     require(enc->Commit());
 }
@@ -140,6 +153,7 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return DefWindowProcW(hwnd, msg, wp, lp);
     auto &a = *self;
     if (msg == a.tray.recreated && msg != 0) {
+        a.tray.hover.close();
         a.tray.installed = false;
         a.tray.sync(a.fleet(), true);
         return 0;
@@ -150,6 +164,14 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case Tray::event: {
         auto action = LOWORD(lp);
+        if (action == NIN_POPUPOPEN) {
+            a.tray.hover.open(hwnd, {GET_X_LPARAM(wp), GET_Y_LPARAM(wp)},
+                              TraySummary(a.fleet(), a.tray.includeUpdates));
+            return 0;
+        }
+        if (action == NIN_POPUPCLOSE || action == WM_CONTEXTMENU || action == NIN_SELECT ||
+            action == NIN_KEYSELECT || action == NIN_BALLOONUSERCLICK)
+            a.tray.hover.close();
         if (action == NIN_SELECT || action == NIN_KEYSELECT || action == NIN_BALLOONUSERCLICK)
             a.reveal();
         if (action == WM_CONTEXTMENU) {
@@ -267,6 +289,7 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_TIMER:
+        a.tray.hover.checkPointer();
         a.update();
         return 0;
     case WM_MOUSEMOVE: {

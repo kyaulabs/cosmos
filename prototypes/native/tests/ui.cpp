@@ -185,6 +185,21 @@ int main(int argc, char **argv) {
         assert(TraySummary(fixture, false).tip() ==
                L"COSMOS\nOnline: 1/2 (1 paused)\nIssue: 1\nUpdates: 144");
         auto fleet = examples();
+        SendMessageW(hwnd, Tray::event, MAKELPARAM(80, 60), NIN_POPUPOPEN);
+        auto card = app.tray.hover.window;
+        assert(card && IsWindowVisible(card) && GetForegroundWindow() != card);
+        auto styles = GetWindowLongPtrW(card, GWL_EXSTYLE);
+        assert((styles & WS_EX_NOACTIVATE) && (styles & WS_EX_TRANSPARENT) && (styles & WS_EX_LAYERED));
+        RECT bounds{};
+        assert(GetWindowRect(card, &bounds));
+        assert(bounds.right - bounds.left == MulDiv(TrayCard::width, GetDpiForWindow(card), 96));
+        SendMessageW(hwnd, Tray::event, 0, NIN_POPUPCLOSE);
+        assert(!app.tray.hover.window && !IsWindow(card));
+        RECT work{-1600, 30, 0, 1080};
+        auto point = TrayPopup::position({-24, 0, 0, 30}, work, {336, 165}, 8);
+        assert(point.x == -336 && point.y == 38);
+        point = TrayPopup::position({-1600, 1080, -1576, 1104}, work, {336, 165}, 8);
+        assert(point.x == -1600 && point.y == 907);
         assert(TraySummary(fleet, true).badge == Badge::Offline);
         auto &down = *fleet.get(6);
         auto up = down;

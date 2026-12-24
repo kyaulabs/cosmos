@@ -44,7 +44,9 @@ On Windows, if saving fails, retry after checking disk space and folder permissi
 
 ## Tray behavior
 
-The bottom-right badge always reflects the selected workspace. Red takes priority over yellow. The tooltip shows the online count out of all servers, the issue count and available updates. Paused servers stay in the total and appear in parentheses when present. Left-click to reopen COSMOS. Right-click for Check now, Notifications, Test notification and Exit. Muting alerts leaves the badge active. Desktop notification preferences and Do Not Disturb can suppress banners.
+Hover over the tray icon to see the [status card](preview/tray-card.png). It shows online servers out of the total, issues and available updates. The header shows offline and paused counts when present. Paused servers stay in the total but contribute no issues or updates. The card contains no server names or addresses.
+
+The bottom-right badge reflects the selected workspace. Red takes priority over yellow. Left-click to reopen COSMOS. Right-click for Check now, Notifications, Test notification and Exit. Muting alerts leaves the badge active. Desktop notification preferences and Do Not Disturb can suppress banners.
 
 | Badge | Meaning |
 | --- | --- |

@@ -47,7 +47,7 @@ jobs:
           bash tests/desktop.sh
           test "$(ls -A dist)" = cosmos
           test -x dist/cosmos
-          for name in overview server settings tray; do
+          for name in overview server settings tray tray-card; do
             test -s "build/wayland/preview/$name.png"
           done
           expected=$(awk -F'"' '/^#define COSMOS_VERSION /{print $2}' src/version.h)
