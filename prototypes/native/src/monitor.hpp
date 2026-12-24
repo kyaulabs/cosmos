@@ -247,6 +247,16 @@ inline Unit::Completion nftablesCompletion(std::map<wstring, wstring> &fields) {
     // CLD_EXITED is 1 on Linux. Signal termination is never a successful load.
     return code == 1 && status == 0 ? C::Loaded : C::Failed;
 }
+// journalctl --utc -o short-iso can print the UTC offset with or without a colon.
+inline bool journalTimestamp(const wstring &s) {
+    if (!(s.size() == 24 && s.ends_with(L"+0000")) && !(s.size() == 25 && s.ends_with(L"+00:00")))
+        return false;
+    constexpr auto pattern = L"0000-00-00T00:00:00";
+    for (size_t i = 0; pattern[i]; ++i)
+        if (pattern[i] == L'0' ? (s[i] < L'0' || s[i] > L'9') : s[i] != pattern[i])
+            return false;
+    return true;
+}
 inline void parseJournal(Host &h, const vector<wstring> &lines) {
     h.journalAvailable = h.journalLimited = false;
     h.sshEvents.clear();
@@ -261,8 +271,7 @@ inline void parseJournal(Host &h, const vector<wstring> &lines) {
             return;
         }
         auto fields = split(*it, L' ');
-        if (fields.size() != 3 || fields[0].size() != 24 || fields[0][10] != L'T' ||
-            fields[0].find_first_not_of(L"0123456789T:+-") != wstring::npos || ipKey(fields[2]).empty() ||
+        if (fields.size() != 3 || !journalTimestamp(fields[0]) || ipKey(fields[2]).empty() ||
             (fields[1] != L"1" && fields[1] != L"2" && fields[1] != L"3"))
             return;
         if (events.size() == 200) {
