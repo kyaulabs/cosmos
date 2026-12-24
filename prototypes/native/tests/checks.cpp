@@ -2,12 +2,16 @@
 #include <cassert>
 #include <cstdio>
 using namespace monitor;
+#ifdef _WIN32
 int wmain(int argc, wchar_t **argv) {
+#else
+int main() {
+#endif
     Host h;
     h.name = L"test";
     h.address = L"example.test";
     h.watch = split(defaultWatch, L',');
-    Prefs prefs;
+
     assert(validate(h, Fleet{}).empty());
     auto invalid = h;
     invalid.watch = {L"foo;id"};
@@ -45,6 +49,11 @@ int wmain(int argc, wchar_t **argv) {
     demo.removeGroup(1);
     assert(!demo.get(1)->groups.count(1) && demo.hosts.size() == 8);
     puts("Model, validation and collector fixtures passed.");
+    auto args = sshArguments(h, Task::Poll);
+    assert(args.back().find(L"sshd.service") != wstring::npos);
+    assert(args[args.size() - 2] == h.address);
+#ifdef _WIN32
+    Prefs prefs;
     if (argc == 2) {
         h.address = argv[1];
         for (Task task : {Task::Verify, Task::Poll, Task::Packages}) {
@@ -59,4 +68,5 @@ int wmain(int argc, wchar_t **argv) {
             }
         }
     }
+#endif
 }

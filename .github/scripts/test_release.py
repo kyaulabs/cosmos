@@ -49,6 +49,25 @@ class Releases(unittest.TestCase):
             with self.assertRaises(ValueError):
                 render_notes(version, True, digest)
 
+    def test_dual_release(self):
+        version = "0.0.3"
+        notes = render_notes(version, True, "1" * 64, "1234", "2" * 64)
+        for file, digest in [("COSMOS.exe", "1" * 64), ("cosmos", "2" * 64)]:
+            self.assertIn(f"/releases/download/v{version}/{file})", notes)
+            self.assertIn(digest, notes)
+        self.assertIn("chmod +x cosmos", notes)
+        self.assertIn("/compare/v0.0.2...v0.0.3", notes)
+        for invalid in (None, "", "a" * 63):
+            with self.assertRaises(ValueError):
+                render_notes(version, True, "1" * 64, linux_digest=invalid)
+        with self.assertRaises(ValueError):
+            render_notes("0.0.2", True, "1" * 64, linux_digest="2" * 64)
+
+    def test_linux_payload(self):
+        for offset in range(4):
+            with self.assertRaises(ValueError):
+                privacy_check(b"x" * offset + "/home/example/.ssh".encode("utf-32-le"))
+
     def test_public_payload(self):
         privacy_check(b"192.0.2.4 203.0.113.40 198.51.100.2")
         # A compiled marker is NUL terminated. A saved file contains a protected blob.

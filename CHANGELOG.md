@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.3
+
+COSMOS now runs on Arch Linux with KDE Plasma on Wayland. Both desktops share the same dashboard, monitoring logic and embedded typefaces.
+
+- Open a native Wayland window and use the Plasma tray to check status, mute alerts or reopen the dashboard.
+- Pick fish or bash and use your existing OpenSSH setup. Linux saves settings, servers and groups in an owner-only local profile.
+- Get Selawik for the interface and DM Mono for addresses and versions in each download. No font installation is needed.
+
+On Windows, choose **Exit COSMOS** in the tray and replace the previous executable. Your 0.0.2 profile stays in place. On Linux, start in Demo and add your servers in Live SSH. The Linux profile uses file permissions without encryption. Keep each profile on its original platform.
+
+### 0.0.3 commits
+
+- 🚀 **Desktop** — Share the monitor and embedded fonts across Windows and Plasma ([bde6b4c](https://github.com/kyaulabs/cosmos/commit/bde6b4c1acdb82ed16f5775b1acaef68e4ecd600))
+
 ## 0.0.2
 
 COSMOS 0.0.2 remembers your settings, servers and groups between sessions. Windows encrypts the profile in `%LOCALAPPDATA%\COSMOS` for the signed-in user.

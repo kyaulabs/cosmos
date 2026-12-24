@@ -1,0 +1,207 @@
+#pragma once
+#include <systemd/sd-bus.h>
+#include <arpa/inet.h>
+#include <functional>
+#include <string_view>
+
+// Plasma's StatusNotifierWatcher owns no application state. Re-register if the shell restarts.
+struct Tray {
+    static constexpr auto watcher = "org.kde.StatusNotifierWatcher";
+    static constexpr auto path = "/StatusNotifierItem";
+    static constexpr auto item = "org.kde.StatusNotifierItem";
+    static constexpr auto menu = "com.canonical.dbusmenu";
+    sd_bus *bus = nullptr;
+    bool enabled = true, includeUpdates = true, installed = false;
+    Badge shown = Badge::Clear;
+    std::string tooltip;
+    unsigned revision = 1;
+    std::function<void(int)> action;
+    ~Tray() { sd_bus_flush_close_unref(bus); }
+    static int pixmaps(sd_bus_message *m, Badge state) {
+        sd_bus_message_open_container(m, 'a', "(iiay)");
+        for (int size : {16, 22, 32, 48, 64}) {
+            auto icon = trayIcon(int(state), size);
+            auto pixels = reinterpret_cast<uint32_t *>(cairo_image_surface_get_data(icon.get()));
+            vector<uint32_t> argb(size * size);
+            for (int i = 0; i < size * size; ++i)
+                argb[i] = htonl(pixels[i]);
+            sd_bus_message_open_container(m, 'r', "iiay");
+            sd_bus_message_append(m, "ii", size, size);
+            sd_bus_message_append_array(m, 'y', argb.data(), argb.size() * 4);
+            sd_bus_message_close_container(m);
+        }
+        return sd_bus_message_close_container(m);
+    }
+    static int property(sd_bus *, const char *, const char *, const char *key, sd_bus_message *m, void *p,
+                        sd_bus_error *) {
+        auto &t = *static_cast<Tray *>(p);
+        std::string_view k(key);
+        if (k == "IconPixmap")
+            return pixmaps(m, t.shown);
+        if (k == "ToolTip")
+            return sd_bus_message_append(m, "(sa(iiay)ss)", "", 0, "COSMOS", t.tooltip.c_str());
+        if (k == "Menu")
+            return sd_bus_message_append(m, "o", "/Menu");
+        if (k == "ItemIsMenu")
+            return sd_bus_message_append(m, "b", 0);
+        if (k == "Version")
+            return sd_bus_message_append(m, "u", 3u);
+        if (k == "WindowId")
+            return sd_bus_message_append(m, "i", 0);
+        return sd_bus_message_append(m, "s",
+                                     k == "Category"   ? "SystemServices"
+                                     : k == "Status"   ? "Active"
+                                     : k == "IconName" ? ""
+                                     : k == "Id"       ? "cosmos"
+                                                       : "COSMOS");
+    }
+    static int activate(sd_bus_message *m, void *p, sd_bus_error *) {
+        auto &t = *static_cast<Tray *>(p);
+        int id = 1;
+        std::string_view method(sd_bus_message_get_member(m));
+        if (method == "Event") {
+            const char *event = nullptr;
+            if (sd_bus_message_read(m, "is", &id, &event) < 0)
+                return -EINVAL;
+            if (strcmp(event, "clicked"))
+                id = 0;
+        } else if (method == "SecondaryActivate")
+            id = 2;
+        int result = sd_bus_reply_method_return(m, "");
+        if (id >= 1 && id <= 5 && t.action)
+            t.action(id);
+        return result;
+    }
+    static int layout(sd_bus_message *request, void *p, sd_bus_error *) {
+        auto &t = *static_cast<Tray *>(p);
+        sd_bus_message *m = nullptr;
+        int r = sd_bus_message_new_method_return(request, &m);
+        if (r < 0)
+            return r;
+        sd_bus_message_append(m, "u", t.revision);
+        sd_bus_message_open_container(m, 'r', "ia{sv}av");
+        sd_bus_message_append(m, "ia{sv}", 0, 1, "children-display", "s", "submenu");
+        sd_bus_message_open_container(m, 'a', "v");
+        const char *labels[] = {"Open COSMOS", "Check now",
+                                t.enabled ? "Mute notifications" : "Enable notifications",
+                                "Test notification", "Exit COSMOS"};
+        for (int i = 0; i < 5; i++) {
+            sd_bus_message_open_container(m, 'v', "(ia{sv}av)");
+            sd_bus_message_append(m, "(ia{sv}av)", i + 1, 1, "label", "s", labels[i], 0);
+            sd_bus_message_close_container(m);
+        }
+        sd_bus_message_close_container(m);
+        sd_bus_message_close_container(m);
+        r = sd_bus_send(nullptr, m, nullptr);
+        sd_bus_message_unref(m);
+        return r;
+    }
+    static int about(sd_bus_message *m, void *, sd_bus_error *) {
+        return sd_bus_reply_method_return(m, "b", 0);
+    }
+    static int registration(sd_bus_message *m, void *p, sd_bus_error *) {
+        auto &t = *static_cast<Tray *>(p);
+        t.installed = !sd_bus_message_is_method_error(m, nullptr);
+        return 1;
+    }
+    void subscribe() {
+        installed = false;
+        sd_bus_call_method_async(bus, nullptr, watcher, "/StatusNotifierWatcher", watcher,
+                                 "RegisterStatusNotifierItem", registration, this, "s", path);
+    }
+    static int changed(sd_bus_message *m, void *p, sd_bus_error *) {
+        const char *name, *oldOwner, *owner;
+        auto &t = *static_cast<Tray *>(p);
+        if (sd_bus_message_read(m, "sss", &name, &oldOwner, &owner) > 0 && !strcmp(name, watcher)) {
+            t.installed = false;
+            if (*owner)
+                t.subscribe();
+        }
+        return 0;
+    }
+    bool connect() {
+        static const sd_bus_vtable properties[] = {
+            SD_BUS_VTABLE_START(0),
+            SD_BUS_PROPERTY("Category", "s", property, 0, 0),
+            SD_BUS_PROPERTY("Id", "s", property, 0, 0),
+            SD_BUS_PROPERTY("Title", "s", property, 0, 0),
+            SD_BUS_PROPERTY("Status", "s", property, 0, 0),
+            SD_BUS_PROPERTY("WindowId", "i", property, 0, 0),
+            SD_BUS_PROPERTY("IconName", "s", property, 0, 0),
+            SD_BUS_PROPERTY("IconPixmap", "a(iiay)", property, 0, 0),
+            SD_BUS_PROPERTY("ToolTip", "(sa(iiay)ss)", property, 0, 0),
+            SD_BUS_PROPERTY("ItemIsMenu", "b", property, 0, 0),
+            SD_BUS_PROPERTY("Menu", "o", property, 0, 0),
+            SD_BUS_METHOD("Activate", "ii", "", activate, SD_BUS_VTABLE_UNPRIVILEGED),
+            SD_BUS_METHOD("SecondaryActivate", "ii", "", activate, SD_BUS_VTABLE_UNPRIVILEGED),
+            SD_BUS_METHOD("ContextMenu", "ii", "", activate, SD_BUS_VTABLE_UNPRIVILEGED),
+            SD_BUS_SIGNAL("NewIcon", "", 0),
+            SD_BUS_SIGNAL("NewToolTip", "", 0),
+            SD_BUS_VTABLE_END};
+        static const sd_bus_vtable actions[] = {
+            SD_BUS_VTABLE_START(0),
+            SD_BUS_PROPERTY("Version", "u", property, 0, 0),
+            SD_BUS_METHOD("GetLayout", "iias", "u(ia{sv}av)", layout, SD_BUS_VTABLE_UNPRIVILEGED),
+            SD_BUS_METHOD("Event", "isvu", "", activate, SD_BUS_VTABLE_UNPRIVILEGED),
+            SD_BUS_METHOD("AboutToShow", "i", "b", about, SD_BUS_VTABLE_UNPRIVILEGED),
+            SD_BUS_SIGNAL("LayoutUpdated", "ui", 0),
+            SD_BUS_VTABLE_END};
+        if (sd_bus_open_user(&bus) < 0)
+            return true;
+        constexpr auto service = "org.cosmos.Monitor";
+        int result = sd_bus_request_name(bus, service, 0);
+        if (result == -EEXIST) {
+            sd_bus_call_method_async(bus, nullptr, service, path, item, "Activate", nullptr, nullptr, "ii",
+                                     0, 0);
+            sd_bus_flush(bus);
+            return false;
+        }
+        if (result < 0 || sd_bus_add_object_vtable(bus, nullptr, path, item, properties, this) < 0 ||
+            sd_bus_add_object_vtable(bus, nullptr, "/Menu", menu, actions, this) < 0 ||
+            sd_bus_match_signal(bus, nullptr, "org.freedesktop.DBus", "/org/freedesktop/DBus",
+                                "org.freedesktop.DBus", "NameOwnerChanged", changed, this) < 0) {
+            bus = sd_bus_close_unref(bus);
+            return true;
+        }
+        subscribe();
+        return true;
+    }
+    void sync(const Fleet &fleet, bool live, bool force = false) {
+        TraySummary summary(fleet, includeUpdates);
+        auto tip = utf8(summary.tip(live, enabled));
+        if (!force && tooltip == tip && shown == summary.badge)
+            return;
+        auto previous = shown;
+        shown = summary.badge;
+        tooltip = std::move(tip);
+        if (bus) {
+            if (previous != shown || force)
+                sd_bus_emit_signal(bus, path, item, "NewIcon", "");
+            sd_bus_emit_signal(bus, path, item, "NewToolTip", "");
+            sd_bus_emit_signal(bus, "/Menu", menu, "LayoutUpdated", "ui", ++revision, 0);
+        }
+    }
+    void process() {
+        if (!bus)
+            return;
+        int result;
+        while ((result = sd_bus_process(bus, nullptr)) > 0) {
+        }
+        if (result < 0) {
+            bus = sd_bus_close_unref(bus);
+            installed = false;
+        }
+    }
+    bool balloon(const wstring &title, const wstring &text) {
+        if (!bus)
+            return false;
+        auto escaped = g_markup_escape_text(utf8(text).c_str(), -1);
+        int result = sd_bus_call_method_async(
+            bus, nullptr, "org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+            "org.freedesktop.Notifications", "Notify", nullptr, nullptr, "susssasa{sv}i", "COSMOS", 0u,
+            "network-server", utf8(title).c_str(), escaped, 0, 0, -1);
+        g_free(escaped);
+        return result >= 0;
+    }
+    bool test() { return balloon(L"COSMOS · Test notification", L"This is a test notification."); }
+};

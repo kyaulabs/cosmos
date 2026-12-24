@@ -5,8 +5,57 @@
 #include <memory>
 #include <thread>
 
+#ifndef _WIN32
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+#endif
 namespace monitor {
 enum class Task { Verify, Poll, Packages };
+struct Result {
+    unsigned long code = 0;
+    wstring output, error;
+    int ms = 0;
+};
+using Cancel = std::shared_ptr<std::atomic_bool>;
+
+// Construct the same argument vector on both systems. No user field is shell source.
+inline vector<wstring> sshArguments(const Host &h, Task task) {
+    vector<wstring> args{L"-nT"};
+    for (auto option :
+         {L"BatchMode=yes", L"StrictHostKeyChecking=yes", L"ConnectTimeout=5", L"ConnectionAttempts=1",
+          L"ClearAllForwardings=yes", L"ForwardAgent=no", L"ForwardX11=no", L"PermitLocalCommand=no",
+          L"UpdateHostKeys=no", L"ControlMaster=no", L"ControlPath=none", L"RemoteCommand=none"}) {
+        args.push_back(L"-o");
+        args.push_back(option);
+    }
+    if (!h.user.empty())
+        args.insert(args.end(), {L"-l", h.user});
+    if (!h.port.empty())
+        args.insert(args.end(), {L"-p", h.port});
+    args.insert(args.end(), {L"--", h.address});
+    wstring cmd = L"echo COSMOS_START; ";
+    if (task == Task::Packages)
+        cmd += L"env LC_ALL=C checkupdates --nocolor";
+    else {
+        cmd += L"uname -s; uname -r; grep ^PRETTY_NAME= /etc/os-release";
+        if (task == Task::Poll && !h.watch.empty()) {
+            cmd +=
+                L"; env LC_ALL=C systemctl show --no-pager -p Id -p LoadState -p ActiveState -p SubState";
+            for (auto &s : h.watch)
+                cmd += L" " + s + L".service";
+        }
+    }
+    args.push_back(cmd);
+    return args;
+}
+inline Tick timeoutFor(Task task) {
+    return task == Task::Packages ? 60000 : task == Task::Poll ? 20000 : 15000;
+}
+
+#ifdef _WIN32
 struct Handle {
     HANDLE h = nullptr;
     Handle() = default;
@@ -49,39 +98,13 @@ struct Pipe {
         return s;
     }
 };
-struct Result {
-    DWORD code = 0;
-    wstring output, error;
-    int ms = 0;
-};
-using Cancel = std::shared_ptr<std::atomic_bool>;
-
-// The login shell sets up MSYS2's environment. It only expands its argument
-// vector, never a command containing interpolated connection fields.
 inline wstring command(const Prefs &p, const Host &h, Task task) {
     wstring cmd = L"\"" + shellPath(p) + L"\" -lc ";
     cmd += p.fish ? L"\"exec /usr/bin/ssh $argv\" -- " : L"\"exec /usr/bin/ssh \\\"$@\\\"\" -- ";
-    cmd += L"-nT -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=5 "
-           L"-o ConnectionAttempts=1 -o ClearAllForwardings=yes -o ForwardAgent=no "
-           L"-o ForwardX11=no -o PermitLocalCommand=no -o UpdateHostKeys=no "
-           L"-o ControlMaster=no -o ControlPath=none -o RemoteCommand=none ";
-    if (!h.user.empty())
-        cmd += L"-l " + h.user + L" ";
-    if (!h.port.empty())
-        cmd += L"-p " + h.port + L" ";
-    cmd += L"-- " + h.address + L" \"echo COSMOS_START; ";
-    if (task == Task::Packages)
-        cmd += L"env LC_ALL=C checkupdates --nocolor";
-    else {
-        cmd += L"uname -s; uname -r; grep ^PRETTY_NAME= /etc/os-release";
-        if (task == Task::Poll && !h.watch.empty()) {
-            cmd +=
-                L"; env LC_ALL=C systemctl show --no-pager -p Id -p LoadState -p ActiveState -p SubState";
-            for (auto &s : h.watch)
-                cmd += L" " + s + L".service";
-        }
-    }
-    return cmd + L"\"";
+    auto args = sshArguments(h, task);
+    auto remote = args.back();
+    args.pop_back();
+    return cmd + join(args, L" ") + L" \"" + remote + L"\"";
 }
 inline Result run(const Prefs &p, const Host &h, Task task, const Cancel &cancel) {
     Tick start = now();
@@ -118,7 +141,7 @@ inline Result run(const Prefs &p, const Host &h, Task task, const Cancel &cancel
         TerminateProcess(process.h, 1);
         return fail(L"Could not start supervised SSH.");
     }
-    const Tick timeout = task == Task::Packages ? 60000 : task == Task::Poll ? 20000 : 15000;
+    const Tick timeout = timeoutFor(task);
     for (;;) {
         if (cancel && *cancel)
             return fail(L"Check canceled.");
@@ -135,11 +158,14 @@ inline Result run(const Prefs &p, const Host &h, Task task, const Cancel &cancel
     GetExitCodeProcess(process.h, &code);
     return {code, out.text(), err.text(), int(now() - start)};
 }
+#else
+#include "wayland/process.hpp"
+#endif
 inline wstring diagnose(const Result &r, State &state) {
     auto s = lower(r.error);
     state = State::Access;
     if (s.find(L"host key") != wstring::npos || s.find(L"identification has changed") != wstring::npos)
-        return L"Verify the host key in MSYS2 before retrying.";
+        return L"Verify the host key in your SSH client before retrying.";
     if (s.find(L"permission denied") != wstring::npos || s.find(L"signing failed") != wstring::npos)
         return L"SSH denied access. Check the user, agent and YubiKey.";
     if (s.find(L"could not resolve") != wstring::npos) {
@@ -155,8 +181,7 @@ inline wstring diagnose(const Result &r, State &state) {
         return L"SSH endpoint unreachable from this PC.";
     }
     state = State::Error;
-    return r.code == 254 ? r.error
-                         : L"SSH check failed. Verify the MSYS2 login shell and SSH configuration.";
+    return r.code == 254 ? r.error : L"SSH check failed. Verify the login shell and SSH configuration.";
 }
 inline bool parse(Host &h, Task task, const Result &r) {
     auto lines = split(r.output, L'\n');
@@ -167,7 +192,7 @@ inline bool parse(Host &h, Task task, const Result &r) {
     if (task == Task::Packages) {
         h.packageAttempt = now();
         vector<Package> found;
-        if (!ready || r.code != 0 && r.code != 2) {
+        if (!ready || (r.code != 0 && r.code != 2)) {
             h.packageNote = r.code == 127 ? L"Install pacman-contrib for checkupdates."
                                           : L"Package check unavailable. Retry later.";
             return false;

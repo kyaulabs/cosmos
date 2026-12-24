@@ -2,6 +2,10 @@ name: Windows prototype
 
 on:
   workflow_call:
+    inputs:
+      linux_digest:
+        required: true
+        type: string
     outputs:
       tag:
         value: ${{ jobs.native.outputs.tag }}
@@ -60,6 +64,8 @@ jobs:
 
       - name: Check version, privacy and release channel
         id: package
+        env:
+          LINUX_DIGEST: ${{ inputs.linux_digest }}
         shell: pwsh
         working-directory: .
         run: |

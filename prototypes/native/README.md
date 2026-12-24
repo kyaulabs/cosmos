@@ -1,6 +1,6 @@
 # COSMOS
 
-A Windows desktop monitor for Arch Linux servers. This is a working design prototype with two separate workspaces. On first launch it shows sample data. Only **Live SSH** can contact servers.
+A Windows and Arch Linux desktop monitor for Arch Linux servers. This is a working design prototype with two separate workspaces. On first launch it shows sample data. Only **Live SSH** can contact servers.
 
 [Open the product and engineering plan](../../docs/plan.md) · [Overview](preview/overview.png) · [Compact layout](preview/minimal.png) · [Tray and alerts](preview/tray.png)
 
@@ -8,9 +8,11 @@ A Windows desktop monitor for Arch Linux servers. This is a working design proto
 
 ## Try it
 
+For Arch, follow the [Plasma Wayland guide](../../docs/wayland.md) to build, run or test `dist/cosmos`.
+
 Run `dist\COSMOS.exe` after [building the prototype](#build-and-test) on x64 Windows. The executable contains the artwork and all application code. It needs no installer, web view, .NET installation or additional VC++ redistributable. Live checks use your own MSYS2 installation.
 
-Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on the tray menu to stop it. Your saved changes survive exit. Reopening the executable while it is already running brings the existing window forward.
+Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on the tray menu to stop it. Your saved changes survive exit. On Windows, launching a second copy restores the first window. On Linux, use the tray to reopen it.
 
 1. Open **nebula** to see a failed service on a reachable host. Compare **umbra** to see an offline server. Choose **Updates** in the details panel to review installed and available versions.
 2. Try the **Service issues** card, search for a service, or select a group. Use **+** beside Server groups to create an icon group. Select the group and choose **Edit group** to rename or remove it. Assign a server to multiple groups from its editor.
@@ -20,27 +22,29 @@ Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on t
 
 ## Local profile
 
-COSMOS saves both inventories separately in `%LOCALAPPDATA%\COSMOS\profile.cosmos`. Windows [Data Protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) encrypts the contents for your account. Treat this file as private. Never attach it to an issue or include it in a build.
+On Arch Linux, COSMOS saves an unencrypted, owner-only file in the [XDG configuration directory](../../docs/wayland.md). The Windows and Linux profiles are separate.
+
+On Windows, COSMOS saves both inventories separately in `%LOCALAPPDATA%\COSMOS\profile.cosmos`. Windows [Data Protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) encrypts the contents for your account. Treat this file as private. Never attach it to an issue or include it in a build.
 
 - Click **Save settings** to apply the MSYS2 folder, shell and check interval. Appearance, workspace and alert changes save as you make them.
 - Server edits, service lists, group assignments, group icons and pauses persist. Switching to Demo stops live checks. Leaving **Live SSH** selected resumes checks for unpaused servers at the next launch.
 - COSMOS keeps check results and history in memory. It leaves credentials, private keys and trust decisions with your SSH environment.
 
-If saving fails, retry after checking disk space and folder permissions. Cancel leaves the latest changes in memory. If COSMOS cannot read the profile, it warns you, opens Demo and preserves the file. To start over, exit from the tray and move the file to a private backup location before reopening COSMOS. Version 0.0.1 had no profile to migrate.
+On Windows, if saving fails, retry after checking disk space and folder permissions. Cancel leaves the latest changes in memory. If COSMOS cannot read the profile, it warns you, opens Demo and preserves the file. To start over, exit from the tray and move the file to a private backup location before reopening COSMOS. Version 0.0.1 had no profile to migrate.
 
 ## Monitor a real machine
 
-1. Under **[Settings](preview/settings.png)**, select your MSYS2 root, normally `C:\msys64`. Choose **fish** (default) or **bash**, click **Check path**, then **Save settings**. Check path verifies the two executables. Authentication happens when a server is tested.
+1. Under **[Settings](preview/settings.png)**, select your MSYS2 root on Windows, normally `C:\msys64`. Linux uses `/usr/bin/ssh`. Choose **fish** (default) or **bash**, click **Check path** (**Check tools** on Linux), then **Save settings**. This verifies the two executables. Authentication happens when a server is tested.
 2. Select **Demo data → Use live SSH** at the top of the window. The live list starts empty. Moving back to Demo suspends live checks.
 3. Choose **[Add server](preview/add-server.png)**. Give the host a name and enter its SSH alias, DNS name or IP. Blank user and port fields inherit SSH configuration. Select groups and edit the comma-separated list of service names.
-4. Choose **Test SSH & save**. The existing MSYS2 SSH setup must trust the host and allow noninteractive public-key authentication. A YubiKey may still require a touch. If the host key is unknown or has changed, verify the fingerprint independently in MSYS2. COSMOS cannot approve a key or enter a PIN for you.
+4. Choose **Test SSH & save**. The existing SSH setup must trust the host and allow noninteractive public-key authentication. A YubiKey may still require a touch. If the host key is unknown or has changed, verify the fingerprint independently with your SSH client. COSMOS cannot approve a key or enter a PIN for you.
 5. A successful test starts system and service checks. The default interval is one minute. Repository checks run hourly using `checkupdates` from `pacman-contrib` on each Arch host. The prototype does not query the AUR, install packages, change services or deploy a remote agent.
 
 **Offline** means the SSH endpoint was unreachable from this PC. **Access** covers authentication, trust and refused connections. For an access failure, correct the cause and click Refresh to retry. A dash in Updates means there is no current successful result. **Current** means the repository check completed and found no updates.
 
 ## Tray behavior
 
-The bottom-right badge always reflects the selected workspace. Red takes priority over yellow. The tooltip includes the workspace name and counts. Left-click to reopen COSMOS. Right-click for Check now, Notifications, Test notification and Exit. Muting alerts leaves the badge active. Windows notification preferences and Do Not Disturb can suppress banners.
+The bottom-right badge always reflects the selected workspace. Red takes priority over yellow. The tooltip includes the workspace name and counts. Left-click to reopen COSMOS. Right-click for Check now, Notifications, Test notification and Exit. Muting alerts leaves the badge active. Desktop notification preferences and Do Not Disturb can suppress banners.
 
 | Badge | Meaning |
 | --- | --- |
@@ -56,7 +60,7 @@ Use **Ctrl+F** to search, **Ctrl+N** to add a server, **F5** to request checks, 
 
 ## Build and test
 
-Use Visual Studio 2022 C++ Build Tools with the x64 toolchain and a Windows SDK. From PowerShell in this folder, run the following commands.
+For Linux, see [Build and test on Arch](../../docs/wayland.md#build-and-test). For Windows, use Visual Studio 2022 C++ Build Tools with the x64 toolchain and a Windows SDK. From PowerShell in this folder, run the following commands.
 
 ```powershell
 .\build.cmd
@@ -67,5 +71,7 @@ Use Visual Studio 2022 C++ Build Tools with the x64 toolchain and a Windows SDK.
 The release build uses C++20 and [MSVC static linking with /MT](https://learn.microsoft.com/en-us/cpp/build/reference/md-mt-ld-use-run-time-library?view=msvc-170). The build prints its DLL imports. Distribute only `dist\COSMOS.exe`. The runtime never reads the preview PNGs. The preview command writes screenshots into the existing `preview` folder using the same Direct2D drawing code as the window. It always uses built-in samples and skips profile loading and saving.
 
 The normal tests use synthetic fixtures, temporary profiles and a hidden Win32 window. Two extra tests are opt-in. Run `.\build\ui.exe --tray` to briefly register the icon with Explorer and request a Windows test notification. Run `.\build\checks.exe <trusted-ssh-alias>` with a real alias to perform a fish-based SSH test, a systemd query and an Arch repository check. The latter uses the default MSYS2 root.
+
+Both executables include [Selawik 1.01](https://github.com/microsoft/Selawik/releases/tag/1.01) Regular and Semibold and [DM Mono](https://fonts.google.com/specimen/DM+Mono) Regular ([Latin WOFF2](https://fonts.gstatic.com/s/dmmono/v16/aFTU7PB1QTsUX8KYthqQBA.woff2)). These three files total 44,348 bytes. DirectWrite and FreeType unpack them in memory. Keep the embedded [Selawik](art/fonts/selawik-LICENSE.txt) and [DM Mono](art/fonts/dmmono-OFL.txt) licenses with the fonts.
 
 The original project artwork is unchanged. `art/wordmark.png` is a build-time rasterization of `art/COSMOS.svg` with `rsvg-convert --width 900 --output art/wordmark.png art/COSMOS.svg`. The Windows resource compiler embeds it and `art/blackhole-color.ico`.

@@ -4,15 +4,21 @@
 #include "tray.hpp"
 #include "art.hpp"
 #include <functional>
+#ifdef _WIN32
 #include <shobjidl.h>
 #include <windowsx.h>
 #include <dwmapi.h>
+#endif
 
 using Action = std::function<void()>;
 struct Hit {
     RegionF r;
     Action action;
+#ifdef _WIN32
     HWND edit = nullptr;
+#else
+    int edit = -1;
+#endif
 };
 enum Page { Dashboard, Inventory, Services, Updates, Preferences };
 enum Overlay {
@@ -26,8 +32,9 @@ enum Overlay {
     TrayOptions
 };
 struct App : Canvas {
-    HWND window = nullptr;
     Tray tray;
+#ifdef _WIN32
+    HWND window = nullptr;
     void reveal() {
         if (IsIconic(window))
             ShowWindow(window, SW_RESTORE);
@@ -51,6 +58,12 @@ struct App : Canvas {
         }
     }
     ComPtr<ID2D1HwndRenderTarget> screen;
+#else
+    bool dirty = true, maximized = false;
+    int editing = -1;
+    size_t caret = 0, anchor = 0;
+    std::function<void(int)> windowAction;
+#endif
     float W = 1440, H = 920, zoom = 1, railW = 224, margin = 32, px = -10, py = -10;
     bool capture = false, live = false, menu = false, compact = false, plain = false;
     Fleet demo = examples(), real;
@@ -73,6 +86,7 @@ struct App : Canvas {
         if (capture || storage.blocked || storage.file.empty())
             return;
         profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates};
+#ifdef _WIN32
         do {
             storage.unsaved = !storage.save(options, demo, real);
         } while (storage.unsaved && window &&
@@ -81,6 +95,9 @@ struct App : Canvas {
                              L"Cancel keeps them for this session only. Next time, the last saved "
                              L"workspace and monitoring settings will apply.",
                              L"COSMOS", MB_RETRYCANCEL | MB_ICONWARNING) == IDRETRY);
+#else
+        storage.unsaved = !storage.save(options, demo, real);
+#endif
         repaint();
     }
     void toggleAlerts() {
@@ -101,13 +118,17 @@ struct App : Canvas {
     Tick notifyUntil = 0, refreshAt = 0, mockAt = 0;
     bool okPath = false;
     struct Input {
+#ifdef _WIN32
         HWND h = nullptr;
+#endif
         wstring value;
         bool visible = false;
     };
     std::array<Input, 7> inputs;
+#ifdef _WIN32
     HBRUSH editBrush = CreateSolidBrush(RGB(16, 19, 31));
     HFONT font = nullptr;
+#endif
     vector<Hit> hits;
     int focus = -1, pressed = -1;
     bool blocking = false, keyboard = false;
@@ -120,13 +141,19 @@ struct App : Canvas {
     ~App() {
         if (cancel)
             *cancel = true;
+#ifdef _WIN32
         if (font)
             DeleteObject(font);
         DeleteObject(editBrush);
+#endif
     }
     void repaint() {
+#ifdef _WIN32
         if (window)
             InvalidateRect(window, nullptr, FALSE);
+#else
+        dirty = true;
+#endif
     }
     void toast(wstring s) {
         notice = s;
@@ -136,8 +163,13 @@ struct App : Canvas {
     void setInput(int i, wstring s) {
         auto &in = inputs[i];
         in.value = s;
+#ifdef _WIN32
         if (in.h)
             SetWindowTextW(in.h, s.c_str());
+#else
+        if (editing == i)
+            caret = anchor = s.size();
+#endif
     }
     void setOverlay(Overlay o) {
         overlay = o;
@@ -145,11 +177,17 @@ struct App : Canvas {
         focus = -1;
         menu = false;
         keyboard = false;
+#ifdef _WIN32
         if (window)
             SetFocus(window);
+#else
+        editing = -1;
+#endif
+#ifdef _WIN32
         for (auto &in : inputs)
             if (in.h)
                 ShowWindow(in.h, SW_HIDE);
+#endif
         repaint();
     }
     void close() {
@@ -279,7 +317,7 @@ struct App : Canvas {
         if (!problem.empty())
             return;
         if (live && !toolsReady(prefs)) {
-            problem = L"Select your MSYS2 folder and shell in Settings.";
+            problem = L"Check the login shell and SSH client in Settings.";
             return;
         }
         if (live && pending.valid()) {
@@ -298,8 +336,12 @@ struct App : Canvas {
         verifying = true;
         if (!live)
             mockAt = now() + 650;
+#ifdef _WIN32
         if (window)
             SetFocus(window);
+#else
+        editing = -1;
+#endif
         repaint();
     }
     void refresh(int id = 0) {
@@ -338,7 +380,9 @@ struct App : Canvas {
         Tick t = now();
         if (t / 1000 != tick / 1000) {
             tray.sync(fleet(), live);
+#ifdef _WIN32
             if (window && IsWindowVisible(window))
+#endif
                 repaint();
         }
         tick = t;
@@ -433,6 +477,7 @@ struct App : Canvas {
                 return;
             }
     }
+#ifdef _WIN32
     void browse() {
         ComPtr<IFileOpenDialog> d;
         if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&d))))
@@ -448,11 +493,18 @@ struct App : Canvas {
             pathInfo.clear();
         }
     }
+#endif
     void checkPath(bool save) {
+#ifdef _WIN32
         proposed.root = trim(inputs[6].value);
         okPath = toolsReady(proposed);
         pathInfo = okPath ? L"Found ssh.exe and the selected shell."
                           : L"Choose a local MSYS2 folder containing SSH and the selected shell.";
+#else
+        okPath = toolsReady(proposed);
+        pathInfo = okPath ? L"OpenSSH and the selected login shell are available."
+                          : L"Install openssh and the selected shell before using Live SSH.";
+#endif
         if (save && okPath) {
             if (live)
                 abandon();
@@ -498,7 +550,18 @@ struct App : Canvas {
     void trayOptions();
     void dialog();
     void render();
+#ifdef _WIN32
     void paint();
     void preview(const wchar_t *filename, int width = 1440, int height = 920);
     void key(WPARAM code);
+#else
+    void edit(int index) {
+        editing = index;
+        caret = inputs[index].value.size();
+        anchor = 0;
+        repaint();
+    }
+    void key(uint32_t symbol, bool control, bool shift, const wstring &characters);
+    void preview(const wchar_t *filename, int width = 1440, int height = 920);
+#endif
 };
