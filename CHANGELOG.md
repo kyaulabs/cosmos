@@ -4,7 +4,7 @@
 
 Keep one server row at home and away. Add a [WireGuard IP](https://github.com/kyaulabs/cosmos/blob/v0.0.6/prototypes/native/preview/wireguard-edit.png) and COSMOS will try it if the regular address cannot be reached. Both paths share history, counts and alerts.
 
-- Find dual-address servers in the [WireGuard group](https://github.com/kyaulabs/cosmos/blob/v0.0.6/prototypes/native/preview/wireguard.png) or search for either address. A green key marks a successful fallback.
+- Find dual-address servers in the [WireGuard group](https://github.com/kyaulabs/cosmos/blob/v0.0.6/prototypes/native/preview/wireguard.png) or search for either address. A coral dragon appears just before **Connected** when the fallback succeeds. Direct connections show **Online**.
 - Try it in Demo with `home.invalid` and `198.51.100.42`. In Live SSH, connect your tunnel separately. Authentication and host-key failures stop the check.
 - The [Windows tray menu](https://github.com/kyaulabs/cosmos/blob/v0.0.6/prototypes/native/preview/tray-menu.png) has rounded corners without the bright frame. Plasma receives the COSMOS icon, a separator and a disabled **Check now** action when no check can start.
 
@@ -12,6 +12,7 @@ Choose **Exit COSMOS** before replacing the executable. Existing profiles open i
 
 ### 0.0.6 commits
 
+- 🚀 **Desktop** — Mark an active fallback with a coral dragon ([c4376b1](https://github.com/kyaulabs/cosmos/commit/c4376b1f0a1daf6bc372527b57cb090eff361845))
 - 🚀 **Desktop** — Add WireGuard fallback and refine both tray menus ([0a9e31a](https://github.com/kyaulabs/cosmos/commit/0a9e31a131c2a95c476d28fbe3d7217daf8b8b67))
 
 ## 0.0.5
