@@ -2,6 +2,32 @@
 #include <xkbcommon/xkbcommon.h>
 #include <xkbcommon/xkbcommon-keysyms.h>
 
+// Move between word starts. Treat punctuation as a separate run so hostnames,
+// file paths and service lists can be edited one component at a time.
+inline size_t wordBoundary(const wstring &s, size_t pos, bool right) {
+    auto isWord = [](wchar_t ch) {
+        return ch == L'_' || g_unichar_isalnum(ch) || g_unichar_ismark(ch);
+    };
+    if (right) {
+        if (pos < s.size() && !g_unichar_isspace(s[pos])) {
+            bool word = isWord(s[pos]);
+            while (pos < s.size() && !g_unichar_isspace(s[pos]) && isWord(s[pos]) == word)
+                ++pos;
+        }
+        while (pos < s.size() && g_unichar_isspace(s[pos]))
+            ++pos;
+    } else {
+        while (pos && g_unichar_isspace(s[pos - 1]))
+            --pos;
+        if (pos) {
+            bool word = isWord(s[pos - 1]);
+            while (pos && !g_unichar_isspace(s[pos - 1]) && isWord(s[pos - 1]) == word)
+                --pos;
+        }
+    }
+    return pos;
+}
+
 inline void App::key(uint32_t key, bool control, bool shift, const wstring &chars) {
     repaint();
     if (key == XKB_KEY_Escape) {
@@ -80,9 +106,9 @@ inline void App::key(uint32_t key, bool control, bool shift, const wstring &char
         if (key == XKB_KEY_End)
             caret = s.size();
         if (key == XKB_KEY_Left && caret)
-            --caret;
+            caret = control ? wordBoundary(s, caret, false) : caret - 1;
         if (key == XKB_KEY_Right && caret < s.size())
-            ++caret;
+            caret = control ? wordBoundary(s, caret, true) : caret + 1;
         if (!shift)
             anchor = caret;
         return;

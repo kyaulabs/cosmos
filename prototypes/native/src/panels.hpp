@@ -288,6 +288,7 @@ inline void App::inspector() {
 }
 inline void App::dialog() {
     bool host = overlay == ServerForm, grp = overlay == GroupForm, mode = overlay == Workspace;
+    bool detailsOnly = host && !needsVerification();
     int groupRows = max(1, (int(fleet().groups.size()) + 3) / 4);
     float w = host ? 636.f : 540.f, h = host   ? 574.f + (groupRows - 1) * 40
                                         : grp  ? 336.f
@@ -311,8 +312,9 @@ inline void App::dialog() {
     icon(Close, end - 8, y + 36, 19, body);
     hit(at(end - 28, y + 15, 40, 40), back);
     if (host) {
-        text(live ? L"Verify SSH access before monitoring this server."
-                  : L"Demo data   ·   This form simulates SSH. Switch to Live SSH for a real host.",
+        text(detailsOnly ? L"Only a change to the hostname, IP or SSH alias requires a new SSH test."
+             : live      ? L"Verify SSH access before monitoring this server."
+                         : L"Demo data   ·   This form simulates SSH. Switch to Live SSH for a real host.",
              a, y + 60, w - 56, 25, 14, muted);
         auto edit = [&](int i, const wstring &label, float X, float Y, float width, wstring hint) {
             text(label, X, Y, width, 23, 13.5f, body, 600);
@@ -393,11 +395,11 @@ inline void App::dialog() {
     } else
         action(
             end - width, bottom - 61, width,
-            host   ? L"Test SSH & save"
+            host   ? (detailsOnly ? L"Save changes" : L"Test SSH & save")
             : grp  ? L"Save group"
             : mode ? (live ? L"Use demo data" : L"Use live SSH")
                    : L"Remove",
-            host   ? Terminal
+            host   ? (detailsOnly ? Check : Terminal)
             : grp  ? Check
             : mode ? Pulse
                    : Trash,

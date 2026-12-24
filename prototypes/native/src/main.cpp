@@ -159,6 +159,16 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     switch (msg) {
+    case WM_MEASUREITEM:
+        if (!wp && lp && a.tray.activeMenu &&
+            a.tray.activeMenu->measure(*reinterpret_cast<MEASUREITEMSTRUCT *>(lp)))
+            return TRUE;
+        break;
+    case WM_DRAWITEM:
+        if (!wp && lp && a.tray.activeMenu &&
+            a.tray.activeMenu->draw(*reinterpret_cast<DRAWITEMSTRUCT *>(lp)))
+            return TRUE;
+        break;
     case Tray::restore:
         a.reveal();
         return 0;

@@ -4,6 +4,36 @@
 #include <fstream>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include "server_edits.hpp"
+
+static void checkWordNavigation() {
+    App app;
+    for (int i = 0; i < int(app.inputs.size()); ++i) {
+        app.setInput(i, L"one   two Ωμέγα");
+        app.edit(i);
+        app.key(XKB_KEY_Left, true, false, L"");
+        assert(app.caret == 10 && app.anchor == 10);
+        app.key(XKB_KEY_Left, true, true, L"");
+        assert(app.caret == 6 && app.anchor == 10);
+        app.key(XKB_KEY_Left, true, true, L"");
+        assert(app.caret == 0 && app.anchor == 10);
+        app.key(XKB_KEY_Right, true, true, L"");
+        assert(app.caret == 6 && app.anchor == 10);
+        app.key(0, false, false, L"new ");
+        assert(app.inputs[i].value == L"one   new Ωμέγα");
+        app.key(XKB_KEY_Right, true, false, L"");
+        assert(app.caret == 15 && app.anchor == 15);
+        app.setInput(i, L"/bin/ssh");
+        app.key(XKB_KEY_Left, true, false, L"");
+        assert(app.caret == 5);
+        app.key(XKB_KEY_Left, false, true, L"");
+        assert(app.caret == 4 && app.anchor == 5);
+        app.setInput(i, L"");
+        app.key(XKB_KEY_Right, true, true, L"");
+        app.key(XKB_KEY_Left, true, false, L"");
+        assert(!app.anchor && !app.caret);
+    }
+}
 
 static std::string readProfile(const wstring &name) {
     std::ifstream f(utf8(name), std::ios::binary);
@@ -231,6 +261,8 @@ static void checkBus() {
     assert(!tray.installed);
 }
 int main() {
+    checkWordNavigation();
+    checkServerEdits();
     char temp[] = "/tmp/cosmos-test-XXXXXX";
     assert(mkdtemp(temp));
     wstring dir = wide(temp);
