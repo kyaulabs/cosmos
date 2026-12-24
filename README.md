@@ -8,7 +8,9 @@
 
 COSMOS monitors Arch Linux servers from the Windows or KDE Plasma system tray. It uses your existing SSH configuration and agent to check reachability, systemd services, the running kernel and pending repository updates.
 
-**v0.0.4 is a prerelease.** The first launch opens Demo. COSMOS saves settings, servers and groups in a [local profile](prototypes/native/README.md#local-profile) on each desktop. It reopens the last workspace. If you leave Live SSH selected, monitoring resumes for unpaused servers.
+**v0.0.5 is a prerelease.** The first launch opens Demo. COSMOS saves settings, servers and groups in a [local profile](prototypes/native/README.md#local-profile) on each desktop. It reopens the last workspace. If you leave Live SSH selected, monitoring resumes for unpaused servers.
+
+Windows protects the profile with Data Protection. On Arch Linux, [systemd credentials](docs/wayland.md#local-profile) encrypt it for your account. The first launch upgrades Linux profiles from v0.0.3 and v0.0.4 in place. Those versions cannot read the upgraded file.
 
 ![COSMOS monitoring eight example servers](prototypes/native/preview/overview.png)
 

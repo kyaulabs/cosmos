@@ -1,8 +1,113 @@
 #define COSMOS_TEST
 #include "../src/wayland/main.cpp"
 #include <cassert>
+#include <fstream>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include "server_edits.hpp"
+
+static void checkWordNavigation() {
+    App app;
+    for (int i = 0; i < int(app.inputs.size()); ++i) {
+        app.setInput(i, L"one   two Ωμέγα");
+        app.edit(i);
+        app.key(XKB_KEY_Left, true, false, L"");
+        assert(app.caret == 10 && app.anchor == 10);
+        app.key(XKB_KEY_Left, true, true, L"");
+        assert(app.caret == 6 && app.anchor == 10);
+        app.key(XKB_KEY_Left, true, true, L"");
+        assert(app.caret == 0 && app.anchor == 10);
+        app.key(XKB_KEY_Right, true, true, L"");
+        assert(app.caret == 6 && app.anchor == 10);
+        app.key(0, false, false, L"new ");
+        assert(app.inputs[i].value == L"one   new Ωμέγα");
+        app.key(XKB_KEY_Right, true, false, L"");
+        assert(app.caret == 15 && app.anchor == 15);
+        app.setInput(i, L"/bin/ssh");
+        app.key(XKB_KEY_Left, true, false, L"");
+        assert(app.caret == 5);
+        app.key(XKB_KEY_Left, false, true, L"");
+        assert(app.caret == 4 && app.anchor == 5);
+        app.setInput(i, L"");
+        app.key(XKB_KEY_Right, true, true, L"");
+        app.key(XKB_KEY_Left, true, false, L"");
+        assert(!app.anchor && !app.caret);
+    }
+}
+
+static std::string readProfile(const wstring &name) {
+    std::ifstream f(utf8(name), std::ios::binary);
+    assert(f);
+    return {std::istreambuf_iterator<char>(f), {}};
+}
+
+static void checkEncryption(const wstring &dir) {
+    using namespace profile;
+    const auto path = dir + L"/profile.cosmos";
+    auto write = [&](const std::string &s) {
+        std::ofstream f(utf8(path), std::ios::binary | std::ios::trunc);
+        assert(f.write(s.data(), s.size()));
+        assert(chmod(utf8(path).c_str(), 0600) == 0);
+    };
+    auto refused = [&](const std::string &s) {
+        App app;
+        assert(!app.openProfile(dir) && app.storage.blocked && !app.live && app.real.hosts.empty());
+        app.persist();
+        assert(readProfile(path) == s);
+    };
+    Options options;
+    options.live = true;
+    options.prefs.seconds = 300;
+    Fleet demo = examples(), real;
+    real.hosts.push_back(demo.hosts.front());
+    real.nextHost = demo.nextHost;
+    real.groups = demo.groups;
+    real.nextGroup = demo.nextGroup;
+    real.hosts.front().paused = true;
+    Writer legacy;
+    legacy.encode(options, demo, real);
+    std::string old = marker + std::string(reinterpret_cast<const char *>(legacy.bytes.data()),
+                                           legacy.bytes.size());
+    write(old);
+    credentials::socketPath = "/dev/null";
+    refused(old);
+    credentials::socketPath = credentials::endpoint;
+    std::string encrypted;
+    {
+        App app;
+        assert(app.openProfile(dir) && app.live && app.prefs.seconds == 300);
+        assert(app.real.hosts.size() == 1 && app.real.hosts.front().paused);
+        encrypted = readProfile(path);
+        assert(encrypted.starts_with(credentials::header) && encrypted != old);
+        assert(access(utf8(path + L".tmp").c_str(), F_OK) < 0);
+        credentials::socketPath = "/dev/null";
+        app.persist();
+        assert(app.storage.unsaved && app.storage.protectionFailed && readProfile(path) == encrypted);
+    }
+    refused(encrypted);
+    credentials::socketPath = credentials::endpoint;
+    {
+        App app;
+        assert(app.openProfile(dir) && app.live && app.real.hosts.front().paused);
+        assert(app.real.hosts.front().address == real.hosts.front().address);
+        assert(readProfile(path) == encrypted);
+    }
+    encrypted.back() ^= 1;
+    write(encrypted);
+    refused(encrypted);
+    old.pop_back();
+    write(old);
+    refused(old);
+    assert(unlink(utf8(path).c_str()) == 0);
+
+    vector<uint8_t> sample(credentials::block + 17, 42), sealed, plain;
+    assert(credentials::seal(sample, sealed));
+    assert(credentials::unseal(sealed, plain) && sample == plain);
+    sealed[credentials::prefix + 4] ^= 1; // Changing the write identifier invalidates every part.
+    plain.clear();
+    assert(!credentials::unseal(sealed, plain));
+    puts("Encrypted restart, v1 migration, unavailable service, corruption and multiple blocks passed.");
+}
 
 static void checkAgent(const std::string &dir) {
     // Simulate gpgconf and an existing socket without accessing a key or a live agent.
@@ -156,6 +261,8 @@ static void checkBus() {
     assert(!tray.installed);
 }
 int main() {
+    checkWordNavigation();
+    checkServerEdits();
     char temp[] = "/tmp/cosmos-test-XXXXXX";
     assert(mkdtemp(temp));
     wstring dir = wide(temp);
@@ -278,6 +385,12 @@ esac
         assert(!second.openProfile(dir) && second.storage.inUse);
         struct stat st{};
         assert(!stat(utf8(app.storage.file).c_str(), &st) && (st.st_mode & 0777) == 0600);
+        auto saved = readProfile(app.storage.file);
+        assert(saved.starts_with("COSMOS-PROFILE/2\n"));
+        assert(saved.find(std::string(reinterpret_cast<const char *>(client.data()),
+                                      client.size() * sizeof(wchar_t))) == std::string::npos);
+        app.persist();
+        assert(!app.storage.unsaved && readProfile(app.storage.file) != saved);
         bool refused = false;
         try {
             app.preview(nullptr);
@@ -301,6 +414,7 @@ esac
         assert(!app.openProfile(dir) && app.storage.blocked && !app.live);
         assert(unlink(utf8(app.storage.file).c_str()) == 0);
     }
+    checkEncryption(dir);
     checkAgent(temp);
     assert(!rmdir(temp));
     auto result = monitor::execute({"/usr/bin/printf", "%s", "offline fixture"}, 1000, nullptr);

@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.5
+
+Edit a server without repeating the SSH test. COSMOS now tests access only when you add a server or change **Hostname, IP or SSH alias**.
+
+- Save names, groups, services, SSH users and ports while keeping history and pause state. The next scheduled check uses the new settings.
+- On Linux, use **Ctrl+Left** or **Ctrl+Right** to move by word in any input. Add **Shift** to select text.
+- On Windows, right-click the tray icon for a [dark menu](https://github.com/kyaulabs/cosmos/blob/v0.0.5/prototypes/native/preview/tray-menu.png) with the COSMOS icon and notification checkmark.
+- On Arch Linux, systemd credentials encrypt settings, groups and server details for the current account and installation.
+
+Choose **Exit COSMOS** in the tray before replacing the executable. **Linux v0.0.3 and v0.0.4 profiles upgrade in place on first launch.** Older builds cannot open the encrypted profile. If you need to roll back, keep a private backup of the old file before upgrading. It contains plaintext. Windows profiles stay in place.
+
+### 0.0.5 commits
+
+- 🐛 **Desktop** — Save server edits locally and improve keyboard and tray controls ([63a87a3](https://github.com/kyaulabs/cosmos/commit/63a87a3df3467db0ecf8fb5fbd2d480d66f4e020))
+- 🚀 **Linux** — Encrypt local profiles with systemd credentials ([12c8e17](https://github.com/kyaulabs/cosmos/commit/12c8e171cfe71689872113dfb47e4adf82be9251))
+
 ## 0.0.4
 
 Hover over the COSMOS tray icon on Windows or KDE Plasma 6 to see the new [status card](https://github.com/kyaulabs/cosmos/blob/v0.0.4/prototypes/native/preview/tray-card.png). A pixel-art sky sits above the online, issue and update counts.

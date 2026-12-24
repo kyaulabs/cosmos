@@ -1,4 +1,5 @@
 #pragma once
+#include "credentials.hpp"
 // Linux inventory is private to the current account. Credentials stay in the agent.
 inline wstring directory() {
     auto config = getenv("XDG_CONFIG_HOME");
@@ -11,7 +12,7 @@ inline wstring directory() {
 }
 struct Store {
     int fd = -1;
-    bool blocked = false, unsaved = false, inUse = false;
+    bool blocked = false, unsaved = false, inUse = false, protectionFailed = false;
     wstring file;
     ~Store() {
         if (fd >= 0)
@@ -40,28 +41,59 @@ struct Store {
         }
         constexpr size_t prefix = sizeof(marker) - 1;
         if (fstat(in, &info) || !S_ISREG(info.st_mode) || info.st_uid != geteuid() ||
-            (info.st_mode & 077) || info.st_size <= off_t(prefix) || info.st_size > off_t(maxBytes)) {
+            (info.st_mode & 077) || info.st_size <= off_t(prefix) ||
+            info.st_size > off_t(credentials::maxFile)) {
             close(in);
             return false;
         }
         vector<uint8_t> data(info.st_size);
+        credentials::Wipe wipe{data};
         auto count = read(in, data.data(), data.size());
         close(in);
-        if (count != info.st_size || memcmp(data.data(), marker, prefix))
+        if (count != info.st_size)
             return false;
-        Reader reader{{data.data() + prefix, data.size() - prefix}};
-        blocked = !reader.decode(options, demo, real);
-        return !blocked;
+        if (memcmp(data.data(), marker, prefix)) {
+            vector<uint8_t> plain;
+            credentials::Wipe clear{plain};
+            protectionFailed = !credentials::unseal(data, plain);
+            if (protectionFailed || !Reader{plain}.decode(options, demo, real))
+                return false;
+        } else {
+            // Migrate a validated v1 file before applying its live settings.
+            Options old;
+            Fleet samples, servers;
+            if (data.size() > maxBytes ||
+                !Reader{{data.data() + prefix, data.size() - prefix}}.decode(old, samples, servers) ||
+                !replace(old, samples, servers))
+                return false;
+            options = std::move(old);
+            demo = std::move(samples);
+            real = std::move(servers);
+        }
+        blocked = false;
+        return true;
     }
-    bool save(const Options &options, const Fleet &demo, const Fleet &real) const {
-        if (blocked || fd < 0 || file.empty())
-            return false;
+    bool save(const Options &options, const Fleet &demo, const Fleet &real) {
+        return !blocked && fd >= 0 && !file.empty() && replace(options, demo, real);
+    }
+
+  private:
+    bool replace(const Options &options, const Fleet &demo, const Fleet &real) {
         Writer writer;
-        writer.bytes.assign(marker, marker + sizeof(marker) - 1);
+        credentials::Wipe wipe{writer.bytes};
         writer.encode(options, demo, real);
-        auto &data = writer.bytes;
         struct stat info{};
-        if (data.size() > maxBytes || fstat(fd, &info) || (info.st_mode & 077) || info.st_uid != geteuid())
+        if (writer.bytes.size() > maxBytes || fstat(fd, &info) || (info.st_mode & 077) ||
+            info.st_uid != geteuid())
+            return false;
+        vector<uint8_t> data;
+        // Verify the round trip before replacing the only copy, especially
+        // during migration or after a system credential service change.
+        vector<uint8_t> verified;
+        credentials::Wipe clear{verified};
+        protectionFailed = !credentials::seal(writer.bytes, data) ||
+                           !credentials::unseal(data, verified) || verified != writer.bytes;
+        if (protectionFailed)
             return false;
         constexpr auto temp = "profile.cosmos.tmp";
         if (unlinkat(fd, temp, 0) < 0 && errno != ENOENT)
