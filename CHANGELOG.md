@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.0.4
+
+Hover over the COSMOS tray icon on Windows or KDE Plasma 6 to see the new [status card](https://github.com/kyaulabs/cosmos/blob/v0.0.4/prototypes/native/preview/tray-card.png). A pixel-art sky sits above the online, issue and update counts.
+
+- See how many servers are offline or paused without showing names or addresses. The red offline badge still takes priority over yellow alerts.
+- Start typing in **Display name** as soon as you open **Add server**.
+- On Arch Linux, choose the SSH executable in Settings and use your login shell’s SSH agent. Use **Install icon** to add the launcher and Dolphin icon.
+
+Choose **Exit COSMOS** in the tray before replacing the executable. Your existing profile stays in place. On Linux, keep the executable at its registered path or run **Install icon** again after moving it.
+
+### 0.0.4 commits
+
+- 🚀 **Tray** — Draw the same status card on Windows and Plasma ([a1ea2ce](https://github.com/kyaulabs/cosmos/commit/a1ea2cedb3c370cdfed9091a54b093b843a56ef1))
+- 🐛 **Tray** — Share the tooltip counts across desktops ([2f23bb9](https://github.com/kyaulabs/cosmos/commit/2f23bb941c2ae664c72ba16cc099ad9007f5dfd2))
+- 🐛 **Servers** — Focus Display name on open ([fe1eff2](https://github.com/kyaulabs/cosmos/commit/fe1eff27e632f55b2e42ba1c5a18b46ef70b2ee6))
+- 🐛 **Linux** — Find the SSH agent and register the desktop icon ([ba9b28f](https://github.com/kyaulabs/cosmos/commit/ba9b28fadff12790984d2a3d7daaf92608086aef))
+
 ## 0.0.3
 
 COSMOS now runs on Arch Linux with KDE Plasma on Wayland. Both desktops share the same dashboard, monitoring logic and embedded typefaces.

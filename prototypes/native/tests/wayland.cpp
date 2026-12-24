@@ -54,6 +54,12 @@ static void checkBus() {
                                          SD_BUS_VTABLE_END};
     assert(sd_bus_add_object_vtable(watch, nullptr, "/StatusNotifierWatcher", Tray::watcher, mock,
                                     nullptr) >= 0);
+    setenv("XDG_CURRENT_DESKTOP", "KDE", 1);
+    Tray plasma;
+    plasma.sync(examples());
+    assert(plasma.tooltip.starts_with("<img "));
+    assert(plasma.tooltip.find("data:image/png;base64,iVBOR") != std::string::npos);
+    setenv("XDG_CURRENT_DESKTOP", "other", 1);
     Tray tray;
     int triggered = 0;
     tray.action = [&](int id) { triggered = id; };
@@ -116,6 +122,26 @@ static void checkBus() {
     tray.sync(fleet);
     assert(tray.shown == Badge::Offline);
     checkTip("Online: 1/2\nIssue: 1\nUpdates: 144");
+    tray.graphical = true;
+    tray.sync(fleet, true);
+    auto graphical = request({"get-property", dest, Tray::path, Tray::item, "ToolTip"});
+    assert(graphical.find(L"data:image/png;base64,iVBOR") != wstring::npos);
+    assert(graphical.find(L"Online: 1/2 Issue: 1 Updates: 144") != wstring::npos);
+    auto offlineTip = tray.tooltip;
+    fleet.hosts.back().paused = true;
+    tray.sync(fleet);
+    assert(tray.shown == Badge::Attention && tray.tooltip != offlineTip);
+    auto pausedTip = tray.tooltip;
+    fleet.hosts.push_back(sample);
+    fleet.hosts.back().paused = false;
+    fleet.hosts.back().state = State::Offline;
+    tray.sync(fleet);
+    assert(tray.shown == Badge::Offline && tray.tooltip != pausedTip);
+    auto both = tray.tooltip;
+    fleet.hosts.back().state = State::Pending;
+    tray.sync(fleet);
+    assert(tray.shown == Badge::Attention && tray.tooltip != both);
+    assert(tray.tooltip.find("1/3 (1 paused)") != std::string::npos);
     assert(request({"call", dest, "/Menu", Tray::menu, "GetLayout", "iias", "0", "1", "0"})
                .find(L"Exit COSMOS") != wstring::npos);
     request({"call", dest, Tray::path, Tray::item, "Activate", "ii", "0", "0"});

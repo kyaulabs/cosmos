@@ -8,7 +8,7 @@
 
 COSMOS monitors Arch Linux servers from the Windows or KDE Plasma system tray. It uses your existing SSH configuration and agent to check reachability, systemd services, the running kernel and pending repository updates.
 
-**v0.0.3 is a prerelease.** The first launch opens Demo. COSMOS saves settings, servers and groups in a [local profile](prototypes/native/README.md#local-profile) on each desktop. It reopens the last workspace. If you leave Live SSH selected, monitoring resumes for unpaused servers.
+**v0.0.4 is a prerelease.** The first launch opens Demo. COSMOS saves settings, servers and groups in a [local profile](prototypes/native/README.md#local-profile) on each desktop. It reopens the last workspace. If you leave Live SSH selected, monitoring resumes for unpaused servers.
 
 ![COSMOS monitoring eight example servers](prototypes/native/preview/overview.png)
 
@@ -37,7 +37,7 @@ The build produces one application file, `dist\COSMOS.exe`. The native C++20 UI 
 3. Choose **Demo data → Use live SSH**. Select **Add server**, enter a name and SSH alias or address, then choose groups and services.
 4. Select **Test SSH & save**. A successful Linux response starts monitoring. Repository checks use `checkupdates` from `pacman-contrib` on the server.
 
-The [tray icon](prototypes/native/preview/tray.png) carries a red dot when any endpoint is unreachable. Yellow indicates a service, access or check problem. You can include pending updates in yellow alerts. Right-click the icon to refresh, mute notifications or exit.
+Hover over the [tray icon](prototypes/native/preview/tray.png) to see the [status card](prototypes/native/preview/tray-card.png) with online, issue and update counts. A red dot means an endpoint is unreachable. Yellow indicates a service, access or check problem. You can include pending updates in yellow alerts. Right-click the icon to refresh, mute notifications or exit.
 
 [Try the prototype](prototypes/native/README.md) · [Compare the compact view](prototypes/native/preview/minimal.png) · [Read the plan](docs/plan.md) · [Review the architecture decision](adr/0001-native-windows-prototype.md)
 

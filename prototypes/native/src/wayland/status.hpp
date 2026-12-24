@@ -3,6 +3,7 @@
 #include <arpa/inet.h>
 #include <functional>
 #include <string_view>
+#include "card.hpp"
 
 // Plasma's StatusNotifierWatcher owns no application state. Re-register if the shell restarts.
 struct Tray {
@@ -14,6 +15,13 @@ struct Tray {
     bool enabled = true, includeUpdates = true, installed = false;
     Badge shown = Badge::Clear;
     std::string tooltip;
+    std::optional<TraySummary> previous;
+    static bool isPlasma() {
+        auto desktop = getenv("XDG_CURRENT_DESKTOP");
+        return desktop ? (":" + std::string(desktop) + ":").find(":KDE:") != std::string::npos
+                       : getenv("KDE_FULL_SESSION") != nullptr;
+    }
+    bool graphical = isPlasma();
     bool menuEnabled = true;
     unsigned revision = 1;
     std::function<void(int)> action;
@@ -39,8 +47,12 @@ struct Tray {
         std::string_view k(key);
         if (k == "IconPixmap")
             return pixmaps(m, t.shown);
-        if (k == "ToolTip")
-            return sd_bus_message_append(m, "(sa(iiay)ss)", "", 0, "COSMOS", t.tooltip.c_str());
+        if (k == "ToolTip") {
+            // An empty title makes Plasma discard the entire tooltip. A zero-width
+            // space leaves the card's wordmark as the only visible title.
+            const char *title = t.tooltip.starts_with("<img ") ? "\u200b" : "COSMOS";
+            return sd_bus_message_append(m, "(sa(iiay)ss)", "", 0, title, t.tooltip.c_str());
+        }
         if (k == "Menu")
             return sd_bus_message_append(m, "o", "/Menu");
         if (k == "ItemIsMenu")
@@ -169,14 +181,23 @@ struct Tray {
     }
     void sync(const Fleet &fleet, bool force = false) {
         TraySummary summary(fleet, includeUpdates);
-        auto tip = utf8(summary.tooltipBody());
         if (force || shown != summary.badge) {
             shown = summary.badge;
             if (bus)
                 sd_bus_emit_signal(bus, path, item, "NewIcon", "");
         }
-        if (force || tooltip != tip) {
-            tooltip = std::move(tip);
+        if (force || previous != summary) {
+            previous = summary;
+            tooltip.clear();
+            if (graphical) {
+                try {
+                    tooltip = plasmaTip(summary);
+                } catch (const std::exception &) {
+                    graphical = false;
+                }
+            }
+            if (tooltip.empty())
+                tooltip = utf8(summary.tooltipBody());
             if (bus)
                 sd_bus_emit_signal(bus, path, item, "NewToolTip", "");
         }

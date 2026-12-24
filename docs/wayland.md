@@ -23,7 +23,9 @@ In **Settings**, set **SSH executable** to the absolute path of an OpenSSH-compa
 
 COSMOS respects the SSH agent chosen by your login shell and the `IdentityAgent` setting in OpenSSH. When the shell leaves `SSH_AUTH_SOCK` unset, COSMOS asks `gpgconf` for an existing GnuPG SSH socket. This lets a Plasma launch use a YubiKey even when only an interactive terminal sets up the agent. COSMOS never starts an agent or saves the socket path.
 
-Plasma registers the COSMOS icon through its StatusNotifierWatcher. A red dot means a server is unreachable. Yellow means a check needs attention. Click the icon to reopen the window or right-click for controls, including Exit. Plasma controls banner delivery. A virtual compositor test covers window presentation. Check tray visibility, notifications and fractional scaling on your own desktop.
+Plasma registers the COSMOS icon through its StatusNotifierWatcher. Hover over it for the [status card](../prototypes/native/preview/wayland/tray-card.png). COSMOS renders the image in memory and embeds it in the tooltip for Plasma 6. Plasma controls the frame, padding and placement. Other desktop sessions receive a text summary.
+
+A red dot means a server is unreachable. Yellow means a check needs attention. Click the icon to reopen the window or right-click for controls, including Exit. Plasma controls banner delivery. A virtual compositor test covers window presentation. Check tray visibility, notifications and fractional scaling on your own desktop.
 
 COSMOS stores both inventories and preferences in `$XDG_CONFIG_HOME/cosmos/profile.cosmos` or `~/.config/cosmos/profile.cosmos`. The directory uses mode `0700` and the file uses `0600`. The profile is unencrypted. Keep it private and use disk encryption if you need protection at rest. Each desktop has its own file format. COSMOS keeps keys, PINs, check responses and history out of the profile.
 

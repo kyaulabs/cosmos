@@ -57,7 +57,7 @@ jobs:
           New-Item -ItemType Directory -Path (Join-Path $output.FullName 'preview') | Out-Null
           $process = Start-Process -FilePath $files[0].FullName -ArgumentList '--preview' -WorkingDirectory $output.FullName -WindowStyle Hidden -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw 'Offline render failed.' }
-          foreach ($name in 'overview', 'server', 'settings', 'tray') {
+          foreach ($name in 'overview', 'server', 'settings', 'tray', 'tray-card') {
             $image = Get-Item -LiteralPath (Join-Path $output.FullName "preview\$name.png")
             if ($image.Length -eq 0) { throw "Empty preview $name" }
           }
