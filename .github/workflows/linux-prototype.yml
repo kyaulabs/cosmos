@@ -43,6 +43,19 @@ jobs:
         working-directory: prototypes/native
         run: |
           set -euo pipefail
+          # The Arch container has no system manager to activate the credentials service.
+          socket=/run/systemd/io.systemd.Credentials
+          if [[ ! -S $socket ]]; then
+            mkdir -p /run/systemd
+            systemd-socket-activate --accept --fdname=varlink --listen="$socket" /usr/bin/systemd-creds &
+            listener=$!
+            trap 'kill "$listener" 2>/dev/null || true' EXIT
+            for _ in {1..50}; do
+              [[ -S $socket ]] && break
+              sleep 0.1
+            done
+            test -S "$socket"
+          fi
           make -j2 all test preview
           bash tests/desktop.sh
           test "$(ls -A dist)" = cosmos
