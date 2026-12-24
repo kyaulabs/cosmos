@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.7
+
+COSMOS now recognizes successful one-shot loads of `nftables.service`. A green **Loaded** status counts as healthy even when systemd reports the unit as inactive after it exits.
+
+- COSMOS checks systemd execution details over ordinary SSH without sudo. **Loaded** confirms a successful run this boot. It cannot confirm that rules are still present or handling packets.
+- Click any column heading in [Services](https://github.com/kyaulabs/cosmos/blob/v0.0.7/prototypes/native/preview/services.png) or [Updates](https://github.com/kyaulabs/cosmos/blob/v0.0.7/prototypes/native/preview/updates.png) to sort. Click again to reverse the order. Search and filters stay in place.
+- Choose **5, 10, 15 or 30 minutes** for SSH and service checks in [Settings](https://github.com/kyaulabs/cosmos/blob/v0.0.7/prototypes/native/preview/settings.png). Repository updates still run hourly.
+
+Choose **Exit COSMOS** before replacing the executable. Existing 30-second and 1-minute intervals move to the new 5-minute default. **Save 5 minutes before returning to v0.0.6.** Older builds cannot open profiles with longer intervals. Linux profiles from v0.0.3 and v0.0.4 upgrade to encrypted storage on first launch.
+
+### 0.0.7 commits
+
+- 🐛 **Monitor** — Recognize successful nftables one-shot loads ([76d31ef](https://github.com/kyaulabs/cosmos/commit/76d31ef5bba47a9cf3e259ed0e1bba064eed173f))
+- 🚀 **Desktop** — Sort services and updates and extend check intervals ([432d7fc](https://github.com/kyaulabs/cosmos/commit/432d7fc84acab4be982f85055f56c5279dfd1d6d))
+
 ## 0.0.6
 
 Keep one server row at home and away. Add a [WireGuard IP](https://github.com/kyaulabs/cosmos/blob/v0.0.6/prototypes/native/preview/wireguard-edit.png) and COSMOS will try it if the regular address cannot be reached. Both paths share history, counts and alerts.

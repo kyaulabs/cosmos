@@ -170,8 +170,11 @@ struct Reader {
                 o.prefs.root = Prefs{}.root;
 #endif
             o.prefs.fish = flag();
-            int seconds = number(300);
-            if (!localRoot(o.prefs.root) || (seconds != 30 && seconds != 60 && seconds != 300))
+            int seconds = number(serviceIntervals.back());
+            if (seconds == 30 || seconds == 60)
+                seconds = serviceIntervals.front();
+            if (!localRoot(o.prefs.root) ||
+                std::find(serviceIntervals.begin(), serviceIntervals.end(), seconds) == serviceIntervals.end())
                 throw Invalid{};
             o.prefs.seconds = seconds;
             o.live = flag();

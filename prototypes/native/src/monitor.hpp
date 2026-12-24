@@ -47,6 +47,9 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
         if (task == Task::Poll && !h.watch.empty()) {
             cmd +=
                 L"; env LC_ALL=C systemctl show --no-pager -p Id -p LoadState -p ActiveState -p SubState";
+            if (std::find(h.watch.begin(), h.watch.end(), L"nftables") != h.watch.end())
+                cmd += L" -p Type -p RemainAfterExit -p Result -p ExecMainCode -p ExecMainStatus"
+                       L" -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic";
             for (auto &s : h.watch)
                 cmd += L" " + s + L".service";
         }
@@ -186,6 +189,34 @@ inline wstring diagnose(const Result &r, State &state) {
     state = State::Error;
     return r.code == 254 ? r.error : L"SSH check failed. Verify the login shell and SSH configuration.";
 }
+// nftables can load rules and exit normally without remaining active. A default
+// Result=success alone is also possible before the first start of this boot.
+inline Unit::Completion nftablesCompletion(std::map<wstring, wstring> &fields) {
+    using C = Unit::Completion;
+    auto &type = fields[L"Type"], &remain = fields[L"RemainAfterExit"], &result = fields[L"Result"];
+    if (type.empty())
+        return C::Unknown;
+    if (type != L"oneshot" || remain == L"yes")
+        return C::Standard;
+    if (remain != L"no" || result.empty())
+        return C::Unknown;
+    if (result != L"success")
+        return C::Failed;
+    auto number = [](const wstring &s) -> int64_t {
+        if (s.empty() || s.size() > 18 || s.find_first_not_of(L"0123456789") != wstring::npos)
+            return -1;
+        return std::wcstoll(s.c_str(), nullptr, 10);
+    };
+    auto start = number(fields[L"ExecMainStartTimestampMonotonic"]);
+    auto end = number(fields[L"ExecMainExitTimestampMonotonic"]);
+    if (start == 0 && end == 0)
+        return C::Standard;
+    auto code = number(fields[L"ExecMainCode"]), status = number(fields[L"ExecMainStatus"]);
+    if (start <= 0 || end < start || code <= 0 || status < 0)
+        return C::Unknown;
+    // CLD_EXITED is 1 on Linux. Signal termination is never a successful load.
+    return code == 1 && status == 0 ? C::Loaded : C::Failed;
+}
 inline bool parse(Host &h, Task task, const Result &r) {
     auto lines = split(r.output, L'\n');
     auto mark = std::find(lines.begin(), lines.end(), L"COSMOS_START");
@@ -233,6 +264,7 @@ inline bool parse(Host &h, Task task, const Result &r) {
     h.os = L"Linux";
     h.kernel = lines[1];
     std::map<wstring, Unit> byName;
+    std::map<wstring, wstring> nftables;
     Unit *u = nullptr;
     for (auto &l : lines) {
         auto pos = l.find(L'=');
@@ -257,12 +289,16 @@ inline bool parse(Host &h, Task task, const Result &r) {
             u->active = v;
         if (key == L"SubState")
             u->sub = v;
+        if (u->name == L"nftables")
+            nftables[key] = v;
     }
     if (task == Task::Poll) {
         h.units.clear();
         for (auto &n : h.watch) {
             auto &v = byName[n];
             v.name = n;
+            if (n == L"nftables" && v.load == L"loaded" && v.active == L"inactive")
+                v.completion = nftablesCompletion(nftables);
             h.units.push_back(v);
         }
         if (!h.watch.empty() && byName[h.watch.front()].load.empty())
