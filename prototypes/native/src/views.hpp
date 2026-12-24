@@ -484,9 +484,9 @@ inline void App::list(float top) {
             float tx = col(0) + 46, tw = .211f * u - 51;
             text(h.name, tx, m - (dual ? 29 : 21), tw, 22, 15, white, 600);
             text(h.address, tx, m + (dual ? -8 : 1), tw, 19, 12.3f,
-                 h.addressTint(false), 400, Start, true);
+                 h.addressTint(false), h.online() && !h.onWireguard() ? 600 : 400, Start, true);
             if (dual)
-                text(h.wireguard, tx, m + 10, tw, 18, 12, h.addressTint(true), 400, Start, true);
+                text(h.wireguard, tx, m + 10, tw, 18, 12, h.addressTint(true), h.onWireguard() ? 600 : 400, Start, true);
             float a = col(.211f);
             Color c = h.tint();
             if (h.onWireguard() && !h.busy)
@@ -569,7 +569,7 @@ inline void App::list(float top) {
                 icon(Box, col(0) + 9, m, 17, purple);
                 packageLabel(p, col(0) + 27, m, .258f * u - 32);
                 text(p.from, col(.47f), m - 13, .197f * u - 6, 26, 13, muted, 400, Start, true);
-                text(p.to, col(.667f), m - 13, .193f * u - 6, 26, 13, mint, 400, Start, true);
+                text(p.to, col(.667f), m - 13, .193f * u - 6, 26, 13, mint, 600, Start, true);
             }
             text(age(page == Services ? h.lastGood : h.lastPackages), col(.86f), m - 13, .14f * u - 23, 26,
                  13, muted);

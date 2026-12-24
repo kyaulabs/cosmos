@@ -1,6 +1,11 @@
 #pragma once
 
 inline constexpr wchar_t uiFamily[] = L"Selawik", monoFamily[] = L"DM Mono";
+inline constexpr const wchar_t *operatorNames[] = {L"OperatorMono-MediumItalic", L"OperatorMono-BoldItalic"};
+inline wstring operatorFile(int face) {
+    auto dir = profile::directory();
+    return dir.empty() ? L"" : dir + L"/fonts/" + operatorNames[face] + L".otf";
+}
 
 // DirectWrite and Pango resolve medium weight differently when only two cuts exist.
 constexpr int faceWeight(int weight, bool mono) {
@@ -14,6 +19,43 @@ struct Fonts {
     ComPtr<IDWriteFontCollection1> collection;
     ComPtr<IDWriteFactory5> factory;
     HANDLE editFace = nullptr;
+    // Keep the personal font files separate from the embedded collection. Select
+    // by PostScript name because these two faces use nonstandard weight values.
+    struct Cut {
+        ComPtr<IDWriteFontCollection1> collection;
+        wstring family;
+        DWRITE_FONT_WEIGHT weight = DWRITE_FONT_WEIGHT_NORMAL;
+    } cut[2];
+    bool customMono = false;
+    ComPtr<IDWriteTypography> typography;
+    bool loadCut(int index) {
+        auto path = operatorFile(index);
+        std::replace(path.begin(), path.end(), L'/', L'\\');
+        auto &c = cut[index];
+        ComPtr<IDWriteFontFile> file;
+        ComPtr<IDWriteFontSetBuilder1> builder;
+        ComPtr<IDWriteFontSet> set;
+        ComPtr<IDWriteFontFamily> family;
+        ComPtr<IDWriteFont> font;
+        ComPtr<IDWriteLocalizedStrings> names;
+        BOOL hasName = FALSE;
+        wchar_t buffer[128]{};
+        if (path.empty() || GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES ||
+            FAILED(factory->CreateFontFileReference(path.c_str(), nullptr, &file)) ||
+            FAILED(factory->CreateFontSetBuilder(&builder)) || FAILED(builder->AddFontFile(file.Get())) ||
+            FAILED(builder->CreateFontSet(&set)) || set->GetFontCount() != 1 ||
+            FAILED(factory->CreateFontCollectionFromFontSet(set.Get(), &c.collection)) ||
+            FAILED(c.collection->GetFontFamily(0, &family)) || FAILED(family->GetFont(0, &font)) ||
+            FAILED(font->GetInformationalStrings(DWRITE_INFORMATIONAL_STRING_POSTSCRIPT_NAME, &names, &hasName)) ||
+            !hasName || FAILED(names->GetString(0, buffer, 128)) || wcscmp(buffer, operatorNames[index]))
+            return false;
+        names.Reset();
+        if (FAILED(family->GetFamilyNames(&names)) || FAILED(names->GetString(0, buffer, 128)))
+            return false;
+        c.family = buffer;
+        c.weight = font->GetWeight();
+        return true;
+    }
     ~Fonts() {
         if (editFace)
             RemoveFontMemResourceEx(editFace);
@@ -25,6 +67,12 @@ struct Fonts {
         require(dw->QueryInterface(IID_PPV_ARGS(&factory)));
         require(factory->CreateInMemoryFontFileLoader(&loader));
         require(factory->RegisterFontFileLoader(loader.Get()));
+        customMono = loadCut(0) && loadCut(1);
+        if (customMono) {
+            require(dw->CreateTypography(&typography));
+            require(typography->AddFontFeature({DWRITE_FONT_FEATURE_TAG_STANDARD_LIGATURES, 1}));
+            require(typography->AddFontFeature({DWRITE_FONT_FEATURE_TAG_CONTEXTUAL_ALTERNATES, 1}));
+        }
         ComPtr<IDWriteFontSetBuilder1> builder;
         require(factory->CreateFontSetBuilder(&builder));
         for (int id : {3, 4, 5}) {
@@ -76,10 +124,31 @@ extern const unsigned char _binary_art_fonts_dmmono_woff2_start[], _binary_art_f
 }
 struct Fonts {
     vector<int> files;
+    bool customMono = false;
+    int weights[2] = {};
+    bool loadCut(int index) {
+        auto path = utf8(operatorFile(index));
+        if (path.empty() || !g_file_test(path.c_str(), G_FILE_TEST_IS_REGULAR))
+            return false;
+        FT_Library library = nullptr;
+        FT_Face face = nullptr;
+        if (FT_Init_FreeType(&library))
+            return false;
+        if (!FT_New_Face(library, path.c_str(), 0, &face)) {
+            auto os2 = static_cast<TT_OS2 *>(FT_Get_Sfnt_Table(face, ft_sfnt_os2));
+            auto name = FT_Get_Postscript_Name(face);
+            if (os2 && name && utf8(operatorNames[index]) == name)
+                weights[index] = os2->usWeightClass;
+            FT_Done_Face(face);
+        }
+        FT_Done_FreeType(library);
+        return weights[index] && pango_font_map_add_font_file(pango_cairo_font_map_get_default(), path.c_str(), nullptr);
+    }
     Fonts() {
         add(_binary_art_fonts_selawk_woff2_start, _binary_art_fonts_selawk_woff2_end);
         add(_binary_art_fonts_selawksb_woff2_start, _binary_art_fonts_selawksb_woff2_end);
         add(_binary_art_fonts_dmmono_woff2_start, _binary_art_fonts_dmmono_woff2_end);
+        customMono = loadCut(0) && loadCut(1);
     }
     void add(const unsigned char *begin, const unsigned char *end) {
         // Pango can index a compressed WOFF2 yet substitute a system font when shaping it.

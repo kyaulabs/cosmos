@@ -237,7 +237,8 @@ inline void App::inspector() {
     avatar(h.art, a + 28, 103, 66);
     float titleWidth = w - (h.onWireguard() ? 250 : 220);
     text(h.name, a + 76, 65, titleWidth, 40, 26, white, 600);
-    text(h.address, a + 77, 105, titleWidth + 10, 27, 13.5f, h.addressTint(false), 400, Start, true);
+    text(h.address, a + 77, 105, titleWidth + 10, 27, 13.5f, h.addressTint(false),
+         h.online() && !h.onWireguard() ? 600 : 400, Start, true);
     if (h.onWireguard())
         tunnelStatus(h, end - 98, 95, 98);
     else {

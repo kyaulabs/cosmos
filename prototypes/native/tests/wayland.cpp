@@ -342,14 +342,20 @@ int main() {
         auto image = surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1440, 920));
         auto render = [&] { paintFrame(app, image.get(), 1440, 920, 1); };
         render();
-        for (int weight : {400, 600, 0}) {
-            app.layoutText(L"Overview 123", 14, weight ? weight : 400, !weight);
+        for (int weight : {400, 600, -400, -600, 400}) {
+            bool mono = weight < 0;
+            bool custom = mono && app.typefaces->customMono;
+            app.layoutText(L"office flight 123", 14, abs(weight), mono);
+            assert((pango_layout_get_attributes(app.layout) != nullptr) == custom);
             auto iter = pango_layout_get_iter(app.layout);
             auto run = pango_layout_iter_get_run(iter);
             assert(run);
             auto desc = pango_font_describe(run->item->analysis.font);
-            assert(!strcmp(pango_font_description_get_family(desc), weight ? "Selawik" : "DM Mono"));
-            assert(pango_font_description_get_weight(desc) == (weight ? weight : 400));
+            auto expected = custom ? "Operator Mono" : mono ? "DM Mono" : "Selawik";
+            assert(!strcmp(pango_font_description_get_family(desc), expected));
+            assert(pango_font_description_get_style(desc) == (custom ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL));
+            assert(pango_font_description_get_weight(desc) ==
+                   (custom ? app.typefaces->weights[weight == -600] : faceWeight(abs(weight), mono)));
             pango_font_description_free(desc);
             pango_layout_iter_free(iter);
         }

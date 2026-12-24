@@ -123,6 +123,12 @@ int main(int argc, char **argv) {
         App app;
         assert(app.openProfile(scratch.dir));
         app.init();
+        if (argc == 2 && std::string(argv[1]) == "--operator-mono") {
+            assert(app.typefaces.customMono);
+            assert(app.typefaces.cut[0].weight != app.typefaces.cut[1].weight ||
+                   app.typefaces.cut[0].family != app.typefaces.cut[1].family);
+            puts("Operator Mono Medium Italic and Bold Italic selected.");
+        }
         WNDCLASSW c = {};
         c.lpfnWndProc = windowProc;
         c.hInstance = GetModuleHandleW(nullptr);
@@ -153,7 +159,7 @@ int main(int argc, char **argv) {
         };
         checkLists(app, render);
         checkIntervals();
-    checkTransfer();
+        checkTransfer();
         render();
         click(85, 166);
         assert(app.page == Inventory);
