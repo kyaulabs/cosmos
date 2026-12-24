@@ -74,15 +74,8 @@ inline const char *configure(bool remove) {
     g_free(current);
     if (entry.empty())
         return "Cannot determine the executable path.";
-    std::string png;
-    auto image = trayIcon(0, 256);
-    if (cairo_surface_write_to_png_stream(
-            image.get(),
-            [](void *target, const unsigned char *bytes, unsigned n) {
-                static_cast<std::string *>(target)->append(reinterpret_cast<const char *>(bytes), n);
-                return CAIRO_STATUS_SUCCESS;
-            },
-            &png) != CAIRO_STATUS_SUCCESS)
+    auto png = iconPng(256);
+    if (png.empty())
         return "Cannot create the COSMOS icon.";
 
     struct File {

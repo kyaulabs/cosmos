@@ -182,6 +182,10 @@ inline Color mix(Color a, Color b, float t) {
     return channel(0) | channel(8) | channel(16);
 }
 struct Canvas : Drawing {
+    void tunnelStatus(const Host &h, float x, float y, float width) {
+        icon(SpiralGate, x + 9, y, 18, wireguardColor);
+        text(h.status(), x + 22, y - 13, width - 22, 25, width < 94 ? 12.f : 13.5f, h.tint(), 500);
+    }
     void icon(Icon i, float x, float y, float d, Color col, float weight = 1.75f) {
         if (i == None)
             return;
@@ -360,9 +364,24 @@ struct Canvas : Drawing {
             for (int n = 0; n < 4; n++)
                 line(4.f + n * 5, 20, 4.f + n * 5, 16.f - n * 4, col, 2.5f);
             break;
-        case Key:
-            o(8, 9, 5);
-            l({{12, 12}, {21, 21}, {22, 19}, {19, 17}, {20, 16}});
+        case SpiralGate:
+            path({{21.8f, 12.8f}, {21.5f, 14.9f}, {20.8f, 16.8f}, {19.8f, 18.5f}, {18.5f, 19.8f},
+                  {17, 20.9f}, {15.3f, 21.6f}, {13.4f, 22}, {11.4f, 22}, {9.3f, 21.6f}, {7.4f, 20.9f},
+                  {5.8f, 19.8f}, {4.4f, 18.5f}, {3.3f, 17}, {2.5f, 15.3f}, {2.1f, 13.4f}, {2, 11.5f},
+                  {2.4f, 9.5f}, {3.1f, 7.6f}, {4, 6}, {5.3f, 4.6f}, {6.7f, 3.4f}, {8.4f, 2.6f},
+                  {10.4f, 2}, {12.6f, 1.6f}, {10.5f, 2.6f}, {8.8f, 3.7f}, {7.4f, 4.9f}, {6.4f, 6.3f},
+                  {5.7f, 7.7f}, {5.4f, 9.4f}, {5.5f, 11.1f}, {5.9f, 13}, {6.6f, 14.5f}, {7.6f, 15.8f},
+                  {8.8f, 16.8f}, {10.3f, 17.4f}, {11.8f, 17.8f}, {13.5f, 17.8f}, {15.3f, 17.5f},
+                  {17, 16.9f}, {18.7f, 15.9f}, {20.3f, 14.5f}},
+                 0x9270f9);
+            path({{20.7f, 9.1f}, {20.1f, 11.2f}, {19.1f, 13}, {17.9f, 14.3f}, {16.5f, 15.3f}, {15, 16},
+                  {13.5f, 16.2f}, {12, 16.1f}, {10.6f, 15.6f}, {9.5f, 14.7f}, {8.6f, 13.5f}, {8, 11.9f},
+                  {7.9f, 10.1f}, {8.4f, 8.6f}, {9.4f, 7.3f}, {10.8f, 6.4f}, {12.4f, 6}, {14.1f, 6.1f},
+                  {15.8f, 6.9f}, {16.9f, 8.2f}, {17.2f, 9.8f}, {16.7f, 11.2f}, {15.5f, 12.3f},
+                  {15.7f, 10.6f}, {15, 9.4f}, {13.9f, 8.7f}, {12.7f, 8.6f}, {11.6f, 9.2f}, {11, 10.6f},
+                  {11.1f, 11.9f}, {11.8f, 12.8f}, {12.9f, 13.5f}, {14.3f, 13.7f}, {15.9f, 13.4f},
+                  {17.6f, 12.6f}, {19.2f, 11.2f}},
+                 col);
             break;
         case Arch:
             path({{12, 1},

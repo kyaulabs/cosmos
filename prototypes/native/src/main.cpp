@@ -159,6 +159,10 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     switch (msg) {
+    case WM_ENTERIDLE:
+        if (wp == MSGF_MENU && a.tray.activeMenu)
+            a.tray.activeMenu->roundFrame(HWND(lp));
+        break;
     case WM_MEASUREITEM:
         if (!wp && lp && a.tray.activeMenu &&
             a.tray.activeMenu->measure(*reinterpret_cast<MEASUREITEMSTRUCT *>(lp)))
@@ -188,7 +192,7 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             POINT pt{GET_X_LPARAM(wp), GET_Y_LPARAM(wp)};
             if (pt.x == -1 && pt.y == -1)
                 GetCursorPos(&pt);
-            int choice = a.tray.menu(pt, !a.fleet().hosts.empty() && !a.verifying);
+            int choice = a.tray.menu(pt, a.fleet().canRefresh() && !a.verifying);
             if (choice == 1)
                 a.reveal();
             if (choice == 2)

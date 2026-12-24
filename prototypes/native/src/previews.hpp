@@ -35,6 +35,15 @@ inline void previews(App &app) {
     app.hostForm();
     app.preview(L"preview/add-server.png");
     app.close();
+    auto &example = *app.demo.get(2);
+    example.wireguard = L"198.51.100.42";
+    example.viaWireguard = true;
+    app.hostForm(example.id);
+    app.preview(L"preview/wireguard-edit.png");
+    // Show the preferred route and a successful fallback side by side in one inventory.
+    app.demo.get(1)->wireguard = L"198.51.100.41";
+    app.go(Inventory, wireguardGroup);
+    app.preview(L"preview/wireguard.png");
     app.changeMode();
     app.preview(L"preview/live.png");
 }

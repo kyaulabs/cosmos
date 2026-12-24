@@ -124,7 +124,7 @@ struct App : Canvas {
         wstring value;
         bool visible = false;
     };
-    std::array<Input, 7> inputs;
+    std::array<Input, 8> inputs;
 #ifdef _WIN32
     HBRUSH editBrush = CreateSolidBrush(RGB(16, 19, 31));
     HFONT font = nullptr;
@@ -227,7 +227,7 @@ struct App : Canvas {
             draft = Host{};
             draft.art = (fleet().nextHost - 1) % 8;
             draft.watch = split(defaultWatch, L',');
-            if (groupId)
+            if (groupId > 0)
                 draft.groups.insert(groupId);
         }
         setOverlay(ServerForm);
@@ -236,6 +236,7 @@ struct App : Canvas {
         setInput(3, draft.user);
         setInput(4, draft.port);
         setInput(5, join(draft.watch));
+        setInput(7, draft.wireguard);
         if (!id && !capture)
             edit(1);
     }
@@ -291,15 +292,23 @@ struct App : Canvas {
     }
     void saveDetails(Host &h) {
         // Discard only work that used superseded SSH options or services.
-        bool loginChanged = h.user != draft.user || h.port != draft.port;
+        bool loginChanged = h.user != draft.user || h.port != draft.port || h.wireguard != draft.wireguard;
         if (live && h.busy && jobHost == h.id && (loginChanged || h.watch != draft.watch))
             abandon();
-        if (loginChanged && h.state == State::Access) {
+        if (live && loginChanged && (h.state == State::Access ||
+                                     (h.viaWireguard && h.wireguard != draft.wireguard))) {
             // Allow the next scheduled poll to try the corrected login.
             h.state = State::Pending;
             h.reason.clear();
         }
         h.name = draft.name;
+        if (h.wireguard != draft.wireguard)
+            h.viaWireguard = false;
+        h.wireguard = draft.wireguard;
+        if (!live && h.address.ends_with(L".invalid")) {
+            h.viaWireguard = !h.wireguard.empty();
+            h.state = h.viaWireguard ? State::Online : State::Offline;
+        }
         h.groups = draft.groups;
         h.user = draft.user;
         h.port = draft.port;
@@ -353,6 +362,7 @@ struct App : Canvas {
         draft.user = trim(inputs[3].value);
         draft.port = trim(inputs[4].value);
         draft.watch = split(inputs[5].value, L',');
+        draft.wireguard = trim(inputs[7].value);
         problem = validate(draft, fleet());
         if (!problem.empty())
             return;
@@ -372,6 +382,7 @@ struct App : Canvas {
         clean.id = draft.id;
         clean.art = draft.art;
         clean.address = draft.address;
+        clean.wireguard = draft.wireguard;
         clean.watch = draft.watch;
         clean.user = draft.user;
         clean.port = draft.port;
@@ -443,7 +454,7 @@ struct App : Canvas {
         if (mockAt && t >= mockAt) {
             mockAt = 0;
             verifying = false;
-            if (draft.address.ends_with(L".invalid"))
+            if (draft.address.ends_with(L".invalid") && draft.wireguard.empty())
                 problem = L"Demo failed. The host could not be resolved.";
             else {
                 mockCheck(draft);

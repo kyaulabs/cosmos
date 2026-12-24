@@ -10,6 +10,38 @@ struct TrayMenu : Canvas {
     HBRUSH background = nullptr;
     ComPtr<ID2D1DCRenderTarget> target;
     UINT dpi = 96;
+    HWND framed = nullptr;
+
+    HRGN frameRegion(int left, int top, int right, int bottom) const {
+        int diameter = MulDiv(20, dpi, 96);
+        return CreateRoundRectRgn(left, top, right + 1, bottom + 1, diameter, diameter);
+    }
+    // Win32 draws a non-client frame outside the owner-drawn rows. Clip that
+    // frame off the tracked menu window without replacing native menu input.
+    void roundFrame(HWND window) {
+        if (!background || !window || framed == window || !target)
+            return;
+        RECT bounds{};
+        if (!GetWindowRect(window, &bounds) || GetWindowThreadProcessId(window, nullptr) != GetCurrentThreadId())
+            return;
+        POINT origin{};
+        if (!ClientToScreen(window, &origin))
+            return;
+        int inset = max(2, MulDiv(2, dpi, 96));
+        int dx = max<LONG>(inset, origin.x - bounds.left);
+        int dy = max<LONG>(inset, origin.y - bounds.top);
+        int w = bounds.right - bounds.left, h = bounds.bottom - bounds.top;
+        if (w <= 2 * dx || h <= 2 * dy)
+            return;
+        auto shape = frameRegion(dx, dy, w - dx, h - dy);
+        if (!shape)
+            return;
+        framed = window;
+        if (!SetWindowRgn(window, shape, TRUE)) {
+            framed = nullptr;
+            DeleteObject(shape);
+        }
+    }
 
     ~TrayMenu() {
         if (handle)
