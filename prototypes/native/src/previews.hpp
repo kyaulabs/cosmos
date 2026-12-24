@@ -31,6 +31,11 @@ inline void previews(App &app) {
     app.preview(L"preview/security.png");
     app.showReport(3);
     app.preview(L"preview/security-report.png");
+    app.showDetails(3, Protection::Pacnew);
+    app.preview(L"preview/pending-files.png");
+    app.close();
+    app.showDetails(3, Protection::Baseline);
+    app.preview(L"preview/baseline.png");
     app.go(Preferences);
     app.preview(L"preview/settings.png");
     app.transferForm();
@@ -58,4 +63,8 @@ inline void previews(App &app) {
     app.preview(L"preview/wireguard.png");
     app.changeMode();
     app.preview(L"preview/live.png");
+    app.profiles.next = 4;
+    app.profiles.others = {{{2, L"Personal", true}, examples()}, {{3, L"Work", false}, {}}};
+    app.setOverlay(Workspace);
+    app.preview(L"preview/profiles.png");
 }

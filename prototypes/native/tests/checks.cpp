@@ -57,6 +57,33 @@ static void checkNftables() {
     assert(sshArguments(h, Task::Packages).back().find(L"COSMOS_PROTECTION") == wstring::npos);
 }
 
+static void checkDetails() {
+    Host h;
+    auto &p = h.protection;
+    using P = Protection;
+    parseRoutine(p, {L"COSMOS_UNIT=service.timer", L"COSMOS_UNIT=backup.service", L"COSMOS_PROTECTION 2 1 45"}, {});
+    assert(p.failedUnits.size() == 2 && p.failedUnits.front() == L"backup.service");
+    parseRoutine(p, {L"COSMOS_PROTECTION 0 1 15"}, {});
+    assert(p.failedUnits.empty());
+    vector<wstring> lines{L"COSMOS_EXTENDED -1 -1 1 1", L"COSMOS_PATHS=2f6574632f6120622e7061636e657700310a"};
+    for (size_t i = 0; i < P::keys.size(); ++i)
+        lines.push_back(wstring(L"COSMOS_SYSCTL=") + P::keys[i] + L"=" + to_wstring(i == 1 ? 1 : P::defaults[i]));
+    assert(parseExtended(h, lines, 5));
+    assert(p[P::Pacnew] == 1 && p.filesPartial && p.pendingFiles[0] == L"/etc/a b.pacnew");
+    assert(p[P::Baseline] == 6 && p.observed[1] == 1);
+    h.accepted[1] = 1;
+    assert(parseExtended(h, lines, 6) && p[P::Baseline] == 7);
+    lines[3] = L"COSMOS_SYSCTL=kernel.kptr_restrict=0";
+    assert(parseExtended(h, lines, 7) && p[P::Baseline] == 6);
+    lines[3] = L"COSMOS_SYSCTL=kernel.kptr_restrict=";
+    lines[1] = L"COSMOS_PATHS=300a";
+    assert(parseExtended(h, lines, 8) && p[P::Baseline] == -1);
+    assert(!p.filesPartial && p.pendingFiles.empty() && p[P::Pacnew] == 0);
+    assert(!pendingPaths(p, L"DEADBEEF") && !pendingPaths(p, L"6100300a"));
+    assert(!parse(h, Task::Files, {255, L"", L""}) && h.protection.filesPartial);
+    assert(sshArguments(h, Task::Files).back().find(L"sudo") == wstring::npos);
+}
+
 static void checkSecuritySchedule() {
     using P = Protection;
     Host h;
@@ -239,6 +266,13 @@ int wmain(int argc, wchar_t **argv) {
 #else
 int main(int argc, char **argv) {
 #endif
+    auto full = sshArguments(Host{}, Task::Poll).back();
+    if (full.find(L"list-units") == wstring::npos || full.find(L"-print0") == wstring::npos ||
+        full.find(L"COSMOS_SYSCTL") == wstring::npos) {
+        fputs("Missing failed unit names, full pending paths and per-key values.\n", stderr);
+        return 1;
+    }
+    checkDetails();
     checkSecuritySchedule();
     checkNftables();
     checkJournal();

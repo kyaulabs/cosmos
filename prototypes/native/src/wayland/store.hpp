@@ -68,17 +68,17 @@ struct Store {
         return !blocked && fd >= 0 && !file.empty() && replace(options, demo, real);
     }
 
-    bool loadCache(Fleet &real) const {
+    bool loadCache(Fleet &real, Profiles &profiles) const {
         vector<uint8_t> data, plain;
         credentials::Wipe wipe{plain};
         return !blocked && readFile("observations.cosmos", data) &&
-               credentials::unseal(data, plain) && restoreObservations(plain, real, wallNow());
+               credentials::unseal(data, plain) && restoreProfiles(plain, real, profiles, wallNow());
     }
-    bool saveCache(const Fleet &real) const {
+    bool saveCache(const Fleet &real, const Profiles &profiles = {}) const {
         Writer writer;
         credentials::Wipe wipe{writer.bytes};
         bool failed = false;
-        return !blocked && observations(writer, real, wallNow()) &&
+        return !blocked && saveProfiles(writer, real, profiles, wallNow()) &&
                writeProtected("observations.cosmos", "observations.cosmos.tmp", writer.bytes, failed);
     }
 

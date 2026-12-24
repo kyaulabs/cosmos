@@ -29,7 +29,7 @@ enum Overlay {
     GroupForm,
     RemoveServer,
     RemoveGroup,
-    Workspace,
+    Workspace, ProfileForm, RemoveProfile, SecurityDetails,
     TrayOptions,
     InventoryTransfer
 };
@@ -46,7 +46,7 @@ struct App : Canvas {
         repaint();
     }
     void hideToTray() {
-        tray.sync(fleet(), true);
+        tray.sync(traySummary(), true);
         if (!tray.installed) {
             ShowWindow(window, SW_MINIMIZE);
             return;
@@ -69,6 +69,21 @@ struct App : Canvas {
     float W = 1440, H = 920, zoom = 1, railW = 224, margin = 32, px = -10, py = -10;
     bool capture = false, live = false, menu = false, compact = false, plain = false;
     Fleet demo = examples(), real;
+    profile::Profiles profiles;
+    int profileId = 0, detailKey = 0;
+    bool fromInspector = false, scanRequested = false, scanned = false;
+    Protection scan;
+    bool detailScrolling() const {
+        return overlay == Inspector || overlay == Workspace || overlay == SecurityDetails;
+    }
+    TraySummary traySummary() {
+        TraySummary summary(fleet(), tray.includeUpdates);
+        if (live)
+            for (auto &p : profiles.others)
+                if (p.label.background)
+                    summary.add(p.servers, tray.includeUpdates);
+        return summary;
+    }
     Fleet &fleet() { return live ? real : demo; }
     Prefs prefs, proposed;
     profile::Store storage;
@@ -86,17 +101,18 @@ struct App : Canvas {
         cacheDirty = false;
         nextSave = now() + 5000;
         if (exiting)
-            cacheFailed = !storage.saveCache(real);
+            cacheFailed = !storage.saveCache(real, profiles);
         else
-            savingCache = std::async(std::launch::async, [this, snapshot = real] {
-                return storage.saveCache(snapshot);
+            savingCache = std::async(std::launch::async, [this, snapshot = real, sets = profiles] {
+                return storage.saveCache(snapshot, sets);
             });
     }
     bool openProfile(const wstring &dir) {
         profile::Options o;
         if (!storage.open(dir, o, demo, real))
             return false;
-        haveCache = !real.hosts.empty() && storage.loadCache(real);
+        profiles = std::move(o.profiles);
+        haveCache = storage.loadCache(real, profiles);
         if (haveCache)
             cacheDirty = true; // Rewrite only the matching hosts and unexpired events.
         proposed = prefs = o.prefs;
@@ -110,7 +126,7 @@ struct App : Canvas {
     void persist() {
         if (capture || storage.blocked || storage.file.empty())
             return;
-        profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates};
+        profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates, profiles};
 #ifdef _WIN32
         do {
             storage.unsaved = !storage.save(options, demo, real);
@@ -130,7 +146,7 @@ struct App : Canvas {
     void toggleAlerts() {
         tray.enabled = !tray.enabled;
         persist();
-        tray.sync(fleet());
+        tray.sync(traySummary());
         repaint();
     }
     Page page = Dashboard;
@@ -183,7 +199,7 @@ struct App : Canvas {
     bool blocking = false, keyboard = false;
     std::future<Host> pending;
     monitor::Cancel cancel;
-    int jobHost = 0;
+    int jobHost = 0, jobProfile = 1;
     monitor::Task task = monitor::Task::Poll;
     bool verifying = false, discard = false;
     Tick tick = 0;
@@ -234,6 +250,12 @@ struct App : Canvas {
         }
     }
     void setOverlay(Overlay o) {
+        if (overlay == SecurityDetails) {
+            scanRequested = scanned = false;
+            scan = {};
+            if (pending.valid() && task == monitor::Task::Files)
+                abandon();
+        }
         if (overlay == InventoryTransfer)
             clearPasswords();
         overlay = o;
@@ -341,11 +363,13 @@ struct App : Canvas {
             *cancel = true;
         if (pending.valid()) {
             discard = true;
-            if (auto *h = real.get(jobHost))
-                h->busy = false;
+            if (auto *set = profiles.find(jobProfile, real))
+                if (auto *h = set->get(jobHost))
+                    h->busy = false;
         }
     }
-    void runJob(Host h, monitor::Task which) {
+    void runJob(Host h, monitor::Task which, int owner = 0) {
+        jobProfile = owner ? owner : profiles.current.id;
         jobHost = h.id;
         task = which;
         discard = false;
@@ -371,6 +395,8 @@ struct App : Canvas {
         if (live && loginChanged) {
             h.securityAttempt = 0;
             h.protection = {};
+            if (h.wireguard != draft.wireguard)
+                h.accepted = Protection::missing;
         }
         h.name = draft.name;
         if (h.wireguard != draft.wireguard)
@@ -514,17 +540,27 @@ struct App : Canvas {
     void changeMode() {
         abandon();
         live = !live;
+        notifyUntil = 0;
         persist();
-        go(Dashboard);
+        tray.sync(traySummary());
+        if (page == Preferences)
+            close();
+        else
+            go(Dashboard);
     }
     void update() {
         Tick t = now();
         if (t / 1000 != tick / 1000) {
             Tick current = wallNow();
-            for (auto &h : real.hosts)
-                if (h.expireEvents(current))
-                    cacheDirty = true;
-            tray.sync(fleet());
+            auto expire = [&](Fleet &set) {
+                for (auto &h : set.hosts)
+                    if (h.expireEvents(current))
+                        cacheDirty = true;
+            };
+            expire(real);
+            for (auto &p : profiles.others)
+                expire(p.servers);
+            tray.sync(traySummary());
 #ifdef _WIN32
             if (window && IsWindowVisible(window))
 #endif
@@ -559,25 +595,34 @@ struct App : Canvas {
             Host h = pending.get();
             cancel.reset();
             if (!discard && live) {
-                if (task == monitor::Task::Verify) {
+                if (task == monitor::Task::Files) {
+                    scan = std::move(h.protection);
+                    scanned = true;
+                    scanRequested = false;
+                    detailScroll = 0;
+                } else if (task == monitor::Task::Verify) {
                     verifying = false;
                     if (h.online()) {
                         h.checked = 0;
                         commit(h);
                     } else
                         problem = h.reason;
-                } else if (auto *target = real.get(h.id)) {
+                } else if (auto *set = profiles.find(jobProfile, real); set && set->get(h.id)) {
+                    auto *target = set->get(h.id);
                     auto message =
                         changes(*target, h, task == monitor::Task::Packages, tray.includeUpdates);
                     // Renames and group edits can happen while a sample is in flight.
                     h.name = target->name;
                     h.groups = target->groups;
+                    h.accepted = target->accepted;
+                    if (h.protection.observed != Protection::missing)
+                        h.compareKernel();
                     *target = h;
                     haveCache = cacheDirty = true;
                     flushCache();
-                    tray.sync(real);
+                    tray.sync(traySummary());
                     if (tray.enabled && !message.empty())
-                        tray.balloon(L"COSMOS · " + h.name, message);
+                        tray.balloon(L"COSMOS · " + profiles.label(jobProfile)->name + L" · " + h.name, message);
                 }
             }
             discard = false;
@@ -590,18 +635,34 @@ struct App : Canvas {
             return;
         }
         Tick current = wallNow();
-        // Give service polls priority over extended-only and package checks.
-        using monitor::Task;
-        for (auto phase : {Task::Poll, Task::Extended, Task::Packages})
-            for (auto &h : real.hosts) {
-                auto which = monitor::scheduledTask(h, prefs, current);
-                if ((which == Task::Routine ? Task::Poll : which) != phase)
-                    continue;
-                h.busy = true;
-                runJob(h, which);
-                repaint();
+        if (scanRequested) {
+            if (auto *h = real.get(selected); h && !h->paused && h->online()) {
+                runJob(*h, monitor::Task::Files);
                 return;
             }
+            scanRequested = false;
+        }
+        // Give service polls priority over extended-only and package checks.
+        using monitor::Task;
+        for (auto phase : {Task::Poll, Task::Extended, Task::Packages}) {
+            auto start = [&](Fleet &servers, int owner) {
+                for (auto &h : servers.hosts) {
+                    auto which = monitor::scheduledTask(h, prefs, current);
+                    if ((which == Task::Routine ? Task::Poll : which) != phase)
+                        continue;
+                    h.busy = true;
+                    runJob(h, which, owner);
+                    repaint();
+                    return true;
+                }
+                return false;
+            };
+            if (start(real, profiles.current.id))
+                return;
+            for (auto &p : profiles.others)
+                if (p.label.background && start(p.servers, p.label.id))
+                    return;
+        }
     }
 #ifdef _WIN32
     void browse() {
@@ -638,7 +699,7 @@ struct App : Canvas {
             problem = L"The passphrases do not match.";
         else if (exporting) {
             if (real.hosts.empty())
-                problem = L"Add a Live SSH server before exporting.";
+                problem = L"Add a server to this profile before exporting.";
             else if (!transfer::writeFile(path, transfer::seal(real, password)))
                 problem = L"Choose a new file in a writable folder. Existing files are kept.";
             else {
@@ -655,7 +716,7 @@ struct App : Canvas {
             else {
                 Fleet candidate = real;
                 int count = transfer::merge(candidate, incoming);
-                profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates};
+                profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates, profiles};
                 if (count < 0)
                     problem = L"Not enough room for these servers or groups. Nothing imported.";
                 else if (count && (storage.blocked || !storage.save(options, demo, candidate)))
@@ -734,6 +795,13 @@ struct App : Canvas {
     void securityPanel(const Host &h, float y);
     void securityFleet();
     void securityReport(const Host &h);
+    void showDetails(int id, int key);
+    void securityDetails();
+    void profilePanel();
+    void chooseProfile(int id);
+    void saveProfile();
+    void toggleBackground(int id);
+    void removeProfile(int id);
     void activityChart(const Host &h, RegionF area);
     void trayOptions();
     void transferPanel();

@@ -185,13 +185,15 @@ inline void App::header() {
     float y = H < 800 ? 48.f : 58.f;
     float badgeX = x + (groupId ? 260 : page == Dashboard ? 158 : 138);
     text(title[page], x, y - 6, badgeX - x - 8, 48, 30, white, 600);
-    auto r = at(badgeX, y + 6, 120, 28);
+    float width = min(184.f, end - badgeX - (groupId > 0 ? 342.f : 330.f));
+    width = max(116.f, width);
+    auto r = at(badgeX, y + 3, width, 34);
     fill(r, hot(r) ? 0x282841 : live ? 0x132c2a : 0x201e35, 7);
     Color tint = live ? mint : purple;
-    icon(live ? Pulse : Flask, badgeX + 16, y + 20, 15, tint, 2);
-    text(live ? L"Live SSH" : L"Demo data", badgeX + 30, y + 5, 74, 28, 13, tint, 600);
-    icon(Down, badgeX + 105, y + 20, 12, tint, 2);
-    hit(r, [this] { setOverlay(Workspace); });
+    icon(live ? Layers : Flask, badgeX + 16, y + 20, 15, tint, 2);
+    text(live ? profiles.current.name : L"Profiles  ·  Demo", badgeX + 32, y + 5, width - 60, 28, 14, tint, 600);
+    icon(Down, badgeX + width - 16, y + 20, 12, tint, 2);
+    hit(r, [this] { detailScroll = 0; setOverlay(Workspace); });
     if (page == Preferences)
         return;
     if (page <= Inventory) {
@@ -207,7 +209,7 @@ inline void App::header() {
         end -= 160;
     } else
         action(end - 40, y, 40, L"", Refresh, [this] { refresh(); }, 0, 40);
-    if (groupId || end - badgeX < 360)
+    if (groupId || end - badgeX < width + 242)
         return;
     Tick last = 0;
     bool checking = false;
@@ -562,7 +564,8 @@ inline void App::list(float top) {
             if (!h.currentPackages())
                 text(L"—", p, m - 12, 40, 24, 14, faint);
             else if (h.packages.empty())
-                text(L"Current", p, m - 12, .096f * u, 24, 13, muted);
+                icon(h.aurWarning.empty() ? CheckCircle : Warning, p + 8, m, 16,
+                     h.aurWarning.empty() ? mint : gold, 2);
             else {
                 icon(Box, p + 8, m, 16, purple, 1.9f);
                 text(to_wstring(h.packages.size()), p + 22, m - 13, .096f * u - 22, 25, 14, purple, 600);

@@ -38,6 +38,9 @@ static void checkCachedResults() {
     assert(prefs.securityDue(r.securityAttempt, reopened + 2 * hour));
     // The previous cache stored the eight values but no separate timestamp.
     auto previous = saved.bytes;
+    // This fixture has no failed units or pending files.
+    assert(h.protection.failedUnits.empty() && h.protection.pendingFiles.empty());
+    previous.resize(previous.size() - (Protection::keys.size() + 3) * sizeof(uint32_t));
     auto version = profile::protectionFormat;
     memcpy(previous.data(), &version, sizeof(version));
     profile::Reader cursor{saved.bytes, true};
@@ -63,9 +66,90 @@ static void checkCachedResults() {
     assert(!profile::restoreObservations(saved.bytes, base, reopened) && !base.hosts[0].checked);
 }
 
+static void checkNamedProfiles() {
+    App app;
+    app.live = true;
+    app.tray.enabled = false;
+    app.real = examples();
+    app.real.hosts.resize(3);
+    auto &profiles = app.profiles;
+    auto current = wallNow();
+    for (auto &h : app.real.hosts)
+        h.checked = h.securityAttempt = h.packageAttempt = current;
+    profile::Writer legacy;
+    assert(profile::observations(legacy, app.real, current));
+    app.setInput(1, L"  default ");
+    app.saveProfile();
+    assert(!app.problem.empty() && profiles.others.empty());
+    app.setInput(1, L" Work ");
+    app.saveProfile();
+    assert(profiles.current.name == L"Work" && app.real.hosts.empty() && profiles.current.id == 2);
+    assert(!profiles.current.background && app.traySummary().total == 0);
+    app.toggleBackground(1);
+    assert(app.traySummary().total == 3 && profiles.label(1)->background);
+    app.real = *profiles.find(1, app.real);
+    auto &first = app.real.hosts[0];
+    first.kernel = L"separate";
+    auto &special = app.real.hosts[2];
+    special.accepted[1] = 1;
+    special.compareKernel();
+    assert(app.traySummary().total == 6);
+    profile::Options settings;
+    settings.profiles = profiles;
+    profile::Writer inventory, cache;
+    inventory.encode(settings, Fleet{}, app.real);
+    assert(profile::saveProfiles(cache, app.real, profiles, current));
+    Fleet sample, real;
+    profile::Options restored;
+    assert(profile::Reader{inventory.bytes}.decode(restored, sample, real));
+    auto &sets = restored.profiles;
+    assert(sets.current.name == L"Work" && sets.label(1)->background);
+    assert(profile::restoreProfiles(legacy.bytes, real, sets, current));
+    assert(!real.hosts[0].checked && sets.find(1, real)->hosts[0].checked);
+    assert(sets.select(1, real));
+    assert(profile::restoreProfiles(cache.bytes, real, sets, current));
+    const auto &work = *sets.find(2, real);
+    assert(real.hosts[0].kernel != L"separate" && work.hosts[0].kernel == L"separate");
+    assert(real.hosts[2].protection[Protection::Baseline] == 6 && work.hosts[2].protection[Protection::Baseline] == 7);
+    assert(work.hosts[2].protection.pendingFiles.size() == 3 && work.hosts[2].protection.failedUnits.size() == 1);
+    cache.bytes.pop_back();
+    assert(!profile::restoreProfiles(cache.bytes, real, sets, current));
+    app.toggleBackground(2);
+    app.jobProfile = 2;
+    app.jobHost = first.id;
+    first.busy = true;
+    std::promise<Host> poll;
+    app.pending = poll.get_future();
+    auto result = first;
+    result.busy = false;
+    result.kernel = L"background";
+    app.chooseProfile(1);
+    assert(!app.discard);
+    poll.set_value(result);
+    app.update();
+    assert(!app.pending.valid() && app.real.hosts[0].kernel != result.kernel);
+    assert(profiles.find(2, app.real)->hosts[0].kernel == result.kernel);
+    app.toggleBackground(2);
+    profiles.find(2, app.real)->hosts[0].checked = 0;
+    app.update();
+    assert(!app.pending.valid() && app.traySummary().total == 3);
+    app.changeMode();
+    app.toggleBackground(2);
+    app.update();
+    assert(!app.pending.valid() && app.traySummary().total == 8);
+    app.profileId = 2;
+    app.setInput(1, L"Office");
+    app.saveProfile();
+    assert(profiles.label(2)->name == L"Office");
+    app.removeProfile(2);
+    assert(profiles.others.empty() && profiles.next == 3);
+    puts("Profile selection, isolation, background delivery and encrypted cache format passed.");
+}
+
 // The SSH tools are deliberately unavailable. No host is contacted.
 static void checkServerEdits() {
     checkCachedResults();
+    checkNamedProfiles();
     App app;
     app.live = true;
     app.prefs.root.clear();

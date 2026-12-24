@@ -172,8 +172,18 @@ struct SshEvent {
         return occurred && (occurred > current || current - occurred >= 86400000ULL);
     }
 };
-// Only bounded, aggregate observations enter the local cache. -1 means unavailable.
+// Numeric values and filenames stay in the encrypted local cache. -1 means unavailable.
 struct Protection {
+    static constexpr std::array<const wchar_t *, 7> keys{
+        L"kernel.dmesg_restrict", L"kernel.kptr_restrict", L"fs.protected_regular",
+        L"fs.protected_fifos", L"fs.suid_dumpable", L"kernel.unprivileged_bpf_disabled", L"net.ipv4.tcp_syncookies"};
+    using Kernel = std::array<int, keys.size()>;
+    static constexpr Kernel defaults{1, 2, 2, 2, 0, 1, 1};
+    static constexpr Kernel missing{-1, -1, -1, -1, -1, -1, -1};
+    Kernel observed = missing;
+    vector<wstring> failedUnits, pendingFiles;
+    bool filesPartial = false;
+    static constexpr size_t maxDetails = 8192;
     enum Key { Failed, Pacnew, Baseline, Armor, Audit, Synced, Logs, Loader, Count };
     std::array<int, Count> values{-1, -1, -1, -1, -1, -1, -1, -1};
     static constexpr std::array<int, Count> maxValue{1000000, 1000000, 7, 1, 1, 1, 100, 1};
@@ -212,6 +222,20 @@ struct Host {
     vector<Unit> units;
     vector<Package> packages;
     Protection protection;
+    Protection::Kernel accepted = Protection::missing;
+    void compareKernel() {
+        auto &score = protection.values[Protection::Baseline];
+        score = 0;
+        for (size_t i = 0; i < accepted.size(); ++i) {
+            int value = protection.observed[i];
+            if (value < 0) {
+                score = -1;
+                return;
+            }
+            if (value == Protection::defaults[i] || value == accepted[i])
+                ++score;
+        }
+    }
     vector<SshEvent> sshEvents;
     bool journalAvailable = false, journalLimited = false;
     Tick checked = 0, lastGood = 0, securityAttempt = 0, lastPackages = 0, packageAttempt = 0;
@@ -495,6 +519,18 @@ inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
     }
     h.protection.values = {issue.empty() ? 0 : 1, h.id == 3 ? 3 : h.id == 5 ? 2 : 0,
                            7, 1, 1, 1, 18, h.id == 5 ? -1 : 1};
+    h.protection.failedUnits.clear();
+    h.protection.pendingFiles.clear();
+    if (!issue.empty())
+        h.protection.failedUnits.push_back(issue + L".service");
+    if (h.id == 3 || h.id == 5)
+        h.protection.pendingFiles = {L"/etc/pacman.conf.pacnew", L"/etc/ssh/sshd_config.pacnew"};
+    if (h.id == 3)
+        h.protection.pendingFiles.push_back(L"/etc/systemd/journald.conf.pacnew");
+    h.protection.observed = Protection::defaults;
+    if (h.id == 3)
+        h.protection.observed[1] = 1;
+    h.compareKernel();
     h.detectedHelper = L"paru";
     if (count > 2 && !h.helper().empty())
         h.packages[2] = {L"brave-bin", L"1.74.48-1", L"1.74.49-1", true};

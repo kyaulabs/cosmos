@@ -10,7 +10,7 @@ The prototype runs on Windows x64 and [Arch Linux with KDE Plasma on Wayland](wa
 | --- | --- | --- |
 | Delivery | One native executable per desktop with embedded artwork and fonts | Keep the same distribution model. Add signed release builds and an import audit. |
 | UI | Win32, Direct2D, DirectWrite, native text fields and folder picker | Add UI Automation, system contrast support and full keyboard navigation. |
-| Data | Per-user settings and separate Demo and Live SSH inventories | Add optional bounded history with a retention policy. |
+| Data | Named server profiles, background monitoring and offline Demo | Add optional bounded history with a retention policy. |
 | SSH | MSYS2 on Windows and system OpenSSH on Linux. Fish is the default. Bash is selectable. | Keep the selector and add diagnostics for the selected shell, agent and trust failures. |
 | Monitoring | Linux identity, running kernel, systemd units, SSH availability and Arch packages, AUR and SSH activity | Improve freshness and distinguish required units. |
 | Management | Add, edit, remove, group, pause, resume and refresh server records | Add bulk assignment, maintenance windows and configuration backup. Keep remote checks read-only. |
@@ -40,7 +40,7 @@ For the design review, try one small window and one maximized window. Compare ho
 
 ## 3. Inventory and connection workflow
 
-1. First launch opens Demo. Later launches reopen the saved workspace. Switching to live mode suspends the demo list. Switching back cancels the active live check and stops scheduling live work.
+1. First launch opens Demo. Later launches reopen the saved profile or Demo. Use Settings to turn Demo off. Turning it on stops all live checks.
 2. Choose the MSYS2 root on Windows. Choose the login shell on either platform. Validate the two local executable paths. A successful path check only confirms the files exist.
 3. Enter a display name, SSH alias or address, optional username and optional port. Leaving both overrides blank preserves SSH config decisions. Group membership is many-to-many. A remote VM is one record with two labels.
 4. Choose units to observe. Start with `nftables`, `sshd`, `unbound`, `nginx`, `mariadb`, `postgresql` and `docker`. Each server can have its own list. Accept names with or without the `.service` suffix.
@@ -94,7 +94,7 @@ Filter SSH journal entries on the server. Limit the view to the latest 200 match
 
 ![Status overlays and alert controls](../prototypes/native/preview/tray.png)
 
-Use the original icon with a dark-edged disc in the lower-right corner. Select a badge from all monitored servers in the active workspace, independent of the selected table filter. Paused hosts do not contribute.
+Use the original icon with a dark-edged disc in the lower-right corner. Select a badge from all servers in the selected profile and profiles with background monitoring enabled, independent of the selected table filter. Paused hosts do not contribute.
 
 1. **Red wins** when any SSH endpoint is offline.
 2. **Yellow** covers access and collector problems, inactive or failed services, or pending package updates if enabled.
@@ -133,11 +133,12 @@ Windows saves one versioned [local profile](../prototypes/native/README.md#local
 
 | Record | Fields to retain |
 | --- | --- |
-| Settings | Schema version, workspace, MSYS2 root, shell, cadence, appearance, per-category notification preferences |
+| Settings | Schema version, selected profile ID, Demo mode, MSYS2 root, shell, cadence, appearance, per-category notification preferences |
+| Profile | Stable ID, unique name, background monitoring preference, servers and groups |
 | Group | Stable ID, display name, icon key, order |
-| Server | Stable ID, name, target, optional user and port, group IDs, artwork, pause state and watch rules |
+| Server | Stable ID, name, target, optional user and port, group IDs, artwork, pause state, watch rules and accepted kernel values |
 
-Each workspace supports eight groups and up to 1,024 servers. Validate all records, limits and group references before applying the profile. Restore each server’s most recent results from a separate encrypted cache when its connection and monitoring configuration still match. Resume the service, extended security and package schedules from their own timestamps. Only refresh due, unpaused servers while Live SSH is active. Demo regenerates simulated results. Keep credentials, SSH configuration, command output, history and incidents outside the profile. COSMOS registers no startup task.
+Support up to 32 profiles with eight groups and up to 1,024 servers each, subject to the encrypted file size limit. Validate all records, limits and group references before applying the profile. Restore each server’s most recent results from a separate encrypted cache when its connection and monitoring configuration still match. Resume the service, extended security and package schedules from their own timestamps. Refresh due, unpaused servers in the selected profile and any profiles with background monitoring enabled. Use profile and host IDs together to route replies and restore results. Demo suspends all live checks and regenerates simulated results. Keep credentials, SSH configuration, command output, history and incidents outside the profile. COSMOS registers no startup task.
 
 ## 8. Release sequence and acceptance gates
 

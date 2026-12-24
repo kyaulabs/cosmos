@@ -199,8 +199,11 @@ struct Tray {
         subscribe();
         return true;
     }
-    void sync(const Fleet &fleet, bool force = false) {
-        TraySummary summary(fleet, includeUpdates);
+    void sync(const Fleet &f, bool force = false) {
+        sync(TraySummary(f, includeUpdates), force);
+        syncMenu(f.canRefresh(), force);
+    }
+    void sync(const TraySummary &summary, bool force = false) {
         if (force || shown != summary.badge) {
             shown = summary.badge;
             if (bus)
@@ -221,7 +224,6 @@ struct Tray {
             if (bus)
                 sd_bus_emit_signal(bus, path, item, "NewToolTip", "");
         }
-        syncMenu(fleet.canRefresh(), force);
     }
     void syncMenu(bool available, bool force = false) {
         if (force || menuEnabled != enabled || available != canRefresh) {
