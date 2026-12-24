@@ -53,10 +53,13 @@ constexpr auto journalQuery =
     L"if (k && i>=4 && $1~/^[0-9T:+-]+$/) print $1,k,$(i+1); else print 0}'";
 
 #include "protection.hpp"
+#include "evidence.hpp"
 
 // Construct the same argument vector on both systems. No user field is shell source.
 inline vector<wstring> sshArguments(const Host &h, Task task) {
     vector<wstring> args{L"-nT"};
+    if (task == Task::Poll || task == Task::Routine || task == Task::Extended)
+        args.push_back(L"-vvv");
     for (auto option :
          {L"BatchMode=yes", L"StrictHostKeyChecking=yes", L"ConnectTimeout=5", L"ConnectionAttempts=1",
           L"ClearAllForwardings=yes", L"ForwardAgent=no", L"ForwardX11=no", L"PermitLocalCommand=no",
@@ -110,13 +113,19 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
             cmd += journalQuery;
         }
     }
+    if (task == Task::Poll || task == Task::Routine)
+        cmd += query(inventoryScript, 10);
+    if (task == Task::Poll || task == Task::Extended)
+        cmd += policyQuery(h.policy);
     args.push_back(cmd);
     return args;
 }
 inline Tick timeoutFor(Task task) {
     if (task == Task::Files)
         return 35000;
-    return task == Task::Packages ? 60000 : task == Task::Poll || task == Task::Routine ? 20000 : 15000;
+    if (task == Task::Poll || task == Task::Packages)
+        return 60000;
+    return task == Task::Routine || task == Task::Extended ? 35000 : 15000;
 }
 
 #ifdef _WIN32
@@ -168,7 +177,16 @@ inline wstring command(const Prefs &p, const Host &h, Task task) {
     auto args = sshArguments(h, task);
     auto remote = args.back();
     args.pop_back();
-    return cmd + join(args, L" ") + L" \"" + remote + L"\"";
+    // Quote the single remote argument for the Windows argv parser.
+    wstring quoted;
+    size_t slashes = 0;
+    for (auto ch : remote) {
+        if (ch == L'"')
+            quoted.append(slashes + 1, L'\\');
+        quoted += ch;
+        slashes = ch == L'\\' ? slashes + 1 : 0;
+    }
+    return cmd + join(args, L" ") + L" \"" + quoted + L"\"";
 }
 inline Result run(const Prefs &p, const Host &h, Task task, const Cancel &cancel) {
     Tick start = now();
@@ -226,7 +244,10 @@ inline Result run(const Prefs &p, const Host &h, Task task, const Cancel &cancel
 #include "wayland/process.hpp"
 #endif
 inline wstring diagnose(const Result &r, State &state) {
-    auto s = lower(r.error);
+    wstring s;
+    for (auto &line : split(lower(r.error), L'\n'))
+        if (!line.starts_with(L"debug"))
+            s += line + L"\n";
     state = State::Access;
     if (s.find(L"host key") != wstring::npos || s.find(L"identification has changed") != wstring::npos)
         return L"Verify the host key in your SSH client before retrying.";
@@ -335,6 +356,7 @@ inline bool parse(Host &h, Task task, const Result &r) {
     if (task == Task::Extended) {
         if (!ready || r.code != 0)
             lines.clear();
+        readEvidence(h, lines, false, true);
         return parseExtended(h, lines, wallNow());
     }
     if (task == Task::Packages) {
@@ -425,6 +447,8 @@ inline bool parse(Host &h, Task task, const Result &r) {
             nftables[key] = v;
     }
     if (task == Task::Poll || task == Task::Routine) {
+        session(h.evidence, r.error);
+        readEvidence(h, lines, true, task == Task::Poll);
         parseJournal(h, lines);
         auto &firewall = byName[L"nftables"];
         if (firewall.load == L"loaded" && firewall.active == L"inactive")
@@ -449,6 +473,10 @@ inline bool unreachable(const Result &r) {
     if (r.code != 255 || r.output.find(L"COSMOS_START") != wstring::npos)
         return false;
     auto lines = split(lower(r.error), L'\n');
+    if (lines.empty())
+        return false;
+    while (!lines.empty() && lines.back().starts_with(L"debug"))
+        lines.pop_back();
     if (lines.empty())
         return false;
     const auto &line = lines.back();

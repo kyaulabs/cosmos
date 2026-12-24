@@ -69,8 +69,12 @@ def release_fields(version, prototype, run_id):
     changes = (f"{repo}/compare/v{versions[i + 1]}...v{version}" if i + 1 < len(versions)
                else f"{repo}/tree/v{version}")
     channel = "Prerelease" if prototype else "Stable release"
+    light_ref = "v" + version
+    if tuple(map(int, version.split("."))) <= (0, 0, 12):
+        # These signed tags predate the light wordmark. Pin the commit that added it.
+        light_ref = "78f35ddb0441e0bc356c3c4109aed3f3fca9735d"
     return {
-        "VERSION": version, "CHANNEL": channel,
+        "VERSION": version, "LIGHT_REF": light_ref, "CHANNEL": channel,
         "HIGHLIGHTS": parts[0], "FEATURES": parts[1], "UPGRADE": parts[2],
         "COMMITS": commits.strip(), "CHANGES_URL": changes,
         "CHECKS": f"{repo}/actions/runs/{run_id}" if run_id else f"{repo}/actions/workflows/release.yml",

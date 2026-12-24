@@ -30,6 +30,7 @@ enum Overlay {
     RemoveServer,
     RemoveGroup,
     Workspace, ProfileForm, RemoveProfile, SecurityDetails,
+    ReportFinding, ReportPolicy, ReportPicker, ReportScope,
     TrayOptions,
     InventoryTransfer
 };
@@ -74,7 +75,8 @@ struct App : Canvas {
     bool fromInspector = false, scanRequested = false, scanned = false;
     Protection scan;
     bool detailScrolling() const {
-        return overlay == Inspector || overlay == Workspace || overlay == SecurityDetails;
+        return overlay == Inspector || overlay == Workspace || overlay == SecurityDetails ||
+               overlay == ReportPicker || overlay == ReportScope;
     }
     TraySummary traySummary() {
         TraySummary summary(fleet(), tray.includeUpdates);
@@ -150,13 +152,51 @@ struct App : Canvas {
         repaint();
     }
     Page page = Dashboard;
-    int reportId = 0;
+    int securityGroup = 0, reportId = 0, reportTab = 0, reportFilter = 0, fleetScroll = 0, scopeFilter = 0;
+    wstring finding;
+    SecurityPolicy editingPolicy;
+    void reportOverlay();
+    void applyPolicy();
+    void customize() {
+        auto *h = fleet().get(reportId);
+        if (!h)
+            return;
+        editingPolicy = h->policy;
+        setInput(9, editingPolicy.endpoint);
+        setOverlay(ReportPolicy);
+    }
+    void openFinding(wstring key) {
+        finding = std::move(key);
+        setOverlay(ReportFinding);
+    }
+    void openTab(int tab, int kind = 0) {
+        reportTab = tab;
+        reportFilter = kind;
+        scroll = 0;
+        setInput(0, L"");
+        close();
+    }
     void showReport(int id) {
         if (page != Security)
             go(Security);
         else
             close();
+        if (!reportId)
+            fleetScroll = scroll;
         reportId = id;
+        openTab(0);
+        if (!id)
+            scroll = fleetScroll;
+    }
+    void chooseGroup(int group) {
+        if (page != Security) {
+            go(Inventory, group);
+            return;
+        }
+        if (reportId)
+            showReport(0);
+        securityGroup = securityGroup == group ? 0 : group;
+        scroll = 0;
     }
     void checkSecurity() {
         if (!live) {
@@ -165,7 +205,7 @@ struct App : Canvas {
         }
         bool queued = false;
         for (auto &h : real.hosts)
-            if ((!reportId || h.id == reportId) && !h.busy && !h.paused) {
+            if ((reportId ? h.id == reportId : !securityGroup || h.inGroup(securityGroup)) && !h.busy && !h.paused) {
                 h.checked = 0;
                 queued = true;
             }
@@ -286,6 +326,7 @@ struct App : Canvas {
     }
     void go(Page p, int g = 0) {
         page = p;
+        securityGroup = 0;
         reportId = 0;
         groupId = g;
         scroll = 0;
@@ -395,6 +436,8 @@ struct App : Canvas {
         if (live && loginChanged) {
             h.securityAttempt = 0;
             h.protection = {};
+            h.evidence = {};
+            h.policy.exceptions.clear();
             if (h.wireguard != draft.wireguard)
                 h.accepted = Protection::missing;
         }
@@ -615,6 +658,7 @@ struct App : Canvas {
                     h.name = target->name;
                     h.groups = target->groups;
                     h.accepted = target->accepted;
+                    h.policy = target->policy;
                     if (h.protection.observed != Protection::missing)
                         h.compareKernel();
                     *target = h;

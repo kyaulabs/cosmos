@@ -41,19 +41,15 @@ inline void tag(App &a, float x, float y, float w, const wstring &s, Color c) {
     a.fill(at(x, y, w, 26), mix(panel, c, .13f), 6);
     a.text(s, x, y - 1, w, 26, 13, c, 600, Center);
 }
-inline wstring status(const Host &h) {
-    if (!h.online())
-        return h.status();
-    if (h.protection.attention())
-        return L"Review";
-    return h.protection.unknown() || !h.journalAvailable ? L"Partial" : L"No alerts";
-}
 inline wstring summary(int n) {
     if (n == 0)
         return L"No alerts";
     return to_wstring(n) + (n == 1 ? L" item to review" : L" items to review");
 }
 } // namespace security
+
+#include "assessment.hpp"
+#include "report.hpp"
 
 inline void App::showDetails(int id, int key) {
     selected = id;
@@ -182,7 +178,11 @@ inline void App::activityChart(const Host &h, RegionF area) {
     text(L"SSH activity", x, y + 10, w - 95, 28, 16, white, 600);
     text(L"Last 24h", x + w - 100, y + 10, 80, 28, 13, muted, 500, End);
     icon(Right, x + w - 5, y + 25, 16, purple);
-    hit(area, [this, id = h.id] { showHost(id, 2); });
+    if (page == Security && overlay == Closed) {
+        if (reportTab != 5)
+            hit(area, [this] { openTab(5); });
+    } else
+        hit(area, [this, id = h.id] { showHost(id, 2); });
     if (!h.journalAvailable || !h.online()) {
         text(h.online() ? L"Journal unavailable" : L"Last known activity", x, y + 40, w, 28, 14, muted);
         return;
@@ -226,15 +226,20 @@ inline void App::securityPanel(const Host &h, float y) {
     using namespace security;
     const auto &p = h.protection;
     float x = W - 508, w = 480;
-    const int review = p.attention(), unknown = p.unknown(), passed = P::Count - review - unknown;
-    text(h.online() ? (unknown == P::Count ? L"Checks unavailable" : security::summary(review)) : h.status(),
+    auto totals = assess(h, prefs, wallNow()).totals;
+    const int review = totals[Review], unknown = totals[Unknown], passed = totals[Passed];
+    text(h.online() ? (unknown == totals[All] ? L"Checks unavailable" : security::summary(review)) : h.status(),
          x, y, 292, 36, 21, white, 600);
     text(h.online() ? L"Routine  " + age(h.lastGood) : L"Last success  " + age(h.lastGood),
          x + 270, y - 4, 210, 21, 12, muted, 400, End);
     text(L"Extended  " + age(h.securityAttempt), x + 270, y + 15, 210, 21, 12, muted, 400, End);
-    for (int i = 0; i < P::Count; ++i)
-        fill(at(x + i * 60, y + 44, 56, 6), !h.online() ? faint : i < passed ? mint :
-             i < passed + review ? gold : 0x565d76, 3);
+    float offset = x;
+    for (auto kind : {Passed, Review, Unknown, Accepted}) {
+        float span = w * totals[kind] / totals[All];
+        if (span > 0)
+            fill(at(offset, y + 44, max(1.f, span - 2), 6), h.online() ? colors[kind] : faint, 3);
+        offset += span;
+    }
     if (h.online()) {
         text(to_wstring(passed) + L" passed", x, y + 55, 104, 24, 13, mint, 600);
         text(to_wstring(review) + L" review", x + 106, y + 55, 98, 24, 13, gold, 600);
@@ -267,119 +272,30 @@ inline void App::securityPanel(const Host &h, float y) {
     icon(Right, x + 314, H - 44, 15, purple);
 }
 
-inline void App::securityReport(const Host &h) {
-    using namespace security;
-    const auto &p = h.protection;
-    float x = railW + margin, w = W - margin - x, y = H < 800 ? 106.f : 122.f;
-    float banner = H < 800 ? 84.f : 104.f;
-    card(*this, at(x, y, w, banner));
-    float cy = y + banner / 2;
-    auto back = at(x + 10, cy - 23, 38, 46);
-    icon(Left, x + 28, cy, 22, hot(back) ? white : purple, 2);
-    hit(back, [this] { showReport(0); });
-    avatar(h.art, x + 85, cy, 58);
-    float col = std::clamp(w * .15f, 126.f, 178.f), nameWidth = w - 3 * col - 154;
-    text(h.name, x + 130, cy - 35, nameWidth, 38, 24, white, 600);
-    text(h.status() + L"   ·   " + (h.online() ? h.os : L"Last success  " + age(h.lastGood)),
-         x + 131, cy + 4, nameWidth, 26, 14, h.online() ? body : gold);
-    hit(at(x + 50, y + 3, nameWidth + 80, banner - 6), [this, id = h.id] { showHost(id, 3); });
-    int review = p.attention(), unknown = p.unknown();
-    int stats[] = {P::Count - review - unknown, review, unknown};
-    for (int i = 0; i < 3; ++i) {
-        float sx = x + w - (3 - i) * col;
-        auto c = !h.online() ? muted : i == 0 ? mint : i == 1 ? gold : muted;
-        line(sx, cy - 28, sx, cy + 28, border);
-        icon(i == 0 ? CheckCircle : i == 1 ? Warning : Find, sx + 24, cy, 20, c);
-        text(h.online() ? to_wstring(stats[i]) : L"—", sx + 44, cy - 34, col - 48, 36, 24, white, 600);
-        text(i == 0 ? L"Passed" : i == 1 ? L"Review" : L"Unverified",
-             sx + 44, cy + 3, col - 46, 25, 13, c, 600);
-    }
-    y += banner + 16;
-    float height = std::clamp((H - 720) * .35f + 158, 158.f, 250.f), main = floorf(w * .59f);
-    card(*this, at(x, y, main, height));
-    text(h.online() ? L"Needs review" : L"Last known results", x + 20, y + 9, main - 42, 32, 18, white, 600);
-    constexpr const wchar_t *advice[] = {
-        L"Review failed units in systemd, including unwatched services.",
-        L"Compare pending package configuration with local settings.",
-        L"Review kernel settings against the seven documented defaults.",
-        L"Check the AppArmor kernel setting and service.",
-        L"Check auditd and its last service result.",
-        L"Verify the time synchronization service.",
-        L"Review log retention and available disk space.",
-        L"Inspect the nftables service result on the host."};
-    int shown = 0;
-    for (int i = 0; i < P::Count && shown < 2; ++i) {
-        if (!p.review(i))
-            continue;
-        float span = (height - 44) / 2, top = y + 44 + shown++ * span;
-        if (shown == 2)
-            line(x + 20, top, x + main - 20, top, border);
-        circle(x + 35, top + span / 2, 17, gold, 0, .1f);
-        icon(i == P::Pacnew ? Box : Warning, x + 35, top + span / 2, 18, gold);
-        text(wstring(titles[i]) + L"   ·   " + result(p, i), x + 66, top + span / 2 - 26,
-             main - 82, 25, 15, white, 600);
-        text(advice[i], x + 66, top + span / 2, main - 104, 24, 13, body);
-        if (i <= P::Baseline) {
-            icon(Right, x + main - 20, top + span / 2, 16, purple);
-            hit(at(x, top, main, span), [this, id = h.id, i] { showDetails(id, i); });
-        }
-    }
-    if (!shown) {
-        text(!h.online() ? L"Refresh when the server is available." : unknown == P::Count ?
-             L"Waiting for a successful security check." : L"No alerts from completed checks.",
-             x + 22, y + 48, main - 46, 32, 15, body);
-        if (h.online() && unknown)
-            text(to_wstring(unknown) + L" unverified   ·   See individual checks below.",
-                 x + 22, y + 84, main - 46, 30, 14, muted);
-    }
-    if (review > 2)
-        text(L"+" + to_wstring(review - 2) + L" below", x + main - 118, y + 10, 98, 30, 13, gold, 600, End);
-    activityChart(h, at(x + main + 16, y, w - main - 16, height));
-    y += height + 16;
-    float bottom = H - 24;
-    card(*this, at(x, y, w, bottom - y));
-    text(L"Protection checks", x + 21, y + 7, 250, 33, 18, white, 600);
-    text(L"Routine  " + age(h.lastGood) + L"     ·     Extended  " + age(h.securityAttempt),
-         x + 218, y + 8, w - 388, 32, 13, muted, 400, End);
-    text(L"Back to fleet", x + w - 156, y + 8, 131, 32, 14, purple, 600, End);
-    hit(at(x + w - 162, y + 4, 145, 38), [this] { showReport(0); });
-    float observation = x + w * .265f, state = x + w - 150;
-    y += 45;
-    float rh = (bottom - y - 6) / float(P::Count);
-    for (int i = 0; i < P::Count; ++i) {
-        line(x + 1, y, x + w - 1, y, border);
-        text(titles[i], x + 21, y, w * .265f - 32, rh, 14, white, 500);
-        text(result(p, i, true), observation, y, state - observation - 12, rh, 13.5f, body);
-        Color c = h.online() ? tint(p, i) : muted;
-        circle(state, y + rh / 2, 8, c, 0, .12f);
-        circle(state, y + rh / 2, 4, c);
-        text(!h.online() ? L"Stale" : p[i] < 0 ? L"Unverified" : p.review(i) ? L"Review" : L"Passed",
-             state + 17, y, 126, rh, 14, c, 600);
-        if (i <= P::Baseline) {
-            auto r = at(x, y, w, rh);
-            icon(Right, x + w - 24, y + rh / 2, 16, hot(r) ? white : purple);
-            hit(r, [this, id = h.id, i] { showDetails(id, i); });
-        }
-        y += rh;
-    }
-}
-
 inline void App::securityFleet() {
     using namespace security;
     float x = railW + margin, w = W - x - margin, top = H < 800 ? 106.f : 122.f;
-    int review = 0, failed = 0, events = 0, unknown = 0, peak = 1;
+    int inView = 0, review = 0, failed = 0, events = 0, unknown = 0, peak = 1;
     bool failedKnown = false, sshKnown = false, limited = false;
+    struct Counts { int issues, unknown; };
+    std::map<int, Counts> counts;
+    Tick current = wallNow();
     vector<const Host *> rows;
     for (auto &h : fleet().hosts) {
+        if (securityGroup && !h.inGroup(securityGroup))
+            continue;
+        ++inView;
         auto &p = h.protection;
-        bool attention = h.online() && p.attention();
+        auto totals = assess(h, prefs, current).totals;
+        counts[h.id] = {totals[Review], totals[Unknown]};
+        bool attention = h.online() && totals[Review];
         if (h.online()) {
             review += attention;
             if (p[P::Failed] >= 0) {
                 failedKnown = true;
                 failed += p[P::Failed];
             }
-            unknown += p.unknown();
+            unknown += totals[Unknown];
             if (h.journalAvailable) {
                 sshKnown = true;
                 events += int(h.sshEvents.size());
@@ -388,13 +304,13 @@ inline void App::securityFleet() {
             }
         }
         if ((filter == 1 && !attention) ||
-            (filter == 2 && h.online() && !p.unknown() && h.journalAvailable))
+            (filter == 2 && h.online() && !totals[Unknown] && h.journalAvailable))
             continue;
         rows.push_back(&h);
     }
-    auto rank = [](const Host &h) {
-        return !h.online() ? 3 : h.protection.attention() ? 0 :
-               h.protection.unknown() || !h.journalAvailable ? 1 : 2;
+    auto rank = [&](const Host &h) {
+        return !h.online() ? 3 : counts[h.id].issues ? 0 :
+               counts[h.id].unknown || !h.journalAvailable ? 1 : 2;
     };
     auto key = [&](const Host &h) {
         if (sort == 1)
@@ -409,8 +325,8 @@ inline void App::securityFleet() {
         if (sort < 0) {
             if (rank(*a) != rank(*b))
                 return rank(*a) < rank(*b);
-            if (a->protection.attention() != b->protection.attention())
-                return a->protection.attention() > b->protection.attention();
+            if (counts[a->id].issues != counts[b->id].issues)
+                return counts[a->id].issues > counts[b->id].issues;
         } else {
             if (reverse)
                 std::swap(a, b);
@@ -420,7 +336,7 @@ inline void App::securityFleet() {
         return lower(a->name) < lower(b->name);
     });
     const wchar_t *metric[] = {L"Servers to review", L"Failed units", L"SSH events   ·   24h", L"Unverified checks"};
-    const wstring total[] = {to_wstring(review) + L" / " + to_wstring(fleet().hosts.size()),
+    const wstring total[] = {to_wstring(review) + L" / " + to_wstring(inView),
                              failedKnown ? to_wstring(failed) : L"—",
                              sshKnown ? to_wstring(events) + (limited ? L"+" : L"") : L"—",
                              to_wstring(unknown)};
@@ -437,6 +353,11 @@ inline void App::securityFleet() {
     top += height + 20;
     card(*this, at(x, top, w, H - top - 25));
     text(L"Security by server", x + 22, top + 12, w - 448, 36, 19, white, 600);
+    if (securityGroup) {
+        auto *group = fleet().group(securityGroup);
+        action(x + 215, top + 14, min(214.f, w - 626), group ? group->name : L"WireGuard", Close,
+               [this] { chooseGroup(0); }, 3, 33);
+    }
     const wchar_t *choices[] = {L"All servers", L"Needs review", L"Incomplete"};
     for (int i = 0; i < 3; ++i) {
         float left = x + w - 398 + 127 * i;
@@ -460,6 +381,8 @@ inline void App::securityFleet() {
     int capacity = max(1, int(available / rh));
     limit = max(0, int(rows.size()) - capacity);
     scroll = std::clamp(scroll, 0, limit);
+    wstring hint;
+    float hintX = 0, hintY = 0;
     for (int i = scroll; i < min(int(rows.size()), scroll + capacity); ++i) {
         auto &h = *rows[i];
         float y = top + rh * (i - scroll), mid = y + rh / 2;
@@ -468,8 +391,20 @@ inline void App::securityFleet() {
             fill(row, 0x201e33);
         line(x + 1, y, x + w - 1, y, border);
         avatar(h.art, col(0) + 16, mid, 34);
-        text(h.name, col(0) + 43, y, col(1) - col(0) - 52, rh, 14, white, 600);
-        tag(*this, col(1), mid - 13, 94, status(h), rank(h) == 0 ? gold : rank(h) == 2 ? mint : muted);
+        bool badge = monitor::quantumBadge(h, prefs, current);
+        text(h.name, col(0) + 43, y, col(1) - col(0) - (badge ? 80 : 52), rh, 14, white, 600);
+        if (badge) {
+            float bx = col(1) - 24;
+            icon(Quantum, bx, mid, 20, 0x58eba9, 1.65f);
+            if (hot(at(bx - 13, mid - 13, 26, 26))) {
+                hintX = bx - 18;
+                hintY = mid - 51;
+                hint = h.policy.endpoint.empty() ? L"Hybrid key exchange verified · SSH" :
+                                                   L"Hybrid key exchange verified · SSH and HTTPS";
+            }
+        }
+        auto label = !h.online() ? h.status() : rank(h) == 0 ? L"Review" : rank(h) == 1 ? L"Partial" : L"No alerts";
+        tag(*this, col(1), mid - 13, 94, label, rank(h) == 0 ? gold : rank(h) == 2 ? mint : muted);
         bool visible = h.online() && h.journalAvailable;
         text(visible ? count(h) : L"—", col(2), y, 48, rh, 14, body, 600);
         float bar = col(3) - col(2) - 58;
@@ -491,6 +426,12 @@ inline void App::securityFleet() {
     if (limit) {
         float len = available * capacity / float(rows.size());
         fill(at(x + w - 8, top + scroll * (available - len) / limit, 4, len), 0x535972, 2);
+    }
+    if (!hint.empty()) {
+        float size = float(measure(hint, 13, 500)) + 28;
+        fill(at(hintX, hintY, size, 33), 0x213039, 7);
+        outline(at(hintX, hintY, size, 33), 0x34735e, 7);
+        text(hint, hintX + 12, hintY, size - 20, 33, 13, mint, 500);
     }
     if (rows.empty())
         text(fleet().hosts.empty() ? L"Add a server to start monitoring." : L"No servers match this filter.",

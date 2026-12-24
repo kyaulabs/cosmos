@@ -66,13 +66,16 @@ inline void App::key(uint32_t key, bool control, bool shift, const wstring &char
             saveGroup();
         else if (overlay == ProfileForm)
             saveProfile();
+        else if (overlay == ReportPolicy)
+            applyPolicy();
         else if (overlay == InventoryTransfer)
             transferServers();
         else if (overlay == Closed && page == Preferences)
             checkPath(true);
         return;
     }
-    if (control && key == XKB_KEY_f && overlay == Closed && page != Preferences && page != Security) {
+    if (control && key == XKB_KEY_f && overlay == Closed && page != Preferences &&
+        (page != Security || (reportId && (reportTab == 0 || reportTab == 2)))) {
         edit(0);
         return;
     }

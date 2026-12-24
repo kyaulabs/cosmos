@@ -90,6 +90,7 @@ struct Options {
 
 // Version 2 adds a WireGuard IP after each address. Version 3 adds the interval and AUR overrides.
 // Version 4 adds a separate extended security interval. Version 5 stores named server sets and exceptions.
+// Version 6 adds local report settings. Exports continue to use the inventory-only format.
 // Use the oldest compatible format so the default cadence works with earlier profiles.
 // Only explicitly listed configuration fields cross the persistence boundary.
 // Portable inventories use UTF-8. Local profiles retain the native wchar_t representation.
@@ -126,7 +127,7 @@ struct Writer {
         auto p = reinterpret_cast<const uint8_t *>(s.data());
         bytes.insert(bytes.end(), p, p + s.size() * sizeof(wchar_t));
     }
-    void fleet(const Fleet &f, bool routes, bool custom, bool local = false) {
+    void fleet(const Fleet &f, bool routes, bool custom, bool local = false, bool policies = false) {
         number(f.nextGroup);
         number(f.nextHost);
         number(uint32_t(f.groups.size()));
@@ -157,6 +158,23 @@ struct Writer {
             if (local)
                 for (int value : h.accepted)
                     number(value + 1);
+            if (policies) {
+                auto &p = h.policy;
+                string(p.endpoint);
+                string(p.service);
+                for (bool v : {p.boot, p.disk, p.noexec, p.complain, p.protect, p.strictDns})
+                    number(v);
+                number(uint32_t(p.exceptions.size()));
+                for (auto &[k, v] : p.exceptions) {
+                    string(k);
+                    string(v);
+                }
+                number(uint32_t(p.required.size()));
+                for (auto &[k, v] : p.required) {
+                    string(k);
+                    number(v);
+                }
+            }
         }
     }
     void encode(const Options &o, const Fleet &demo, const Fleet &real) {
@@ -170,12 +188,18 @@ struct Writer {
             return std::any_of(f.hosts.begin(), f.hosts.end(), [](auto &h) { return h.accepted != Protection::missing; });
         };
         const auto &sets = o.profiles;
-        bool multi = sets.next != 2 || sets.current.name != L"Default" || sets.current.background ||
+        auto policies = [](const Fleet &f) {
+            return std::any_of(f.hosts.begin(), f.hosts.end(), [](auto &h) { return h.policy != SecurityPolicy{}; });
+        };
+        bool report = policies(real) || policies(demo);
+        for (auto &other : sets.others)
+            report |= policies(other.servers);
+        bool multi = report || sets.next != 2 || sets.current.name != L"Default" || sets.current.background ||
                      exceptions(demo) || exceptions(real);
         bool extended = multi || o.prefs.securityHours != Prefs{}.securityHours;
         bool custom = extended || o.prefs.updateHours != Prefs{}.updateHours || hasHelper(demo) || hasHelper(real);
         bool routes = custom || hasRoute(demo) || hasRoute(real);
-        number(multi ? 5 : extended ? 4 : custom ? 3 : routes ? 2 : 1);
+        number(report ? 6 : multi ? 5 : extended ? 4 : custom ? 3 : routes ? 2 : 1);
         string(o.prefs.root);
         number(o.prefs.fish);
         number(o.prefs.seconds);
@@ -188,8 +212,8 @@ struct Writer {
         number(o.plain);
         number(o.alerts);
         number(o.updates);
-        fleet(demo, routes, custom, multi);
-        fleet(real, routes, custom, multi);
+        fleet(demo, routes, custom, multi, report);
+        fleet(real, routes, custom, multi, report);
         if (multi) {
             auto label = [&](const Profiles::Label &l) {
                 number(l.id);
@@ -201,7 +225,7 @@ struct Writer {
             number(uint32_t(sets.others.size()));
             for (auto &other : sets.others) {
                 label(other.label);
-                fleet(other.servers, true, true, true);
+                fleet(other.servers, true, true, true, report);
             }
         }
     }
@@ -287,6 +311,25 @@ struct Reader {
             if (version >= 5)
                 for (auto &value : h.accepted)
                     value = number(1000000) - 1;
+            if (version >= 6) {
+                auto &p = h.policy;
+                p.endpoint = string(268);
+                p.service = string(80);
+                wstring name, port;
+                if ((!p.endpoint.empty() && !httpsOrigin(p.endpoint, name, port)) ||
+                    (!p.service.empty() && !token(p.service, L"._-@")))
+                    throw Invalid{};
+                for (auto v : {&p.boot, &p.disk, &p.noexec, &p.complain, &p.protect, &p.strictDns})
+                    *v = flag();
+                for (int j = number(16); j; --j) {
+                    auto k = string(40);
+                    p.exceptions[k] = string(512);
+                }
+                for (int j = number(4096); j; --j) {
+                    auto k = string(270);
+                    p.required[k] = flag();
+                }
+            }
             if (f.get(h.id) || trim(h.name).empty() || !validate(h, f).empty())
                 throw Invalid{};
             f.hosts.push_back(std::move(h));
@@ -295,7 +338,7 @@ struct Reader {
     }
     bool decode(Options &options, Fleet &demo, Fleet &real) {
         try {
-            int version = number(5, 1);
+            int version = number(6, 1);
             Options o;
             o.prefs.root = string(32767);
 #ifndef _WIN32

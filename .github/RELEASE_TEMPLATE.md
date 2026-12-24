@@ -1,6 +1,9 @@
-<p align="center"><img src="https://raw.githubusercontent.com/kyaulabs/cosmos/v{{VERSION}}/prototypes/native/art/COSMOS.svg" width="473" alt="COSMOS"></p>
-
-# 🚀 COSMOS {{VERSION}}
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/kyaulabs/cosmos/{{LIGHT_REF}}/.github/media/COSMOS-light.svg">
+    <img src="https://raw.githubusercontent.com/kyaulabs/cosmos/v{{VERSION}}/prototypes/native/art/COSMOS.svg" width="473" alt="COSMOS">
+  </picture>
+</h1>
 
 ## ✨ Highlights
 

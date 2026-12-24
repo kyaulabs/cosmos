@@ -3,11 +3,11 @@
 // inventory and never read by the portable transfer or offline preview paths.
 constexpr uint32_t initialFormat = 0x434f5301, protectionFormat = initialFormat + 1,
                    intervalFormat = protectionFormat + 1, observationFormat = intervalFormat + 1,
-                   catalogFormat = 0x434f5401;
+                   evidenceFormat = observationFormat + 1, catalogFormat = 0x434f5401;
 
 inline bool observations(Writer &out, const Fleet &real, Tick current) {
     out.portable = true; // Compact UTF-8 strings, including on systems with 32-bit wchar_t.
-    out.number(observationFormat);
+    out.number(evidenceFormat);
     out.number(uint32_t(real.hosts.size()));
     auto stamp = [&](Tick value) {
         out.number(uint32_t(value / 1000000000));
@@ -76,6 +76,18 @@ inline bool observations(Writer &out, const Fleet &real, Tick current) {
             for (auto &item : *list)
                 out.string(item);
         }
+        out.number(uint32_t(h.evidence.facts.size()));
+        for (auto &[key, value] : h.evidence.facts) {
+            out.string(key);
+            out.string(value);
+        }
+        out.number(uint32_t(h.evidence.items.size()));
+        for (auto &w : h.evidence.items) {
+            out.number(w.vm);
+            for (auto v : {&w.name, &w.state, &w.health, &w.restart, &w.image, &w.user, &w.privileged,
+                           &w.caps, &w.memory, &w.socket, &w.cpus, &w.autostart})
+                out.string(*v);
+        }
         if (out.bytes.size() > maxBytes)
             return false;
     }
@@ -89,7 +101,7 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
         return hi * 1000000000 + in.number(999999999);
     };
     try {
-        int version = in.number(observationFormat, initialFormat);
+        int version = in.number(evidenceFormat, initialFormat);
         Fleet restored = real;
         std::set<int> seen;
         for (int i = in.number(maxHosts); i; --i) {
@@ -162,6 +174,21 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
                     h.protection.failedUnits.push_back(in.string(255));
                 for (int j = in.number(Protection::maxDetails); j; --j)
                     h.protection.pendingFiles.push_back(in.string(4096));
+            }
+            h.evidence = {};
+            if (version >= int(evidenceFormat)) {
+                for (int j = in.number(64); j; --j) {
+                    auto k = in.string(32);
+                    h.evidence.facts[k] = in.string(268);
+                }
+                for (int j = in.number(384); j; --j) {
+                    Workload w;
+                    w.vm = in.flag();
+                    for (auto v : {&w.name, &w.state, &w.health, &w.restart, &w.image, &w.user, &w.privileged,
+                                   &w.caps, &w.memory, &w.socket, &w.cpus, &w.autostart})
+                        *v = in.string(256);
+                    h.evidence.items.push_back(std::move(w));
+                }
             }
             if (!matches || h.checked > current || h.lastGood > current ||
                 h.securityAttempt > current || h.packageAttempt > current || h.lastPackages > current)
