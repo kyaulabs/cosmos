@@ -192,7 +192,12 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (action == NIN_POPUPCLOSE || action == WM_CONTEXTMENU || action == NIN_SELECT ||
             action == NIN_KEYSELECT || action == NIN_BALLOONUSERCLICK)
             a.tray.hover.close();
-        if (action == NIN_SELECT || action == NIN_KEYSELECT || action == NIN_BALLOONUSERCLICK)
+        if (action == NIN_SELECT || action == NIN_KEYSELECT) {
+            if (a.tray.installed && IsWindowVisible(hwnd) && !IsIconic(hwnd))
+                a.hideToTray();
+            else
+                a.reveal();
+        } else if (action == NIN_BALLOONUSERCLICK)
             a.reveal();
         if (action == WM_CONTEXTMENU) {
             POINT pt{GET_X_LPARAM(wp), GET_Y_LPARAM(wp)};

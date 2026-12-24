@@ -8,7 +8,7 @@
 
 COSMOS monitors Arch Linux servers from the Windows or KDE Plasma system tray. It uses your SSH agent to check reachability, services, package updates and [security](prototypes/native/README.md#security).
 
-[**Download v0.0.11 prerelease**](https://github.com/kyaulabs/cosmos/releases/tag/v0.0.11) · Windows x64 ZIP · Arch Linux · Ubuntu 26.04 · Fedora 43 / 44 · Source
+[**Download v0.0.12 prerelease**](https://github.com/kyaulabs/cosmos/releases/tag/v0.0.12) · Windows x64 ZIP · Arch Linux · Ubuntu 26.04 · Fedora 43 / 44 · Source
 
 ![COSMOS overview with eight demo servers](prototypes/native/preview/overview.png)
 

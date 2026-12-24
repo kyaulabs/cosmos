@@ -25,6 +25,7 @@ struct Tray {
     bool menuEnabled = true, canRefresh = false;
     unsigned revision = 1;
     std::function<void(int)> action;
+    std::function<void()> toggle;
     ~Tray() { sd_bus_flush_close_unref(bus); }
     static int pixmaps(sd_bus_message *m, Badge state) {
         sd_bus_message_open_container(m, 'a', "(iiay)");
@@ -81,7 +82,10 @@ struct Tray {
         } else if (method == "SecondaryActivate")
             id = 2;
         int result = sd_bus_reply_method_return(m, "");
-        if (id >= 1 && id <= 5 && (id != 2 || t.canRefresh) && t.action)
+        if (method == "Activate") {
+            if (t.toggle)
+                t.toggle();
+        } else if (id >= 1 && id <= 5 && (id != 2 || t.canRefresh) && t.action)
             t.action(id);
         return result;
     }
@@ -184,8 +188,9 @@ struct Tray {
         constexpr auto service = "org.cosmos.Monitor";
         int result = sd_bus_request_name(bus, service, 0);
         if (result == -EEXIST) {
-            sd_bus_call_method_async(bus, nullptr, service, path, item, "Activate", nullptr, nullptr, "ii",
-                                     0, 0);
+            // Launching another copy means Open COSMOS, even if the window is already visible.
+            sd_bus_call_method_async(bus, nullptr, service, "/Menu", menu, "Event", nullptr, nullptr,
+                                     "isvu", 1, "clicked", "s", "", 0u);
             sd_bus_flush(bus);
             return false;
         }

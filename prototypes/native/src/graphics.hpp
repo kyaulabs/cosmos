@@ -106,10 +106,7 @@ struct Drawing {
         else
             rt->FillGeometry(g.Get(), custom ? custom : ink(c));
     }
-    void text(const wstring &s, float x, float y, float w, float h, float size, Color col = white,
-              int weight = 400, Align align = Start, bool mono = false) {
-        if (s.empty() || w <= 0 || h <= 0)
-            return;
+    IDWriteTextFormat *textFormat(float size, int weight, bool mono) {
         bool custom = mono && typefaces.customMono;
         auto &f = fonts[int(size * 10) * 10000 + weight * 10 + mono];
         if (!f) {
@@ -127,15 +124,30 @@ struct Drawing {
             if (SUCCEEDED(dw->CreateEllipsisTrimmingSign(f.Get(), &ellipsis)))
                 f->SetTrimming(&tr, ellipsis.Get());
         }
+        return f.Get();
+    }
+    int measure(const wstring &s, int size = 14, int weight = 400) {
+        ComPtr<IDWriteTextLayout> layout;
+        require(dw->CreateTextLayout(s.c_str(), UINT32(s.size()), textFormat(float(size), weight, false),
+                                     4096, 64, &layout));
+        DWRITE_TEXT_METRICS metrics{};
+        require(layout->GetMetrics(&metrics));
+        return int(ceilf(metrics.width));
+    }
+    void text(const wstring &s, float x, float y, float w, float h, float size, Color col = white,
+              int weight = 400, Align align = Start, bool mono = false) {
+        if (s.empty() || w <= 0 || h <= 0)
+            return;
+        auto *f = textFormat(size, weight, mono);
         f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT(align));
-        if (custom) {
+        if (mono && typefaces.customMono) {
             ComPtr<IDWriteTextLayout> layout;
-            require(dw->CreateTextLayout(s.c_str(), UINT32(s.size()), f.Get(), w, h, &layout));
+            require(dw->CreateTextLayout(s.c_str(), UINT32(s.size()), f, w, h, &layout));
             require(layout->SetTypography(typefaces.typography.Get(), {0, UINT32(s.size())}));
             rt->DrawTextLayout(Point2F(x, y), layout.Get(), ink(col), D2D1_DRAW_TEXT_OPTIONS_CLIP);
             return;
         }
-        rt->DrawText(s.c_str(), UINT(s.size()), f.Get(), at(x, y, w, h), ink(col),
+        rt->DrawText(s.c_str(), UINT(s.size()), f, at(x, y, w, h), ink(col),
                      D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
 

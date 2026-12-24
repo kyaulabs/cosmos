@@ -246,6 +246,8 @@ static void checkBus() {
     Tray tray;
     int triggered = 0;
     tray.action = [&](int id) { triggered = id; };
+    bool visible = false;
+    tray.toggle = [&] { visible = !visible; };
     tray.sync(examples(), true);
     assert(tray.shown == Badge::Offline && tray.connect() && tray.bus);
     auto drain = [&] {
@@ -347,7 +349,17 @@ static void checkBus() {
     request({"call", dest, "/Menu", Tray::menu, "Event", "isvu", "2", "clicked", "s", "test", "0"});
     assert(triggered == 2);
     request({"call", dest, Tray::path, Tray::item, "Activate", "ii", "0", "0"});
-    assert(triggered == 1);
+    assert(visible && triggered == 2);
+    request({"call", dest, Tray::path, Tray::item, "Activate", "ii", "10", "50"});
+    assert(!visible && triggered == 2);
+    request({"call", dest, "/Menu", Tray::menu, "Event", "isvu", "1", "clicked", "s", "test", "0"});
+    assert(triggered == 1 && !visible);
+    triggered = 0;
+    Tray second;
+    assert(!second.connect());
+    for (int i = 0; i < 500 && !triggered; ++i)
+        drain();
+    assert(triggered == 1 && !visible);
     request({"call", dest, "/Menu", Tray::menu, "Event", "isvu", "3", "clicked", "s", "test", "0"});
     assert(triggered == 3);
     sd_bus_flush_close_unref(watch);

@@ -3,6 +3,22 @@
 #include "version.h"
 #include <string_view>
 
+struct IconLabel {
+    Icon glyph;
+    Color tint;
+    wstring name;
+};
+
+inline IconLabel groupLabel(const Group &group) {
+    return {groupIcons[group.icon], groupColors[group.icon], group.name};
+}
+
+inline IconLabel osLabel(const wstring &os) {
+    if (os == L"Arch Linux")
+        return {Arch, 0x42b6ed, os};
+    return {None, 0, os.empty() ? L"—" : os};
+}
+
 inline void App::action(float x, float y, float w, const wstring &label, Icon symbol, Action fn, int style,
                         float h) {
     auto r = at(x, y, w, h);
@@ -534,8 +550,11 @@ inline void App::list(float top) {
             for (auto &grp : fleet().groups)
                 if (h.groups.contains(grp.id) && k < 2) {
                     float gy = h.groups.size() == 1 ? m : m + (k ? 10 : -10);
-                    icon(groupIcons[grp.icon], g + 7, gy, 14, groupColors[grp.icon], 1.8f);
-                    auto name = grp.name == L"Virtual machines" ? L"VM" : grp.name;
+                    auto tag = groupLabel(grp);
+                    icon(tag.glyph, g + 7, gy, 14, tag.tint, 1.8f);
+                    auto &name = tag.name;
+                    if (name == L"Virtual machines")
+                        name = L"VM";
                     if (k && h.groups.size() > 2)
                         name = L"+" + to_wstring(h.groups.size() - 1) + L" more";
                     text(name, g + 21, gy - 11, .132f * u - 24, 21, 12.5f, k ? muted : body, 500);
@@ -544,9 +563,9 @@ inline void App::list(float top) {
             if (!k)
                 text(L"—", g, m - 11, 28, 22, 14, faint);
             float os = col(.452f);
-            if (h.os == L"Arch Linux")
-                icon(Arch, os + 7, m - 9, 17, 0x42b6ed);
-            text(h.os.empty() ? L"—" : h.os, os + (h.os == L"Arch Linux" ? 21 : 0), m - 21, .175f * u - 24,
+            auto system = osLabel(h.os);
+            icon(system.glyph, os + 7, m - 9, 17, system.tint);
+            text(system.name, os + (system.glyph == None ? 0 : 21), m - 21, .175f * u - 24,
                  22, 13.5f, body, 500);
             text(h.kernel, os, m + 1, .175f * u - 7, 20, 11.6f, muted, 400, Start, true);
             float s = col(.627f), p = col(.737f), z = col(.833f);
