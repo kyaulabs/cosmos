@@ -54,7 +54,6 @@ inline wstring summary(int n) {
 inline void App::showDetails(int id, int key) {
     selected = id;
     detailKey = key;
-    fromInspector = overlay == Inspector;
     detailScroll = 0;
     setOverlay(SecurityDetails);
 }
@@ -75,13 +74,29 @@ inline void App::securityDetails() {
     text(host->name + L"   ·   " + (scanned ? L"On-demand search" :
          age(detailKey == P::Failed ? host->lastGood : host->securityAttempt)) +
          (host->online() ? L"" : L"   ·   Last known results"), a, y + 63, width - 60, 24, 14, muted);
-    auto back = [this] {
-        if (fromInspector) showHost(selected, 3);
-        else close();
-    };
+    auto back = [this] { close(); };
     icon(Close, end - 9, y + 37, 18, body);
     hit(at(end - 30, y + 16, 44, 42), back);
+    kernelHelp = -1;
     if (kernel) {
+        static constexpr const wchar_t *help[][2] = {
+            {L"At 1, reading the kernel log requires elevated privileges.",
+             L"This keeps diagnostics out of ordinary user accounts."},
+            {L"At 2, the kernel hides addresses printed with %pK,",
+             L"even from privileged users."},
+            {L"Helps prevent overwriting another user’s file when",
+             L"creating a file in a shared sticky directory."},
+            {L"Helps prevent writes to another user’s named pipe when",
+             L"creating a file in a shared sticky directory."},
+            {L"At 0, privileged programs normally leave no crash dumps",
+             L"that could expose sensitive data."},
+            {L"Both 1 and 2 block unprivileged BPF calls. Only 2 lets",
+             L"an administrator lift the restriction without rebooting."},
+            {L"At 1, TCP uses SYN cookies when the SYN queue fills.",
+             L"This helps the server withstand SYN floods."},
+        };
+        static_assert(std::size(help) == P::keys.size());
+        float hx = a + 270;
         text(L"SETTING", a, y + 105, 300, 26, 12, muted, 600);
         text(L"EXPECTED", a + 302, y + 105, 91, 26, 12, muted, 600, Center);
         text(L"ACTUAL", a + 398, y + 105, 88, 26, 12, muted, 600, Center);
@@ -91,7 +106,12 @@ inline void App::securityDetails() {
             int value = p.observed[i], allowed = host->accepted[i];
             bool mismatch = value >= 0 && value != P::defaults[i], accepted = allowed >= 0 && allowed == value;
             line(a, top, end, top, border);
-            text(P::keys[i], a, top, 302, 46, 13, body, 400, Start, true);
+            text(P::keys[i], a, top, 255, 46, 13, body, 400, Start, true);
+            bool over = hot(at(hx - 15, top + 8, 30, 30));
+            if (over)
+                kernelHelp = int(i);
+            circle(hx, top + 23, 8, over ? purple : faint, 1.4f);
+            text(L"?", hx - 9, top + 12, 18, 21, 13, over ? white : muted, 600, Center);
             text(to_wstring(P::defaults[i]), a + 302, top, 91, 46, 15, body, 500, Center);
             text(value < 0 ? L"—" : to_wstring(value), a + 398, top, 88, 46, 15,
                  value < 0 ? muted : accepted ? purple : mismatch ? gold : mint, 600, Center);
@@ -111,6 +131,14 @@ inline void App::securityDetails() {
         }
         text(L"Accept only the displayed value for this server. This leaves the server unchanged.",
              a, bottom - 59, 596, 36, 13, muted);
+        if (kernelHelp >= 0) {
+            float tx = hx - 28, ty = y + 136 + kernelHelp * 46 - 59;
+            fill(at(tx, ty + 4, 404, 64), 0x070910, 9, .6f);
+            fill(at(tx, ty, 404, 64), 0x24273a, 9);
+            outline(at(tx, ty, 404, 64), 0x645989, 9);
+            for (int j = 0; j < 2; ++j)
+                text(help[kernelHelp][j], tx + 15, ty + 10 + j * 21, 374, 21, 14, white);
+        }
     } else {
         const auto &items = files ? p.pendingFiles : p.failedUnits;
         bool partial = files ? p.filesPartial : p[P::Failed] > int(items.size());
@@ -178,11 +206,8 @@ inline void App::activityChart(const Host &h, RegionF area) {
     text(L"SSH activity", x, y + 10, w - 95, 28, 16, white, 600);
     text(L"Last 24h", x + w - 100, y + 10, 80, 28, 13, muted, 500, End);
     icon(Right, x + w - 5, y + 25, 16, purple);
-    if (page == Security && overlay == Closed) {
-        if (reportTab != 5)
-            hit(area, [this] { openTab(5); });
-    } else
-        hit(area, [this, id = h.id] { showHost(id, 2); });
+    if (reportTab != 5)
+        hit(area, [this] { openTab(5); });
     if (!h.journalAvailable || !h.online()) {
         text(h.online() ? L"Journal unavailable" : L"Last known activity", x, y + 40, w, 28, 14, muted);
         return;
@@ -220,56 +245,6 @@ inline void App::activityChart(const Host &h, RegionF area) {
         text(L"Most from one IP   " + to_wstring(peak), x, area.bottom - 39, w - 98, 26, 13, body);
         text(L"See events", x + w - 96, area.bottom - 39, 96, 26, 13, purple, 600, End);
     }
-}
-
-inline void App::securityPanel(const Host &h, float y) {
-    using namespace security;
-    const auto &p = h.protection;
-    float x = W - 508, w = 480;
-    auto totals = assess(h, prefs, wallNow()).totals;
-    const int review = totals[Review], unknown = totals[Unknown], passed = totals[Passed];
-    text(h.online() ? (unknown == totals[All] ? L"Checks unavailable" : security::summary(review)) : h.status(),
-         x, y, 292, 36, 21, white, 600);
-    text(h.online() ? L"Routine  " + age(h.lastGood) : L"Last success  " + age(h.lastGood),
-         x + 270, y - 4, 210, 21, 12, muted, 400, End);
-    text(L"Extended  " + age(h.securityAttempt), x + 270, y + 15, 210, 21, 12, muted, 400, End);
-    float offset = x;
-    for (auto kind : {Passed, Review, Unknown, Accepted}) {
-        float span = w * totals[kind] / totals[All];
-        if (span > 0)
-            fill(at(offset, y + 44, max(1.f, span - 2), 6), h.online() ? colors[kind] : faint, 3);
-        offset += span;
-    }
-    if (h.online()) {
-        text(to_wstring(passed) + L" passed", x, y + 55, 104, 24, 13, mint, 600);
-        text(to_wstring(review) + L" review", x + 106, y + 55, 98, 24, 13, gold, 600);
-        text(to_wstring(unknown) + L" unverified", x + 204, y + 55, 180, 24, 13, muted, 600);
-    } else
-        text(L"Last known results   ·   Monitoring is not current", x, y + 55, w, 24, 13, muted);
-    float row = std::clamp((H - y - 350) / float(P::Count), 29.f, 46.f);
-    float top = y + 92;
-    card(*this, at(x, top, w, row * float(P::Count)));
-    int index = 0;
-    for (bool priority : {true, false})
-        for (int i = 0; i < P::Count; ++i) {
-            if (priority != p.review(i))
-                continue;
-            float m = top + row * index++;
-            Color c = h.online() ? tint(p, i) : muted;
-            if (index > 1)
-                line(x + 17, m, x + w - 17, m, border);
-            icon(p[i] < 0 ? Find : priority ? Warning : CheckCircle, x + 26, m + row / 2, 17, c);
-            text(titles[i], x + 48, m, 220, row, 14, body, 500);
-            text(result(p, i), x + 270, m, 170, row, 14, c, 600, End);
-            if (i <= P::Baseline) {
-                icon(Right, x + w - 20, m + row / 2, 15, purple);
-                hit(at(x, m, w, row), [this, id = h.id, i] { showDetails(id, i); });
-            }
-        }
-    top += row * float(P::Count) + 15;
-    activityChart(h, at(x, top, w, min(210.f, H - top - 83)));
-    action(x, H - 65, w, L"Open full report", None, [this, id = h.id] { showReport(id); }, 3, 42);
-    icon(Right, x + 314, H - 44, 15, purple);
 }
 
 inline void App::securityFleet() {

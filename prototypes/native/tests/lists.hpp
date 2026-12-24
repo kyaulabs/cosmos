@@ -26,7 +26,7 @@ static void checkLists(App &app, auto render) {
     render();
     float x = app.railW + app.margin + 46, y = app.H < 800 ? 185.f : 213.f;
     click(x, y + 46);
-    assert(app.overlay == Inspector && app.selected == 2);
+    assert(app.overlay == Closed && app.reportId == 2 && app.reportTab == 6);
     auto labels = inspectorGroups(app.demo, hosts[1]);
     assert(labels.size() == 2 && labels[0].glyph == Globe && labels[0].tint == purple);
     assert(labels[1].glyph == Cube && labels[1].name == L"Virtual machines");
@@ -55,12 +55,12 @@ static void checkLists(App &app, auto render) {
     assert(inspectorGroups(app.demo, hosts[1]).size() == 9);
     app.demo.groups = originalGroups;
     hosts[1] = before;
-    app.close();
+    app.showReport(0);
     render();
     click(x, y);
     click(x, y + 46);
-    assert(app.sort == 0 && app.selected == 1);
-    app.close();
+    assert(app.sort == 0 && app.reportId == 1);
+    app.showReport(0);
     app.go(Dashboard);
     render();
     click(78, app.H < 800 ? 275.f : 309.f);
@@ -68,9 +68,9 @@ static void checkLists(App &app, auto render) {
     click(app.railW + app.margin + 64, app.H < 800 ? 335.f : 378.f);
     assert(app.reportId == 1 && app.overlay == Closed);
     click(app.railW + app.margin + 88, app.H < 800 ? 150.f : 174.f);
-    assert(app.overlay == Inspector && app.section == 3 && app.selected == app.reportId);
-    click(app.W - 105, app.H - 45);
-    assert(app.page == Security && app.reportId == 1 && app.overlay == Closed);
+    assert(app.reportTab == 6 && app.overlay == Closed && app.selected == app.reportId);
+    click(app.W - 105, app.H - 30);
+    assert(app.page == Security && !app.reportId && app.overlay == Closed);
     auto pair = std::move(app.demo);
     app.demo = examples();
     app.showReport(3);
@@ -142,14 +142,34 @@ static void checkLists(App &app, auto render) {
     app.chooseGroup(2);
     assert(!app.securityGroup);
     app.go(Inventory);
-    app.showHost(1);
     render();
-    for (int i : {1, 2, 3, 0}) {
-        float lefts[] = {46, 156, 286, 427};
-        click(app.W - 508 + lefts[i], app.section == 3 ? 165.f : 413.f);
-        assert(app.section == i);
+    click(x + 250, y - 54);
+    assert(app.hardwareView);
+    click(app.railW + app.margin + 21 + (app.W - app.railW - 2 * app.margin - 42) * .52f, y);
+    assert(app.sort == 3);
+    click(x, y + 46);
+    assert(app.page == Security && app.reportTab == 8 && app.reportId == 2);
+    assert(app.overlay == Closed);
+    app.openTab(5);
+    render();
+    float chartEnd = app.H < 800 ? 428.f : 526.f;
+    click(app.W - 105, chartEnd + 12);
+    assert(app.eventList && app.overlay == Closed);
+    app.openTab(0, security::Review);
+    app.showDetails(2, Protection::Baseline);
+    for (int i = 0; i < 7; ++i) {
+        app.px = app.W / 2 - 92;
+        app.py = app.H / 2 - 109 + i * 46;
+        render();
+        assert(app.kernelHelp == i);
     }
+    app.px = app.py = -10;
+    render();
+    assert(app.kernelHelp == -1);
     app.close();
+    assert(app.reportFilter == security::Review && app.reportId == 2);
+    app.showReport(0);
+    assert(app.hardwareView && app.page == Inventory && app.sort == 3);
     const float columns[] = {.1f, .35f, .55f, .75f, .91f};
     const int first[][5] = {{2, 1, 2, 2, 2}, {2, 1, 2, 1, 1}};
     for (auto page : {Services, Updates}) {
@@ -164,9 +184,9 @@ static void checkLists(App &app, auto render) {
                 assert(app.sort == i && app.reverse == reverse && app.scroll == 0);
                 click(left + 25, header + 46);
                 int expected = first[page == Updates][i];
-                assert(app.overlay == Inspector && app.selected == (reverse ? 3 - expected : expected));
-                assert(app.section == (page == Updates));
-                app.close();
+                assert(app.overlay == Closed && app.reportId == (reverse ? 3 - expected : expected));
+                assert(app.reportTab == (page == Updates ? 7 : 6));
+                app.showReport(0);
                 render();
             }
         }
@@ -175,10 +195,18 @@ static void checkLists(App &app, auto render) {
         render();
         click(left + 25, header);
         click(left + 25, header + 46);
-        assert(app.selected == 2 && app.inputs[0].value == L"Beta");
+        assert(app.reportId == 2);
+        app.showReport(0);
+        assert(app.page == page && app.inputs[0].value == L"Beta");
         assert(app.filter == (page == Services ? 1 : 0));
     }
     app.demo = examples();
+    app.go(Inventory, 1);
+    app.setInput(0, L"Arch");
+    app.scroll = 2;
+    app.showReport(1, 8);
+    app.showReport(0);
+    assert(app.groupId == 1 && app.inputs[0].value == L"Arch" && app.scroll == 2);
     app.go(Inventory);
     render();
     // Remove each first row after opening it so the same test works at both viewport sizes.
@@ -189,8 +217,8 @@ static void checkLists(App &app, auto render) {
     for (int expected : {7, 3, 5, 1, 4, 2, 8, 6}) {
         render();
         click(x, y + 46);
-        assert(app.overlay == Inspector && app.selected == expected);
-        app.close();
+        assert(app.overlay == Closed && app.reportId == expected);
+        app.showReport(0);
         std::erase_if(app.demo.hosts, [&](auto &h) { return h.id == expected; });
     }
     app.demo = std::move(original);

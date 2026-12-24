@@ -54,6 +54,7 @@ constexpr auto journalQuery =
 
 #include "protection.hpp"
 #include "evidence.hpp"
+#include "hardware.hpp"
 
 // Construct the same argument vector on both systems. No user field is shell source.
 inline vector<wstring> sshArguments(const Host &h, Task task) {
@@ -105,6 +106,7 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
                     cmd += L" " + s + L".service";
             cmd += L"; ";
             cmd += routineQuery;
+            cmd += query(hardwareScript, 4);
             if (task == Task::Poll) {
                 cmd += L"; ";
                 cmd += extendedQuery;
@@ -453,6 +455,7 @@ inline bool parse(Host &h, Task task, const Result &r) {
         auto &firewall = byName[L"nftables"];
         if (firewall.load == L"loaded" && firewall.active == L"inactive")
             firewall.completion = nftablesCompletion(nftables);
+        h.hardware = parseHardware(lines);
         parseRoutine(h.protection, lines, firewall);
         if (task == Task::Poll)
             parseExtended(h, lines, h.checked);

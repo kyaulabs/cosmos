@@ -240,185 +240,90 @@ inline void App::trayOptions() {
 }
 // Keep each glyph next to its name. Reserve space for every group in at most
 // three rows, including the optional tunnel, even at the smallest window size.
-inline float drawInspectorGroups(Canvas &canvas, const vector<IconLabel> &groups, float right, float y) {
-    if (groups.empty())
-        return y;
-    constexpr int available = 378, gap = 24, inset = 21;
-    const int count = int(groups.size()), columns = (count + 2) / 3;
-    const int cap = (available + gap) / columns - gap;
-    vector<int> widths;
-    for (auto &g : groups)
-        widths.push_back(min(cap, inset + canvas.measure(g.name, 14, 500) + 1));
-    for (int first = 0; first < count;) {
-        int next = first + 1, width = widths[first];
-        while (next < count && width + gap + widths[next] <= available)
-            width += gap + widths[next++];
-        float left = right - width;
-        for (int i = first; i < next; ++i) {
-            if (i != first)
-                canvas.text(L"/", left - gap, y, gap, 32, 13, faint, 400, Center);
-            auto &g = groups[i];
-            canvas.icon(g.glyph, left + 7, y + 16, 14, g.tint, 1.8f);
-            canvas.text(g.name, left + inset, y, float(widths[i] - inset), 32, 14, white, 500, End);
-            left += widths[i] + gap;
+inline void App::serverPanel(const Host &h, float top, float bottom) {
+    float x = railW + margin, right = W - margin, width = right - x;
+    float left = floorf(width * .425f), a = x + 20, edge = x + left - 20;
+    bool updates = reportTab == 7;
+    float step = H < 800 ? 40.f : 48.f;
+    security::card(*this, at(x, top, left, bottom - top));
+    icon(Server, a + 8, top + 26, 18, purple);
+    text(L"Server details", a + 28, top, left - 60, 52, 18, white, 600);
+    float y = top + 54;
+    auto info = [&](const wstring &title, const wstring &value, Color c = white, Icon glyph = None, Color tint = 0) {
+        line(a, y, edge, y, border);
+        float label = left < 430 ? 113.f : 142.f;
+        text(title, a, y, label, step, 13.5f, muted);
+        if (glyph != None) {
+            icon(glyph, max(a + label + 8, edge - measure(value, 14, 500) - 14), y + step / 2, 16, tint);
+            label += 22;
         }
-        first = next;
-        if (first < count)
-            y += 24;
+        text(value, a + label, y, edge - a - label, step, 14, c, 500, End);
+        y += step;
+    };
+    auto system = osLabel(h.os);
+    info(L"OS", system.name, white, system.glyph, system.tint);
+    info(L"Kernel", h.kernel.empty() ? L"—" : h.kernel);
+    info(L"SSH destination", (h.user.empty() ? L"" : h.user + L"@") + h.address +
+         (h.port.empty() ? L"" : L"  ·  " + h.port), h.wireguard.empty() ? white : h.addressTint(false));
+    if (!h.wireguard.empty())
+        info(h.onWireguard() ? L"Active tunnel" : L"Fallback", h.wireguard, h.addressTint(true), SpiralGate, purple);
+    info(L"Last success", h.lastGood ? age(h.lastGood) : L"Never");
+    auto groups = inspectorGroups(fleet(), h);
+    line(a, y, edge, y, border);
+    text(groups.empty() ? L"Ungrouped" : L"Groups", a, y, 150, 34, 14, muted);
+    y += 35;
+    int columns = max(1, (int(groups.size()) + 2) / 3);
+    for (int i = 0; i < int(groups.size()); ++i) {
+        float span = (edge - a) / columns, gx = a + i % columns * span, gy = y + i / columns * 25;
+        icon(groups[i].glyph, gx + 8, gy + 11, 15, groups[i].tint);
+        text(groups[i].name, gx + 23, gy, span - 27, 23, 14, body);
     }
-    return y;
+    if (h.paused || !h.reason.empty())
+        text(h.paused ? L"Monitoring paused. Showing last results." : h.reason, a, bottom - 43, edge - a, 32, 13, gold);
+    float tx = x + left + 16, w = right - tx;
+    y = top;
+    security::card(*this, at(tx, y, w, bottom - y));
+    int n = updates ? int(h.packages.size()) : int(h.units.size());
+    icon(updates ? Box : Pulse, tx + 26, y + 26, 19, purple);
+    text(wstring(updates ? L"Package updates" : L"Services") + L"   ·   " + to_wstring(n),
+         tx + 46, y, w - 68, 52, 18, white, 600);
+    wstring source = L"Arch repositories";
+    if (!h.aurWarning.empty())
+        source += L"   ·   " + h.aurWarning;
+    else if (!h.helper().empty())
+        source += L" + AUR (" + h.helper() + L")";
+    wstring note = updates ? (!h.packageNote.empty() ? h.packageNote : h.lastPackages ?
+                             source + L"   ·   " + age(h.lastPackages) : L"Waiting for checkupdates…")
+                          : L"systemd units   ·   " + to_wstring(h.issues()) + L" with issues";
+    text(h.online() ? note : L"Last known results   ·   " + note, tx + 20, y + 45, w - 40, 26, 14, muted);
+    y += 82;
+    int rows = max(1, int((bottom - y - 6) / step));
+    limit = max(0, n - rows);
+    scroll = std::clamp(scroll, 0, limit);
+    if (!n)
+        text(updates ? (h.currentPackages() ? L"No package updates available." : L"No package data.")
+             : h.watch.empty() ? L"No services selected." : L"Waiting for a service check…",
+             tx + 20, y + 22, w - 40, 30, 15, body, 500, Center);
+    for (int i = scroll; i < min(n, rows + scroll); ++i) {
+        line(tx + 20, y, right - 20, y, border);
+        if (updates) {
+            auto &p = h.packages[i];
+            packageLabel(p, tx + 20, y + step / 2, w * .43f - 26);
+            text(p.from + L" → " + p.to, tx + w * .43f, y, w * .57f - 20, step, 13, body, 400, End, true);
+        } else {
+            auto &u = h.units[i];
+            auto c = !h.online() ? muted : u.good() ? mint : u.issue() ? pink : muted;
+            circle(tx + 24, y + step / 2, 3.5f, c);
+            text(u.name + L".service", tx + 40, y, w - 208, step, 14, body, 400, Start, true);
+            text(u.status() + (u.active == L"active" && u.sub == L"exited" ? L" (exited)" : L""),
+                 right - 173, y, 153, step, 14, c, 500, End);
+        }
+        y += step;
+    }
+    if (limit)
+        fill(at(right - 7, top + 82 + step * rows * scroll / n, 3, step * rows * rows / n), 0x535972, 2);
 }
 
-inline void App::inspector() {
-    Host *current = fleet().get(selected);
-    if (!current)
-        return;
-    Host &h = *current;
-    float w = 536, x = W - w, a = x + 28, end = W - 28;
-    hit(at(0, 0, x, H), [this] { close(); });
-    fill(at(x, 0, w, H), 0x121522);
-    line(x + .5f, 0, x + .5f, H, 0x313449);
-    icon(Left, a + 7, 34, 16, body, 2);
-    text(L"Back", a + 20, 19, 80, 28, 14, body, 500);
-    hit(at(a - 4, 13, 104, 40), [this] { close(); });
-    action(end - 36, 15, 36, L"", Close, [this] { close(); }, 0, 36);
-    avatar(h.art, a + 28, 103, 66);
-    float titleWidth = w - (h.onWireguard() ? 250 : 220);
-    text(h.name, a + 76, 65, titleWidth, 40, 26, white, 600);
-    text(h.address, a + 77, 105, titleWidth + 10, 27, 13.5f, h.addressTint(false),
-         h.online() && !h.onWireguard() ? 600 : 400, Start, true);
-    if (h.onWireguard())
-        tunnelStatus(h, end - 98, 95, 98);
-    else {
-        circle(end - 78, 95, 4, h.tint());
-        text(h.status(), end - 65, 82, 65, 25, 14, h.tint(), 600);
-    }
-    auto tabs = [&](float top) {
-        const wstring names[] = {
-            L"Services  " + to_wstring(h.watch.size()),
-            L"Updates  " + (h.currentPackages() ? to_wstring(h.packages.size()) : L"—"),
-            L"SSH activity  " + (h.journalAvailable ? to_wstring(h.sshEvents.size()) +
-                                                   (h.journalLimited ? L"+" : L"") : L"—"),
-            L"Security"};
-        constexpr Icon icons[] = {Pulse, Box, Terminal, Shield};
-        constexpr int stops[] = {0, 110, 230, 380, 480};
-        line(a, top + 45, end, top + 45, border);
-        for (int i = 0; i < 4; ++i) {
-            float x = a + stops[i], width = float(stops[i + 1] - stops[i]);
-            auto r = at(x, top, width, 44);
-            Color tint = i == section ? purple : hot(r) ? white : muted;
-            icon(icons[i], x + 10, top + 21, 18, tint, 2);
-            text(names[i], x + 24, top, width - 25, 41, 13.5f, tint, 600);
-            hit(r, [this, i] { section = i; detailScroll = 0; });
-            if (i == section)
-                fill(at(x, top + 43, width - 9, 3), purple, 1);
-        }
-    };
-    if (section == 3) {
-        tabs(144);
-        securityPanel(h, 208);
-        return;
-    }
-    action(a, 151, 122, L"Refresh", Refresh, [this] { refresh(selected); });
-    action(a + 132, 151, 118, h.paused ? L"Resume" : L"Pause", h.paused ? Play : Pause,
-           [this] { togglePause(selected); });
-    action(end - 165, 151, 114, L"Edit", Edit, [this] { hostForm(selected); });
-    action(end - 40, 151, 40, L"", Trash, [this] { setOverlay(RemoveServer); }, 2);
-    float y = 211;
-    auto info = [&](const wstring &title, const wstring &value, Color c = white) {
-        text(title, a, y, 158, 32, 14, muted);
-        text(value, a + 161, y, w - 217, 32, 14, c, 500, End);
-        y += 34;
-    };
-    auto groups = inspectorGroups(fleet(), h);
-    if (groups.empty())
-        info(L"Groups", L"Ungrouped");
-    else {
-        text(L"Groups", a, y, 100, 32, 14, muted);
-        y = drawInspectorGroups(*this, groups, end, y) + 34;
-    }
-    auto system = osLabel(h.os);
-    if (system.glyph != None)
-        icon(system.glyph, end - measure(system.name, 14, 500) - 14, y + 16, 17, system.tint);
-    info(L"Operating system", system.name);
-    info(L"Running kernel", h.kernel);
-    info(L"SSH destination",
-         (h.user.empty() ? L"" : h.user + L"@") + h.address + (h.port.empty() ? L"" : L"  ·  " + h.port),
-         h.wireguard.empty() ? white : h.addressTint(false));
-    if (!h.wireguard.empty()) {
-        bool active = h.onWireguard();
-        info(active ? L"WireGuard · active" : L"WireGuard fallback", h.wireguard, h.addressTint(true));
-    }
-    info(L"Last successful check", h.lastGood ? age(h.lastGood) : L"Never");
-    y += 12;
-    if (!h.reason.empty() || h.paused) {
-        text(h.paused ? L"Monitoring paused. Values below are from the last check." : h.reason, a, y,
-             w - 56, 30, 13, gold);
-        y += 38;
-    }
-    tabs(y);
-    y += 57;
-    if (section == 2) {
-        text(!h.online() ? L"Last known SSH activity   ·   UTC"
-             : !h.journalAvailable ? L"Journal unavailable. Check systemd-journal access."
-             : h.journalLimited ? L"Latest 200 events   ·   Last 24 hours   ·   UTC"
-                                : L"Authentication events   ·   Last 24 hours   ·   UTC",
-             a, y, w - 60, 24, 13, muted);
-        y += 31;
-    } else if (section == 1) {
-        wstring source = L"Arch repositories";
-        if (!h.aurWarning.empty())
-            source += L"   ·   " + h.aurWarning;
-        else if (!h.helper().empty())
-            source += L" + AUR (" + h.helper() + L")";
-        text(!h.packageNote.empty() ? h.packageNote
-             : h.lastPackages       ? source + L"   ·   " + age(h.lastPackages)
-                                    : L"Waiting for checkupdates…",
-             a, y, w - 60, 24, 13, muted);
-        y += 31;
-    } else {
-        text(!h.online() ? L"Last known systemd states"
-                         : L"systemd units   ·   " + to_wstring(h.issues()) + L" with issues",
-             a, y, w - 60, 24, 13, muted);
-        y += 31;
-    }
-    int size = section == 2 ? int(h.sshEvents.size()) : section ? int(h.packages.size()) : int(h.units.size());
-    int capacity = max(1, int((H - y - 28) / 46));
-    detailLimit = max(0, size - capacity);
-    detailScroll = std::clamp(detailScroll, 0, detailLimit);
-    if (!size) {
-        text(section == 2 ? (h.journalAvailable ? L"No matching SSH events." : L"No journal data.")
-             : section ? (h.currentPackages() ? L"No package updates available." : L"No package data.")
-             : h.watch.empty() ? L"No services selected."
-                               : L"Waiting for a service check…",
-             a, y + 22, w - 56, 30, 15, body, 500, Center);
-    }
-    for (int j = detailScroll; j < min(size, capacity + detailScroll); j++) {
-        float m = y + 22 + 46 * (j - detailScroll);
-        if (section == 2) {
-            auto &event = h.sshEvents[j];
-            text(event.time, a, m - 13, 78, 26, 13, muted, 400, Start, true);
-            text(event.kind, a + 86, m - 13, 102, 26, 13.5f, gold, 500);
-            text(event.address, a + 190, m - 13, w - 246, 26, 12, body, 400, End, true);
-        } else if (section == 1) {
-            auto &p = h.packages[j];
-            packageLabel(p, a, m, 195);
-            text(p.from + L" → " + p.to, a + 200, m - 13, w - 256, 26, 12.5f, body, 400, End, true);
-        } else {
-            auto &u = h.units[j];
-            auto col = !h.online() ? muted : u.good() ? mint : u.issue() ? pink : muted;
-            circle(a + 5, m, 3.5f, col);
-            text(u.name + L".service", a + 21, m - 13, 276, 26, 13.5f, body, 400, Start, true);
-            text(u.status() + (u.active == L"active" && u.sub == L"exited" ? L" (exited)" : L""), end - 168,
-                 m - 13, 168, 25, 14, col, 500, End);
-        }
-        line(a, m + 22.5f, end, m + 22.5f, border);
-    }
-    if (detailLimit) {
-        float hh = capacity * 46.f, len = hh * capacity / size;
-        fill(at(W - 11, y + (hh - len) * detailScroll / detailLimit, 4, len), 0x535972, 2);
-    }
-}
 inline void App::dialog() {
     bool host = overlay == ServerForm, grp = overlay == GroupForm;
     bool detailsOnly = host && !needsVerification();
@@ -434,12 +339,7 @@ inline void App::dialog() {
                     : overlay == RemoveServer ? L"Remove server?"
                                               : L"Remove group?";
     text(title, a, y + 20, w - 110, 37, 23, white, 600);
-    auto back = [this] {
-        if (overlay == RemoveServer)
-            showHost(selected);
-        else
-            close();
-    };
+    auto back = [this] { close(); };
     icon(Close, end - 8, y + 36, 19, body);
     hit(at(end - 28, y + 15, 40, 40), back);
     if (host) {
@@ -536,7 +436,7 @@ inline void App::dialog() {
                         abandon();
                     std::erase_if(fleet().hosts, [this](auto &h) { return h.id == selected; });
                     persist();
-                    close();
+                    showReport(0);
                     toast(L"Server removed.");
                 } else {
                     fleet().removeGroup(groupDraft.id);
@@ -574,9 +474,7 @@ inline void App::render() {
         blocking = false;
         if (overlay != ReportPicker)
             fill(at(0, 0, W, H), 0x04050c, 0, .69f);
-        if (overlay == Inspector)
-            inspector();
-        else if (overlay == Workspace || overlay == ProfileForm || overlay == RemoveProfile)
+        if (overlay == Workspace || overlay == ProfileForm || overlay == RemoveProfile)
             profilePanel();
         else if (overlay == SecurityDetails)
             securityDetails();
@@ -592,7 +490,7 @@ inline void App::render() {
 #ifdef _WIN32
     bool maximized = window && IsZoomed(window);
 #endif
-    if (overlay != Inspector) {
+    {
         for (int i = 0; i < 3; i++) {
             float x = W - 138 + 46 * i;
             auto r = at(x, 0, 46, 34);
@@ -628,7 +526,7 @@ inline void App::render() {
         outline(hits[focus].r, purple, 6, 2);
     bool warning = storage.blocked || storage.unsaved || cacheFailed;
     if ((warning || notifyUntil > now()) && overlay != ServerForm && overlay != GroupForm) {
-        float x = (overlay == Inspector ? W - 536 : W) / 2 - 193;
+        float x = W / 2 - 193;
         fill(at(x, H - 74, 386, 46), 0x282540, 9);
         outline(at(x, H - 74, 386, 46), 0x584c89, 9);
         icon(warning ? Warning : CheckCircle, x + 24, H - 51, 19, warning ? gold : mint);

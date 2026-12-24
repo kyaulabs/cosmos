@@ -30,13 +30,14 @@ The [default view](../prototypes/native/preview/overview.png) gives each server 
 | --- | --- | --- |
 | Overview | Can I leave the fleet alone? | Compare counts, status, service ratios and the last 36 checks. Select an issue count to narrow the list. |
 | Servers | Which machines belong together? | Filter by a group, search by host or unit, sort and inspect. |
-| [Details](../prototypes/native/preview/server.png) | Is the machine unreachable, or did a unit fail? | Show the same group and operating system icons as the list. Compare SSH state, last success, running kernel, services and package versions in one drawer. |
+| [Details](../prototypes/native/preview/server.png) | Is the machine unreachable, or did a unit fail? | Show the same group and operating system icons as the list. Compare SSH state, last success, running kernel, services and package versions in the full server report. |
+| [Hardware](../prototypes/native/preview/hardware.png) | Which servers have room to grow? | Compare processors, memory and whole disks. Open a server to check space on each local filesystem. |
 | [Security](../prototypes/native/preview/security.png) | What needs review across the fleet? | Select a server to open its report. Compare protection checks and inspect recent SSH activity. |
 | [Services](../prototypes/native/preview/services.png) | Where is a specific unit unhealthy? | Search for nginx, then filter by issues. Verify that uninstalled optional units stay separate. |
 | [Updates](../prototypes/native/preview/updates.png) | Which installed versions have upgrades? | Search for a package across machines and inspect the destination version. |
 | [Settings](../prototypes/native/preview/settings.png) | Which tools will run and how often? | Select the root and shell, validate paths, change cadence and compare artwork. |
 
-For the design review, try one small window and one maximized window. Compare how quickly the same host can be found in both visual styles. Check that a hardened or LTS kernel remains legible in the drawer, and that an address copied from SSH config needs no unnecessary edits. Keep the final defaults open until that comparison is complete.
+For the design review, try one small window and one maximized window. Compare how quickly the same host can be found in both visual styles. Check that a hardened or LTS kernel remains legible in the report, and that an address copied from SSH config needs no unnecessary edits. Keep the final defaults open until that comparison is complete.
 
 ## 3. Inventory and connection workflow
 
