@@ -40,16 +40,66 @@ static void checkNftables() {
     assert(command.find(L"ExecMainStartTimestampMonotonic") != wstring::npos);
     assert(command.find(L"sudo") == wstring::npos && command.find(L"nft ") == wstring::npos);
     h.watch = {L"sshd"};
-    auto p = parseProtection({L"COSMOS_PROTECTION 2 3 7 1 1 1 12"}, loaded);
+    auto &p = h.protection;
+    parseRoutine(p, {L"COSMOS_PROTECTION 2 1 12"}, loaded);
+    parseExtended(h, {L"COSMOS_EXTENDED 3 7 1 1"}, 1);
     assert(p.attention() == 2 && p.unknown() == 0 && p[Protection::Loader] == 1);
-    p = parseProtection({L"COSMOS_PROTECTION -1 -1 4 9 broken 0 90"}, Unit{});
+    parseRoutine(p, {L"COSMOS_PROTECTION -1 0 90"}, Unit{});
+    parseExtended(h, {L"COSMOS_EXTENDED -1 4 9 broken"}, 2);
     assert(p.attention() == 3 && p.unknown() == 5);
-    assert(parseProtection({}, Unit{}).unknown() == Protection::Count);
+    parseRoutine(p, {}, Unit{});
+    assert(!parseExtended(h, {}, 3) && p.unknown() == Protection::Count);
     auto security = sshArguments(h, Task::Poll).back();
     assert(security.find(L"COSMOS_PROTECTION") != wstring::npos);
+    assert(security.find(L"COSMOS_EXTENDED") != wstring::npos);
     assert(security.find(L"sudo") == wstring::npos);
     assert(sshArguments(h, Task::Verify).back().find(L"COSMOS_PROTECTION") == wstring::npos);
     assert(sshArguments(h, Task::Packages).back().find(L"COSMOS_PROTECTION") == wstring::npos);
+}
+
+static void checkSecuritySchedule() {
+    using P = Protection;
+    Host h;
+    Prefs prefs;
+    constexpr Tick hour = 3600000;
+    auto next = [&](Tick t) { return scheduledTask(h, prefs, t); };
+    assert(next(hour) == Task::Poll);
+    assert(parse(h, Task::Poll, {0, L"COSMOS_START\nLinux\n6.12\nCOSMOS_PROTECTION 2 1 12\n"
+                                  L"COSMOS_EXTENDED 3 7 1 0\n", L""}));
+    assert(h.securityAttempt && h.securityAttempt == h.lastGood);
+    h.securityAttempt = h.checked = h.packageAttempt = hour;
+    assert(next(hour) == Task::Idle && next(hour + 300000) == Task::Routine);
+    auto quick = sshArguments(h, Task::Routine).back();
+    auto extended = sshArguments(h, Task::Extended).back();
+    for (auto cmd : {L"find /etc", L"sysctl", L"active apparmor", L"active auditd"}) {
+        assert(quick.find(cmd) == wstring::npos && extended.find(cmd) != wstring::npos);
+    }
+    for (auto cmd : {L"NFailedUnits", L"journalctl", L"nftables.service", L"timedatectl", L"/var/log"}) {
+        assert(quick.find(cmd) != wstring::npos && extended.find(cmd) == wstring::npos);
+    }
+    assert(extended.find(L"sudo") == wstring::npos && extended.find(L"checkupdates") == wstring::npos);
+    assert(parse(h, Task::Routine, {0, L"COSMOS_START\nLinux\n6.12\nCOSMOS_PROTECTION 0 0 25\n", L""}));
+    auto &p = h.protection;
+    assert(h.securityAttempt == hour && p[P::Failed] == 0 && p[P::Synced] == 0 && p[P::Logs] == 25);
+    assert(p[P::Pacnew] == 3 && p[P::Baseline] == 7 && p[P::Armor] == 1 && p[P::Audit] == 0);
+    h.checked = h.lastGood = 2 * hour - 1000;
+    assert(next(2 * hour - 1) == Task::Idle && next(2 * hour) == Task::Extended);
+    h.paused = true;
+    assert(next(2 * hour) == Task::Idle);
+    h.paused = false;
+    h.busy = true;
+    assert(next(2 * hour) == Task::Idle);
+    h.busy = false;
+    auto history = h.history;
+    assert(parse(h, Task::Extended, {0, L"COSMOS_START\nCOSMOS_EXTENDED 0 6 0 1\n", L""}));
+    assert(h.checked == 2 * hour - 1000 && h.packageAttempt == hour && h.history == history);
+    assert(p[P::Logs] == 25 && p[P::Baseline] == 6 && p[P::Audit] == 1 && !p[P::Pacnew]);
+    assert(!parse(h, Task::Extended, {255, L"", L"Connection timed out"}));
+    assert(h.securityAttempt && h.online() && p[P::Logs] == 25 && p[P::Baseline] == -1);
+    h.checked = h.packageAttempt = h.securityAttempt;
+    assert(next(h.securityAttempt) == Task::Idle && next(h.securityAttempt + hour) == Task::Poll);
+    h.checked = 0;
+    assert(next(h.securityAttempt) == Task::Poll);
 }
 
 static void checkJournal() {
@@ -189,6 +239,7 @@ int wmain(int argc, wchar_t **argv) {
 #else
 int main(int argc, char **argv) {
 #endif
+    checkSecuritySchedule();
     checkNftables();
     checkJournal();
     checkRoutes();

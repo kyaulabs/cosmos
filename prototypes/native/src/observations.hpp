@@ -1,7 +1,8 @@
 #pragma once
 // Included inside profile. Observations are optional, encrypted separately from the
 // inventory and never read by the portable transfer or offline preview paths.
-constexpr uint32_t initialFormat = 0x434f5301, observationFormat = initialFormat + 1;
+constexpr uint32_t initialFormat = 0x434f5301, protectionFormat = initialFormat + 1,
+                   observationFormat = protectionFormat + 1;
 
 inline bool observations(Writer &out, const Fleet &real, Tick current) {
     out.portable = true; // Compact UTF-8 strings, including on systems with 32-bit wchar_t.
@@ -23,6 +24,7 @@ inline bool observations(Writer &out, const Fleet &real, Tick current) {
         stamp(h.lastGood);
         stamp(h.lastPackages);
         stamp(h.packageAttempt);
+        stamp(h.securityAttempt);
         out.number(uint32_t(h.state));
         out.number(h.elapsed);
         out.number(h.viaWireguard);
@@ -104,11 +106,14 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
             h.lastGood = stamp();
             h.lastPackages = stamp();
             h.packageAttempt = stamp();
+            // In v0.0.9 every successful poll collected the extended checks.
+            h.securityAttempt = version == observationFormat ? stamp() :
+                                version == protectionFormat ? h.lastGood : 0;
             h.state = State(in.number(int(State::Error)));
             h.elapsed = in.number(86400000);
             h.viaWireguard = in.flag();
             h.protection = {};
-            if (version == observationFormat)
+            if (version >= protectionFormat)
                 for (int k = 0; k < Protection::Count; ++k)
                     h.protection.values[k] = in.number(Protection::maxValue[k] + 1) - 1;
             h.os = in.string(1024);
@@ -139,7 +144,7 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
                                        ip, when});
             }
             if (!matches || h.checked > current || h.lastGood > current ||
-                h.packageAttempt > current || h.lastPackages > current)
+                h.securityAttempt > current || h.packageAttempt > current || h.lastPackages > current)
                 continue;
             h.expireEvents(current);
             h.busy = false;

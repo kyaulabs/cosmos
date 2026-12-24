@@ -37,6 +37,7 @@ struct Options {
 };
 
 // Version 2 adds a WireGuard IP after each address. Version 3 adds the interval and AUR overrides.
+// Version 4 adds a separate extended security interval.
 // Use the oldest compatible format so the default cadence works with earlier profiles.
 // Only explicitly listed configuration fields cross the persistence boundary.
 // Portable inventories use UTF-8. Local profiles retain the native wchar_t representation.
@@ -110,14 +111,17 @@ struct Writer {
         auto hasHelper = [](const Fleet &f) {
             return std::any_of(f.hosts.begin(), f.hosts.end(), [](auto &h) { return !h.aurHelper.empty(); });
         };
-        bool custom = o.prefs.updateHours != Prefs{}.updateHours || hasHelper(demo) || hasHelper(real);
+        bool extended = o.prefs.securityHours != Prefs{}.securityHours;
+        bool custom = extended || o.prefs.updateHours != Prefs{}.updateHours || hasHelper(demo) || hasHelper(real);
         bool routes = custom || hasRoute(demo) || hasRoute(real);
-        number(custom ? 3 : routes ? 2 : 1);
+        number(extended ? 4 : custom ? 3 : routes ? 2 : 1);
         string(o.prefs.root);
         number(o.prefs.fish);
         number(o.prefs.seconds);
         if (custom)
             number(o.prefs.updateHours);
+        if (extended)
+            number(o.prefs.securityHours);
         number(o.live);
         number(o.compact);
         number(o.plain);
@@ -213,7 +217,7 @@ struct Reader {
     }
     bool decode(Options &options, Fleet &demo, Fleet &real) {
         try {
-            int version = number(3, 1);
+            int version = number(4, 1);
             Options o;
             o.prefs.root = string(32767);
 #ifndef _WIN32
@@ -229,12 +233,16 @@ struct Reader {
                 std::find(serviceIntervals.begin(), serviceIntervals.end(), seconds) == serviceIntervals.end())
                 throw Invalid{};
             o.prefs.seconds = seconds;
-            if (version >= 3) {
+            auto readHours = [&] {
                 int hours = number(updateIntervals.back());
                 if (std::find(updateIntervals.begin(), updateIntervals.end(), hours) == updateIntervals.end())
                     throw Invalid{};
-                o.prefs.updateHours = hours;
-            }
+                return hours;
+            };
+            if (version >= 3)
+                o.prefs.updateHours = readHours();
+            if (version >= 4)
+                o.prefs.securityHours = readHours();
             o.live = flag();
             o.compact = flag();
             o.plain = flag();

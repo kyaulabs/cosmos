@@ -26,10 +26,10 @@ On Arch Linux, COSMOS saves an encrypted, owner-only file in the [XDG configurat
 
 On Windows, COSMOS saves both inventories separately in `%LOCALAPPDATA%\COSMOS\profile.cosmos`. Windows [Data Protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) encrypts the contents for your account. Treat this file as private. Never attach it to an issue or include it in a build.
 
-- Click **Save settings** to apply the MSYS2 folder, shell and check interval. Appearance, workspace and alert changes save as you make them.
+- Click **Save settings** to apply the MSYS2 folder, shell and check intervals. Appearance, workspace and alert changes save as you make them.
 - Server edits, service lists, group assignments, group icons and pauses persist. Switching to Demo stops live checks. Leaving **Live SSH** selected resumes checks for unpaused servers at the next launch.
 - COSMOS saves the last service states, package results, recent check history and their timestamps in an encrypted file named `observations.cosmos` beside the profile. Treat both files as private. Credentials, keys and trust decisions stay with SSH.
-- The service and update schedules resume independently from each server’s last check. Time spent closed counts toward each interval. Missing or unreadable results trigger new checks for unpaused servers in Live SSH. To discard cached results, exit COSMOS from the tray and remove only `observations.cosmos`.
+- The service, extended security and update schedules resume independently from each server’s last check. Time spent closed counts toward each interval. Missing or unreadable results trigger new checks for unpaused servers in Live SSH. To discard cached results, exit COSMOS from the tray and remove only `observations.cosmos`.
 
 On Windows, if saving fails, retry after checking disk space and folder permissions. Cancel leaves the latest changes in memory. If COSMOS cannot read the profile, it warns you, opens Demo and preserves the file. To start over, exit from the tray and move the file to a private backup location before reopening COSMOS. Version 0.0.1 had no profile to migrate.
 
@@ -95,7 +95,12 @@ Use **Ctrl+F** to search, **Ctrl+N** to add a server, **F5** to request checks, 
 
 Open [Security](preview/security.png) to compare servers. Filter by **Needs review** or **Incomplete**, then select a row to see its [report](preview/security-report.png). The [Security tab](preview/security-panel.png) in the server panel opens the same report. Select the chart to review SSH activity. Totals use the available results from online servers. Missing access shows **Unverified**. Offline and paused reports label their last results as stale.
 
-The eight checks run over the same connection as service checks, every 5 minutes by default. **Check now** on Security refreshes the fleet or the selected report without resetting the package schedule. All checks use the regular SSH account.
+In **Settings → Monitoring**, choose an interval for **Extended security checks** and select **Save settings**. The default is 1h. Other options are 3h, 6h, 12h, Daily and Weekly. Both the [Windows](preview/settings.png) and [Plasma](preview/wayland/settings.png) settings apply to all servers on that desktop.
+
+- **Routine** runs with SSH and service checks. It covers failed units, the nftables loader, time sync, log space and SSH activity.
+- **Extended** checks for pending configuration files, kernel settings, AppArmor and auditd. A routine poll preserves these results and their timestamp.
+
+The two schedules share one SSH connection when both are due. If only the extended checks are due, COSMOS skips the service and journal queries. The report shows when each set last ran. **Check now** in Security refreshes both sets for the fleet or selected server without resetting the package schedule. Paused servers stay paused.
 
 - Review failed systemd units and readable `.pacnew` files under `/etc`. The file count can be a lower bound when directories are inaccessible. A failed search with no matches stays unverified.
 - The kernel comparison checks `kernel.dmesg_restrict=1`, `kernel.kptr_restrict=2`, `fs.protected_regular=2`, `fs.protected_fifos=2`, `fs.suid_dumpable=0`, `kernel.unprivileged_bpf_disabled=1` and `net.ipv4.tcp_syncookies=1`. A mismatch calls for review against the host’s intended policy.

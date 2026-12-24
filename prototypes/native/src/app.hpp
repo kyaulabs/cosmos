@@ -368,6 +368,10 @@ struct App : Canvas {
             h.state = State::Pending;
             h.reason.clear();
         }
+        if (live && loginChanged) {
+            h.securityAttempt = 0;
+            h.protection = {};
+        }
         h.name = draft.name;
         if (h.wireguard != draft.wireguard)
             h.viaWireguard = false;
@@ -532,7 +536,7 @@ struct App : Canvas {
             refreshAt = 0;
             for (auto &h : demo.hosts)
                 if (h.busy) {
-                    h.checked = wallNow();
+                    h.checked = h.lastGood = h.securityAttempt = wallNow();
                     h.sample();
                     h.busy = false;
                 }
@@ -586,16 +590,12 @@ struct App : Canvas {
             return;
         }
         Tick current = wallNow();
-        for (auto which : {monitor::Task::Poll, monitor::Task::Packages})
+        // Give service polls priority over extended-only and package checks.
+        using monitor::Task;
+        for (auto phase : {Task::Poll, Task::Extended, Task::Packages})
             for (auto &h : real.hosts) {
-                if (h.paused || h.busy)
-                    continue;
-                if (which == monitor::Task::Poll) {
-                    if (!prefs.servicesDue(h.checked, current))
-                        continue;
-                    if (h.state == State::Access && h.checked)
-                        continue;
-                } else if (!h.online() || !prefs.updatesDue(h.packageAttempt, current))
+                auto which = monitor::scheduledTask(h, prefs, current);
+                if ((which == Task::Routine ? Task::Poll : which) != phase)
                     continue;
                 h.busy = true;
                 runJob(h, which);

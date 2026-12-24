@@ -140,6 +140,17 @@ static void checkRemoteQueries(const std::string &dir) {
 echo '2026-01-01T08:20:01+0000 sshd[11]: Invalid user sample from 2001:db8::1 port 2222'
 )");
     stub("checkupdates", "exit 2\n");
+    stub("find", "printf xx\n");
+    stub("sysctl", "echo 1\n");
+    stub("cat", "echo Y\n");
+    stub("timedatectl", "echo yes\n");
+    stub("df", "printf 'Use%%\\n32%%\\n'\n");
+    stub("systemctl", R"(case "$*" in
+    *NFailedUnits*) echo 2 ;;
+    is-active*) echo active ;;
+    *) printf 'Id=nftables.service\nLoadState=loaded\nActiveState=active\n' ;;
+esac
+)");
     stub("paru", "test \"$1\" = -Qua || exit 42\necho 'example-bin 1 -> 2'\n");
     for (auto shell : {"fish", "bash"}) {
         Host h;
@@ -152,12 +163,21 @@ echo '2026-01-01T08:20:01+0000 sshd[11]: Invalid user sample from 2001:db8::1 po
         assert(result.output.find(L"example") == wstring::npos && result.output.find(L"sample") == wstring::npos);
         monitor::parseJournal(h, split(result.output, L'\n'));
         assert(h.journalAvailable && h.sshEvents.size() == 2);
+        for (auto task : {monitor::Task::Poll, monitor::Task::Routine, monitor::Task::Extended}) {
+            auto command = monitor::sshArguments(h, task).back();
+            auto response = run(command);
+            assert(monitor::parse(h, task, response));
+            auto &p = h.protection;
+            assert(p[Protection::Failed] == 2 && p[Protection::Loader] == 1 && p[Protection::Synced] == 1);
+            assert(p[Protection::Logs] == 32 && p[Protection::Pacnew] == 2 && p[Protection::Baseline] == 3);
+            assert(p[Protection::Armor] == 1 && p[Protection::Audit] == 1 && h.sshEvents.size() == 2);
+        }
         h.detectedHelper = L"paru";
         result = run(monitor::sshArguments(h, monitor::Task::Packages).back());
         assert(monitor::parse(h, monitor::Task::Packages, result));
         assert(h.packages.size() == 1 && h.packages[0].aur);
     }
-    for (auto file : {"journalctl", "checkupdates", "paru"})
+    for (auto file : {"journalctl", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "systemctl"})
         assert(!unlink((dir + "/" + file).c_str()));
 }
 
@@ -460,6 +480,7 @@ esac
         assert(app.okPath && app.prefs.root == L"/bin/ssh");
         click(443, 382);
         click(app.W - 203, 534);
+        click(app.W - 245, 592);
         click(1340, 78);
         assert(app.prefs.seconds == 900);
         assert(!app.prefs.fish && app.okPath && app.prefs.root == client);
@@ -501,7 +522,7 @@ esac
     {
         App app;
         assert(app.openProfile(dir) && app.live && !app.prefs.fish && app.real.hosts.empty());
-        assert(app.prefs.root == client && app.prefs.seconds == 900);
+        assert(app.prefs.root == client && app.prefs.seconds == 900 && app.prefs.securityHours == 12);
         assert(unlink(utf8(client).c_str()) == 0);
         assert(!toolsReady(app.prefs));
         assert(app.demo.hosts.front().name == L"fixture Ω" && app.demo.hosts.front().paused);

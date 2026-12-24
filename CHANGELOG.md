@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.10
+
+Extended security checks now run hourly by default. Choose a different interval in [Settings → Monitoring](https://github.com/kyaulabs/cosmos/blob/v0.0.10/prototypes/native/preview/settings.png) on Windows or [Plasma](https://github.com/kyaulabs/cosmos/blob/v0.0.10/prototypes/native/preview/wayland/settings.png).
+
+- Schedule the kernel baseline, AppArmor, auditd and pending `.pacnew` files every **1h, 3h, 6h, 12h, Daily or Weekly**.
+- Keep failed units, the nftables loader, clock sync, log space and SSH activity on the service timer. COSMOS combines checks due together into one SSH session.
+- See both timestamps in the [server report](https://github.com/kyaulabs/cosmos/blob/v0.0.10/prototypes/native/preview/security-report.png). **Check now** in Security refreshes both sets without changing the package schedule.
+- Resume each timer from encrypted local observations after a restart. Inventory transfers leave schedules and results on the original desktop.
+
+Quit COSMOS from the tray before upgrading. Existing profiles default to hourly extended checks. COSMOS uses the last successful v0.0.9 service poll as the starting point. Before downgrading, save **1h** for extended checks so v0.0.9 can read the profile. Older versions may need to refresh cached results.
+
+### 0.0.10 commits
+
+- 🛡️ **Monitoring** — Schedule extended security checks independently ([8666d81](https://github.com/kyaulabs/cosmos/commit/8666d8159e85ee5d420ef83042acc9088e2f4232))
+
 ## 0.0.9
 
 The new [Security view](https://github.com/kyaulabs/cosmos/blob/v0.0.9/prototypes/native/preview/security.png) shows which servers need a closer look. COSMOS remembers recent results across restarts and ships smaller executables on Windows and Linux.
