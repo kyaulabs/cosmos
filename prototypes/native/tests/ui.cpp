@@ -42,8 +42,16 @@ int main(int argc, char **argv) {
         assert(app.page == Inventory);
         click(app.W - 58, 75);
         assert(app.overlay == ServerForm);
-        click(app.W / 2 - 218, app.H / 2 - 143);
-        type(1, L"example");
+        if (!app.inputs[1].h || GetFocus() != app.inputs[1].h) {
+            fputs("Add server did not focus Display name.\n", stderr);
+            return 1;
+        }
+        for (auto ch : wstring(L"example"))
+            SendMessageW(GetFocus(), WM_CHAR, ch, 0);
+        assert(app.inputs[1].value == L"example");
+        app.key(VK_TAB);
+        render();
+        assert(GetFocus() == app.inputs[2].h);
         type(2, L"example.invalid");
         type(5, L"sshd, docker.service");
         click(app.W / 2 - 240, app.H / 2 + 37);

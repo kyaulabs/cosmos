@@ -236,6 +236,8 @@ struct App : Canvas {
         setInput(3, draft.user);
         setInput(4, draft.port);
         setInput(5, join(draft.watch));
+        if (!id && !capture)
+            edit(1);
     }
     void groupForm(bool edit) {
         if (!edit && (fleet().groups.size() >= 8 || fleet().nextGroup >= profile::maxId)) {
@@ -556,6 +558,25 @@ struct App : Canvas {
     void dialog();
     void render();
 #ifdef _WIN32
+    // The first keystroke can arrive before the new dialog has painted.
+    HWND editHandle(int index) {
+        auto &in = inputs[index];
+        if (!in.h && window) {
+            in.h = CreateWindowExW(0, L"EDIT", in.value.c_str(), WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0,
+                                   0, 1, 1, window, (HMENU)(INT_PTR)(500 + index),
+                                   GetModuleHandleW(nullptr), nullptr);
+            if (in.h)
+                SendMessageW(in.h, EM_SETLIMITTEXT, index == 5 ? 2000 : 512, 0);
+        }
+        return in.h;
+    }
+    void edit(int index) {
+        if (auto hwnd = editHandle(index)) {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            SetFocus(hwnd);
+            SendMessageW(hwnd, EM_SETSEL, 0, -1);
+        }
+    }
     void paint();
     void preview(const wchar_t *filename, int width = 1440, int height = 920);
     void key(WPARAM code);
