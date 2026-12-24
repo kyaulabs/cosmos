@@ -1,5 +1,14 @@
 #pragma once
+#include <chrono>
+#include <cstdint>
+#include <cwchar>
+#include <cwctype>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <unistd.h>
+#include "wayland/strings.hpp"
+#endif
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -14,17 +23,23 @@ using std::to_wstring;
 using std::vector;
 using std::wstring;
 using Color = unsigned;
-using Tick = ULONGLONG;
+using Tick = uint64_t;
 inline Tick now() {
-    return GetTickCount64();
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
 inline wstring trim(const wstring &s) {
     auto a = s.find_first_not_of(L" \t\n\r");
     return a == wstring::npos ? L"" : s.substr(a, s.find_last_not_of(L" \t\n\r") - a + 1);
 }
 inline wstring lower(wstring s) {
+#ifdef _WIN32
     if (!s.empty())
         CharLowerBuffW(s.data(), DWORD(s.size()));
+#else
+    for (auto &ch : s)
+        ch = std::towlower(ch);
+#endif
     return s;
 }
 inline vector<wstring> split(const wstring &s, wchar_t ch) {
@@ -202,10 +217,15 @@ struct Fleet {
 };
 const wstring defaultWatch = L"sshd, nftables, unbound, nginx, mariadb, postgresql, docker";
 struct Prefs {
+#ifdef _WIN32
     wstring root = L"C:\\msys64";
+#else
+    wstring root = L"/usr";
+#endif
     bool fish = true;
     int seconds = 60;
 };
+#ifdef _WIN32
 inline wstring sshPath(const Prefs &p) {
     return p.root + L"\\usr\\bin\\ssh.exe";
 }
@@ -223,6 +243,18 @@ inline bool localRoot(const wstring &s) {
 inline bool toolsReady(const Prefs &p) {
     return localRoot(p.root) && fileExists(sshPath(p)) && fileExists(shellPath(p));
 }
+#else
+inline wstring shellPath(const Prefs &p) {
+    return p.fish ? L"/usr/bin/fish" : L"/usr/bin/bash";
+}
+inline bool localRoot(const wstring &s) {
+    return s == L"/usr";
+}
+inline bool toolsReady(const Prefs &p) {
+    return localRoot(p.root) && access("/usr/bin/ssh", X_OK) == 0 &&
+           access(utf8(shellPath(p)).c_str(), X_OK) == 0;
+}
+#endif
 inline bool token(const wstring &s, const wstring &extra) {
     if (s.empty() || s[0] == L'-')
         return false;
@@ -239,11 +271,12 @@ inline wstring validate(Host &h, const Fleet &f) {
         return L"Enter a hostname, SSH alias or IP address.";
     if (!h.user.empty() && (!token(h.user, L"._-") || h.user.size() > 64))
         return L"Check the SSH username.";
-    if (!h.port.empty() && (h.port.size() > 5 || h.port.find_first_not_of(L"0123456789") != wstring::npos ||
-                            _wtoi(h.port.c_str()) < 1 || _wtoi(h.port.c_str()) > 65535))
+    if (!h.port.empty() &&
+        (h.port.size() > 5 || h.port.find_first_not_of(L"0123456789") != wstring::npos ||
+         std::wcstol(h.port.c_str(), nullptr, 10) < 1 || std::wcstol(h.port.c_str(), nullptr, 10) > 65535))
         return L"Port must be between 1 and 65535.";
     if (!h.port.empty())
-        h.port = to_wstring(_wtoi(h.port.c_str()));
+        h.port = to_wstring(std::wcstol(h.port.c_str(), nullptr, 10));
     for (auto &other : f.hosts)
         if (other.id != h.id) {
             if (lower(other.name) == lower(h.name))

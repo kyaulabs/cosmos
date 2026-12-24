@@ -23,11 +23,16 @@ inline void App::input(int i, float x, float y, float w, wstring hint, bool sear
     float extra = search ? 36.f : 12.f;
     auto r = at(x, y, w, height);
     fill(r, field, 7);
+#ifdef _WIN32
     bool focused = window && in.h && in.h == GetFocus() && !blocking;
+#else
+    bool focused = editing == i && !blocking && !verifying;
+#endif
     outline(r, focused ? purple : hot(r) ? 0x4b526b : 0x303548, 7);
     if (search)
         icon(Find, x + 17, y + 18, 17, muted, 2);
     float ww = w - extra - (search ? 32 : 12);
+#ifdef _WIN32
     if (!blocking && window && !verifying) {
         if (!in.h) {
             in.h = CreateWindowExW(0, L"EDIT", in.value.c_str(), WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0,
@@ -61,6 +66,22 @@ inline void App::input(int i, float x, float y, float w, wstring hint, bool sear
             hits.back().edit = in.h;
     }
     if ((in.value.empty() && !focused) || blocking || capture || verifying)
+#else
+    if (!blocking && !verifying && !capture) {
+        in.visible = true;
+        hit(r, [this, i] { edit(i); });
+        hits.back().edit = i;
+    }
+    if (focused) {
+        clip(at(x + extra, y, ww, height));
+        int cursor = measure(in.value.substr(0, caret)), other = measure(in.value.substr(0, anchor));
+        float base = x + extra - max(0.f, cursor - ww + 3);
+        fill(at(base + min(cursor, other), y + 7, float(abs(cursor - other)), height - 14), 0x44386b);
+        text(in.value, base, y - 1, float(measure(in.value) + 4), height, 14);
+        line(base + cursor, y + 10, base + cursor, y + height - 10, purple, 1.4f);
+        unclip();
+    } else
+#endif
         text(in.value.empty() ? hint : in.value, x + extra, y - 1, ww, height, 14,
              in.value.empty() ? faint : white);
     if (search && !in.value.empty()) {
@@ -100,14 +121,14 @@ inline void App::sidebar() {
     float bottom = gy + gstep * fleet().groups.size();
     if (!plain && H - bottom > 172) {
         float sh = min(railW * 1.3625f, (H - bottom - 76) * 1.22f);
-        rt->PushAxisAlignedClip(at(0, bottom, railW, H - bottom), D2D1_ANTIALIAS_MODE_ALIASED);
+        clip(at(0, bottom, railW, H - bottom));
         stars(at(0, H - 76 - sh, railW, sh));
         for (int i = 0; i < 35; i++)
             fill(at(0, bottom + i, railW, 1), rail, 0, 1 - i / 35.f);
-        rt->PopAxisAlignedClip();
+        unclip();
     }
     line(railW - .5f, 0, railW - .5f, H, border);
-    rt->DrawBitmap(logo.Get(), at(26, H < 800 ? 20.f : 28.f, 152, 40.75f));
+    draw(logo, at(26, H < 800 ? 20.f : 28.f, 152, 40.75f));
     nav(start, Overview, L"Overview", page == Dashboard, muted, [this] { go(Dashboard); });
     nav(start + step, Server, L"Servers", page == Inventory && !groupId, muted, [this] { go(Inventory); });
     nav(start + step * 2, Pulse, L"Services", page == Services, muted, [this] { go(Services); });
@@ -259,9 +280,9 @@ inline void App::list(float top) {
         if (hosts) {
             if (!matches(join(h.watch)))
                 continue;
-            if (filter == 1 && !h.online() || filter == 2 && h.state != State::Offline ||
-                filter == 3 && (!h.online() || !h.issues()) ||
-                filter == 4 && (!h.currentPackages() || h.packages.empty()) || filter == 5 && !h.paused)
+            if ((filter == 1 && !h.online()) || (filter == 2 && h.state != State::Offline) ||
+                (filter == 3 && (!h.online() || !h.issues())) ||
+                (filter == 4 && (!h.currentPackages() || h.packages.empty())) || (filter == 5 && !h.paused))
                 continue;
             rows.push_back({&h, 0});
         } else if (page == Services) {
@@ -269,8 +290,8 @@ inline void App::list(float top) {
                 auto &u = h.units[i];
                 if (!matches(u.name))
                     continue;
-                if (filter == 1 && (!u.issue() || !h.online()) ||
-                    filter == 2 && (!u.good() || !h.online()) || filter == 3 && u.load != L"not-found")
+                if ((filter == 1 && (!u.issue() || !h.online())) ||
+                    (filter == 2 && (!u.good() || !h.online())) || (filter == 3 && u.load != L"not-found"))
                     continue;
                 rows.push_back({&h, i});
             }

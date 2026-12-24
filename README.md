@@ -4,16 +4,22 @@
 [![Repository policy](https://github.com/kyaulabs/cosmos/actions/workflows/repository-policy.yml/badge.svg?branch=develop)](https://github.com/kyaulabs/cosmos/actions/workflows/repository-policy.yml)
 [![License](https://img.shields.io/github/license/kyaulabs/cosmos)](LICENSE)
 [![Discord](https://img.shields.io/discord/88713030895943680?logo=discord&label=Discord)](https://discord.gg/DSvUNYm)
+[![Arch Linux build](https://github.com/kyaulabs/cosmos/actions/workflows/linux-prototype.yml/badge.svg?branch=develop)](https://github.com/kyaulabs/cosmos/actions/workflows/linux-prototype.yml)
 
-COSMOS monitors Arch Linux servers from the Windows system tray. It uses your MSYS2 SSH configuration and YubiKey agent to check reachability, systemd services, the running kernel and pending repository updates.
+COSMOS monitors Arch Linux servers from the Windows or KDE Plasma system tray. It uses your existing SSH configuration and agent to check reachability, systemd services, the running kernel and pending repository updates.
 
-**v0.0.2 is a prerelease.** The first launch opens Demo. COSMOS saves settings, servers and groups in a [local profile](prototypes/native/README.md#local-profile) under `%LOCALAPPDATA%\COSMOS`. It reopens the last workspace. If you leave Live SSH selected, monitoring resumes for unpaused servers.
+**v0.0.3 is a prerelease.** The first launch opens Demo. COSMOS saves settings, servers and groups in a [local profile](prototypes/native/README.md#local-profile) on each desktop. It reopens the last workspace. If you leave Live SSH selected, monitoring resumes for unpaused servers.
 
 ![COSMOS monitoring eight example servers](prototypes/native/preview/overview.png)
 
 ## Quick start
 
-Download `COSMOS.exe` from the [GitHub prereleases](https://github.com/kyaulabs/cosmos/releases) and check its SHA-256 against the release notes. To build it yourself on x64 Windows, install Visual Studio 2022 Build Tools with the MSVC x64 toolchain and Windows SDK. In PowerShell, run the following commands.
+Download one executable from the [GitHub prereleases](https://github.com/kyaulabs/cosmos/releases) and check its SHA-256 against the release notes. Both include the artwork and fonts.
+
+- **Windows x64** — Run `COSMOS.exe`. Live monitoring uses MSYS2.
+- **Arch Linux x86-64** — In [Plasma on Wayland](docs/wayland.md), run `chmod +x cosmos` and then `./cosmos`. Live monitoring uses system OpenSSH.
+
+To build it yourself on x64 Windows, install Visual Studio 2022 Build Tools with the MSVC x64 toolchain and Windows SDK. In PowerShell, run the following commands.
 
 ```powershell
 git clone --branch develop https://github.com/kyaulabs/cosmos.git
@@ -26,7 +32,7 @@ The build produces one application file, `dist\COSMOS.exe`. The native C++20 UI 
 
 ## Monitor a server
 
-1. In **Settings**, select the MSYS2 root and check the path. Choose fish (default) or bash and click **Save settings**.
+1. In **Settings**, select the MSYS2 root on Windows or check the system tools on Linux. Choose fish (default) or bash and click **Save settings**.
 2. Confirm the host key is already trusted and SSH works with your existing agent. COSMOS never asks for your private key or PIN.
 3. Choose **Demo data → Use live SSH**. Select **Add server**, enter a name and SSH alias or address, then choose groups and services.
 4. Select **Test SSH & save**. A successful Linux response starts monitoring. Repository checks use `checkupdates` from `pacman-contrib` on the server.
@@ -37,7 +43,7 @@ The [tray icon](prototypes/native/preview/tray.png) carries a red dot when any e
 
 ## Tests
 
-Run `.\build.cmd test` from `prototypes\native`. The default tests use fixtures and a hidden window. They need no SSH access and send no notifications. The [prototype guide](prototypes/native/README.md#build-and-test) covers preview generation and opt-in integration tests.
+From `prototypes/native`, run `.\build.cmd test` on Windows or `make test` on [Arch](docs/wayland.md#build-and-test). The tests use synthetic fixtures. They need no SSH access and send no notifications. The [prototype guide](prototypes/native/README.md#build-and-test) covers preview generation and opt-in integration tests.
 
 ## Contributing
 

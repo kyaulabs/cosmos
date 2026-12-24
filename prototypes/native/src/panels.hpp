@@ -13,6 +13,7 @@ inline void App::settings() {
     outline(at(x, y, w, 314), border, 12);
     float a = x + 26;
     icon(Terminal, a + 11, y + 36, 23, purple);
+#ifdef _WIN32
     text(L"MSYS2 connection", a + 37, y + 18, w - 80, 34, 19, white, 600);
     text(L"COSMOS uses the SSH config, known hosts and YubiKey agent in your login shell.", a, y + 57,
          w - 60, 24, 14, muted);
@@ -25,6 +26,21 @@ inline void App::settings() {
          pathInfo.empty() ? muted
          : okPath         ? mint
                           : pink);
+#else
+    text(L"Linux connection", a + 37, y + 18, w - 80, 34, 19, white, 600);
+    text(L"COSMOS uses your existing SSH configuration, known hosts and login shell.", a, y + 57, w - 60,
+         24, 14, muted);
+    text(L"System OpenSSH", a, y + 94, 230, 23, 14, body, 600);
+    fill(at(a, y + 124, w - 218, 40), field, 7);
+    text(L"/usr/bin/ssh", a + 12, y + 124, w - 248, 40, 14, body, 400, Start, true);
+    action(x + w - 171, y + 125, 145, L"Check tools", Check, [this] { checkPath(false); });
+    text(pathInfo.empty() ? L"Arch Linux  ·  Install openssh and your preferred shell with pacman."
+                          : pathInfo,
+         a, y + 169, w - 55, 22, 13,
+         pathInfo.empty() ? muted
+         : okPath         ? mint
+                          : pink);
+#endif
     text(L"Login shell", a, y + 208, w - 52, 22, 14, body, 600);
     action(
         a, y + 240, 104, L"fish", Terminal,
@@ -108,6 +124,7 @@ inline void App::trayOptions() {
     for (int i = 0; i < 3; i++) {
         float m = y + 161 + i * 49;
         if (!trayImages[i]) {
+#ifdef _WIN32
             auto source = Tray::makeIcon(Badge(i), 40);
             if (source) {
                 ComPtr<IWICBitmap> bitmap;
@@ -120,9 +137,12 @@ inline void App::trayOptions() {
                     rt->CreateBitmapFromWicBitmap(rgba.Get(), &trayImages[i]);
                 DestroyIcon(source);
             }
+#else
+            trayImages[i] = trayIcon(i, 40);
+#endif
         }
         if (trayImages[i])
-            rt->DrawBitmap(trayImages[i].Get(), at(a, m - 17, 34, 34));
+            draw(trayImages[i], at(a, m - 17, 34, 34));
         text(i == 0   ? L"Clear"
              : i == 1 ? L"Attention"
                       : L"Offline",
@@ -151,11 +171,11 @@ inline void App::trayOptions() {
         tray.sync(fleet(), live);
     });
     text(!problem.empty() ? problem
-                          : L"Demo servers affect the badge only. Windows controls banner visibility.",
+                          : L"Demo servers affect the badge only. System settings control banners.",
          a, y + 407, 517, 25, 13, muted);
     action(a, y + 455, 184, L"Test notification", Pulse, [this] {
-        problem = tray.test() ? L"Test sent to Windows. Check your notification settings if hidden."
-                              : L"The Windows system tray is unavailable.";
+        problem = tray.test() ? L"Test sent. Check your notification settings if hidden."
+                              : L"The notification service is unavailable.";
     });
     action(x + 436, y + 455, 110, L"Done", Check, [this] { close(); }, 1);
 }
@@ -286,7 +306,7 @@ inline void App::dialog() {
     icon(Close, end - 8, y + 36, 19, body);
     hit(at(end - 28, y + 15, 40, 40), back);
     if (host) {
-        text(live ? L"Verify SSH through MSYS2 before monitoring this server."
+        text(live ? L"Verify SSH access before monitoring this server."
                   : L"Demo data   ·   This form simulates SSH. Switch to Live SSH for a real host.",
              a, y + 60, w - 56, 25, 14, muted);
         auto edit = [&](int i, const wstring &label, float X, float Y, float width, wstring hint) {
@@ -340,7 +360,7 @@ inline void App::dialog() {
             action(a, bottom - 61, 112, L"Remove", Trash, [this] { setOverlay(RemoveGroup); }, 2);
     } else if (mode) {
         text(live ? L"Switch to a separate set of sample servers."
-                  : L"Use your MSYS2 login shell and existing SSH access.",
+                  : L"Use your login shell and existing SSH access.",
              a, y + 74, w - 56, 27, 15, body, 500);
         text(live ? L"Live checks stop while you explore demo data."
                   : L"Only hosts you add in live mode will be contacted.",
@@ -349,7 +369,7 @@ inline void App::dialog() {
                   : L"Live checks resume when COSMOS reopens in Live SSH.",
              a, y + 138, w - 56, 26, 14, muted);
         text(live ? L"Return to Live SSH to resume monitoring."
-                  : L"Configure MSYS2 and the login shell in Settings.",
+                  : L"Check SSH and your login shell in Settings.",
              a, y + 166, w - 56, 26, 14, purple);
     } else {
         bool server = overlay == RemoveServer;
@@ -403,7 +423,7 @@ inline void App::render() {
     hits.clear();
     for (auto &in : inputs)
         in.visible = false;
-    rt->Clear(ColorF(bg));
+    clear(bg);
     blocking = overlay != Closed;
     sidebar();
     header();
@@ -427,6 +447,9 @@ inline void App::render() {
         else
             dialog();
     }
+#ifdef _WIN32
+    bool maximized = window && IsZoomed(window);
+#endif
     if (overlay != Inspector) {
         for (int i = 0; i < 3; i++) {
             float x = W - 138 + 46 * i;
@@ -434,22 +457,31 @@ inline void App::render() {
             if (hot(r))
                 fill(r, i == 2 ? 0xc42b42 : hover);
             icon(i == 0   ? Minus
-                 : i == 1 ? (window && IsZoomed(window) ? Restore : Maximize)
+                 : i == 1 ? (maximized ? Restore : Maximize)
                           : Close,
                  x + 23, 17, 16, hot(r) ? white : muted, 1.5f);
             hit(r, [this, i] {
+#ifdef _WIN32
                 if (i == 2)
                     PostMessageW(window, WM_CLOSE, 0, 0);
                 else if (i == 0)
                     hideToTray();
                 else
                     ShowWindow(window, IsZoomed(window) ? SW_RESTORE : SW_MAXIMIZE);
+#else
+                if(windowAction) windowAction(i);
+#endif
             });
         }
     }
+#ifdef _WIN32
     for (auto &in : inputs)
         if (in.h && !in.visible)
             ShowWindow(in.h, SW_HIDE);
+#else
+    if (editing >= 0 && !inputs[editing].visible)
+        editing = -1;
+#endif
     if (keyboard && focus >= 0 && focus < int(hits.size()))
         outline(hits[focus].r, purple, 6, 2);
     bool warning = storage.blocked || storage.unsaved;

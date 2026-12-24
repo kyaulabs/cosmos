@@ -15,6 +15,7 @@
 
 - Keep the design prototype in `prototypes/native`, the product plan in `docs/plan.md` and architecture decisions in `adr/`.
 - Preserve a single native x64 Windows executable. Use Win32, Direct2D and DirectWrite. Embed application artwork and keep MSYS2 user-supplied. Default to fish and retain the shell selector.
+- Preserve a single native Arch Linux executable for Plasma Wayland. Share UI, monitoring and profile logic across platforms. Keep embedded fonts and license notices together. Run `make test preview` and `./dist/cosmos --smoke` in Wayland for Linux changes.
 - For behavior changes, reproduce the problem with a focused test, make it pass, then refactor. From `prototypes/native` run `build.cmd` and `build.cmd test`. Review offline previews for layout changes. Run the repository checks and review the diff before handoff. Report tests, failures and outstanding risks.
 - Never read or commit credentials. Use synthetic hosts and documentation IP ranges for fixtures, examples and previews. Keep private paths, identities, host data and logs out of public assets. Test live SSH only against explicitly authorized hosts. Never modify remote services or packages.
 

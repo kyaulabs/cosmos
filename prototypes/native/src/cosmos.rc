@@ -2,6 +2,11 @@
 #include "version.h"
 1 ICON "art\\blackhole-color.ico"
 2 RCDATA "art\\wordmark.png"
+3 RCDATA "art\\fonts\\selawk.woff2"
+4 RCDATA "art\\fonts\\selawksb.woff2"
+5 RCDATA "art\\fonts\\dmmono.woff2"
+6 RCDATA "art\\fonts\\selawik-LICENSE.txt"
+7 RCDATA "art\\fonts\\dmmono-OFL.txt"
 1 VERSIONINFO
 FILEVERSION COSMOS_VERSION_PARTS
 PRODUCTVERSION COSMOS_VERSION_PARTS

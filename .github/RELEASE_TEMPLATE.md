@@ -1,29 +1,56 @@
-# 🚀 {{PROJECT}} {{VERSION}}
+<p align="center"><img src="https://raw.githubusercontent.com/kyaulabs/cosmos/v{{VERSION}}/prototypes/native/art/COSMOS.svg" width="473" alt="COSMOS"></p>
 
-<!-- Replace all placeholders. Remove optional sections that do not apply. -->
+# 🚀 COSMOS {{VERSION}}
 
-{{SUMMARY}}
+## ✨ Highlights
 
-## Changes
+{{HIGHLIGHTS}}
 
-<!-- Include the relevant git-cliff entries, not the entire changelog. -->
+## 🚀 Features
 
-{{CHANGES}}
+{{FEATURES}}
 
-## Upgrade notes
+## 📦 Downloads
 
-<!-- Call out breaking changes, migration steps and known limitations. -->
+| Platform | Channel | File |
+| --- | --- | --- |
+| Windows x64 | {{CHANNEL}} | [`COSMOS.exe`](https://github.com/kyaulabs/cosmos/releases/download/v{{VERSION}}/COSMOS.exe){{LINUX_ROW}} |
 
-{{UPGRADE_NOTES}}
+{{PACKAGING}}
 
-## Installation
+## 🛠️ Installation and upgrade
 
-<!-- Link to versioned instructions and list only assets actually published. -->
+{{UPGRADE}}
 
-{{INSTALLATION}}
+On Windows, download the executable and run the following command in PowerShell from the download folder. Compare the result with the SHA-256 below before opening COSMOS.
 
-## Verification
+```powershell
+Get-FileHash -Algorithm SHA256 -LiteralPath .\COSMOS.exe
+```
 
-<!-- Link to checks for the released commit and include checksum instructions when applicable. -->
+```text
+{{SHA256}}
+```
 
-{{VERIFICATION}}
+{{LINUX_SETUP}}## 📚 Documentation
+
+- [Setup, controls and tray badges](https://github.com/kyaulabs/cosmos/blob/v{{VERSION}}/prototypes/native/README.md)
+- [Monitoring behavior and project plan](https://github.com/kyaulabs/cosmos/blob/v{{VERSION}}/docs/plan.md)
+
+## ⚠️ Compatibility and known limitations
+
+{{SSH}} Select **fish** (default) or **bash** in Settings. Arch repository checks require `checkupdates` from `pacman-contrib` on the monitored server. A YubiKey that requires a touch for each login may interrupt unattended checks.
+
+## 🔒 Security and privacy
+
+COSMOS leaves private keys and PINs with your SSH setup. The signed Git tag identifies the source revision. The Windows executable has no Authenticode signature.
+
+## ✅ Validation
+
+The [release workflow]({{CHECKS}}) checks the signed tag, {{VALIDATION}}
+
+## 📜 Changelog
+
+### [💾](https://github.com/kyaulabs/cosmos/releases/tag/v{{VERSION}}) [{{VERSION}}]({{CHANGES_URL}})
+
+{{COMMITS}}

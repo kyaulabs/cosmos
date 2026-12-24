@@ -1,6 +1,10 @@
 #pragma once
 #include "model.hpp"
+#ifdef _WIN32
 #include <shellapi.h>
+#else
+#include "graphics.hpp"
+#endif
 
 enum class Badge { Clear, Attention, Offline };
 struct TraySummary {
@@ -85,6 +89,7 @@ inline wstring changes(const Host &before, const Host &after, bool packages, boo
     return bodyText;
 }
 
+#ifdef _WIN32
 struct Tray {
     static constexpr UINT event = WM_APP + 41, restore = WM_APP + 42;
     UINT recreated = RegisterWindowMessageW(L"TaskbarCreated");
@@ -249,3 +254,7 @@ struct Tray {
         return id;
     }
 };
+
+#else
+#include "wayland/status.hpp"
+#endif

@@ -1,4 +1,4 @@
-#include "panels.hpp"
+#include "previews.hpp"
 
 void App::preview(const wchar_t *filename, int width, int height) {
     if (storage.blocked || !storage.file.empty())
@@ -49,7 +49,7 @@ void App::paint() {
         }
         font = CreateFontW(-int(roundf(14 * scale)), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
                            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY,
-                           DEFAULT_PITCH, L"Segoe UI");
+                           DEFAULT_PITCH, uiFamily);
     }
     zoom = scale;
     W = r.right / zoom;
@@ -330,27 +330,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
         App app;
         app.init();
         if (wstring(command) == L"--preview") {
-            app.preview(L"preview\\overview.png");
-            app.preview(L"preview\\compact.png", 1140, 730);
-            app.plain = app.compact = true;
-            app.preview(L"preview\\minimal.png", 1280, 800);
-            app.plain = app.compact = false;
-            app.showHost(3);
-            app.preview(L"preview\\server.png");
-            app.go(Preferences);
-            app.preview(L"preview\\settings.png");
-            app.setOverlay(TrayOptions);
-            app.preview(L"preview\\tray.png");
-            app.go(Services);
-            app.preview(L"preview\\services.png");
-            app.go(Updates);
-            app.preview(L"preview\\updates.png");
-            app.go(Inventory);
-            app.hostForm();
-            app.preview(L"preview\\add-server.png");
-            app.close();
-            app.changeMode();
-            app.preview(L"preview\\live.png");
+            previews(app);
         } else {
             monitor::Handle single(CreateMutexW(nullptr, FALSE, L"Local\\CosmosMonitor.9ED64A82"));
             if (single.h && GetLastError() == ERROR_ALREADY_EXISTS) {
