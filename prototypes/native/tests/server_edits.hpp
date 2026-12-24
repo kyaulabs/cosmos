@@ -1,7 +1,51 @@
 #pragma once
 
+static void checkCachedResults() {
+    constexpr Tick hour = 3600000;
+    Tick last = monitor::journalTimestamp(L"2026-01-02T08:31:22+00:00");
+    assert(last && last == monitor::journalTimestamp(L"2026-01-02T08:31:22+0000"));
+    assert(!monitor::journalTimestamp(L"2026-02-30T08:31:22+00:00"));
+    Fleet source = examples();
+    source.hosts.resize(1);
+    auto &h = source.hosts.front();
+    h.lastPackages = h.packageAttempt = last;
+    h.checked = h.lastGood = last + 2 * hour;
+    h.sshEvents[0].occurred = last;
+    h.sshEvents[1].occurred = last - 19 * hour;
+    h.sshEvents[2].occurred = last - 23 * hour;
+    h.busy = true;
+    profile::Writer saved, inventory;
+    inventory.encode({}, Fleet{}, source);
+    assert(profile::observations(saved, source, last + 2 * hour));
+    Fleet base, demo;
+    profile::Options options;
+    assert(profile::Reader{inventory.bytes}.decode(options, demo, base));
+    assert(!base.hosts.front().checked && base.hosts.front().sshEvents.empty());
+    Fleet after = base;
+    Tick reopened = last + 5 * hour;
+    assert(profile::restoreObservations(saved.bytes, after, reopened));
+    auto &r = after.hosts.front();
+    assert(r.online() && !r.busy && r.history == h.history && r.lastGood == h.lastGood);
+    assert(r.units[1].good() && r.packages.size() == 8 && r.packages[2].aur);
+    assert(r.sshEvents.size() == 1 && r.sshEvents.front().time == L"08:31:22");
+    assert(r.expireEvents(last + 24 * hour) && r.sshEvents.empty());
+    auto &prefs = options.prefs;
+    assert(prefs.servicesDue(r.checked, reopened) && !prefs.servicesDue(r.checked, r.checked + 1));
+    assert(!prefs.updatesDue(r.packageAttempt, reopened));
+    assert(!prefs.updatesDue(r.packageAttempt, reopened + hour - 1));
+    assert(prefs.updatesDue(r.packageAttempt, reopened + hour));
+    assert(prefs.updatesDue(r.packageAttempt, last - 1));
+    after = base;
+    assert(profile::restoreObservations(saved.bytes, after, last - 1) && !after.hosts[0].checked);
+    after.hosts[0].address = L"changed.example.test";
+    assert(profile::restoreObservations(saved.bytes, after, reopened) && !after.hosts[0].checked);
+    saved.bytes.pop_back();
+    assert(!profile::restoreObservations(saved.bytes, base, reopened) && !base.hosts[0].checked);
+}
+
 // The SSH tools are deliberately unavailable. No host is contacted.
 static void checkServerEdits() {
+    checkCachedResults();
     App app;
     app.live = true;
     app.prefs.root.clear();
@@ -74,7 +118,7 @@ static void checkServerEdits() {
     auto result = host;
     result.busy = false;
     result.kernel = L"new kernel";
-    result.checked = result.packageAttempt = now();
+    result.checked = result.packageAttempt = wallNow();
     app.hostForm(host.id);
     app.setInput(1, L"Renamed");
     app.saveHost();

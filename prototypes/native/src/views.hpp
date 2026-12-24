@@ -166,7 +166,8 @@ inline void App::sidebar() {
 inline wstring age(Tick t) {
     if (!t)
         return L"Pending";
-    auto sec = (now() - t) / 1000;
+    Tick current = wallNow();
+    auto sec = current > t ? (current - t) / 1000 : 0;
     if (sec < 5)
         return L"Just now";
     if (sec < 60)
@@ -347,7 +348,30 @@ inline void App::list(float top) {
                     rows.push_back({&h, i});
             }
     }
-    if (sort >= 0)
+    if (hosts && sort < 0) {
+        // Resolve by name so recreated groups work even when their numeric IDs change.
+        int remote = 0, local = 0, metal = 0, vm = 0;
+        for (auto &group : fleet().groups) {
+            auto name = lower(group.name);
+            if (name == L"remote")
+                remote = group.id;
+            else if (name == L"local")
+                local = group.id;
+            else if (name == L"bare metal" || name == L"baremetal")
+                metal = group.id;
+            else if (name == L"virtual machines" || name == L"vm")
+                vm = group.id;
+        }
+        auto rank = [&](const Host &h) {
+            int location = h.inGroup(remote) ? 0 : h.inGroup(local) ? 1 : 2;
+            int hardware = h.inGroup(metal) ? 0 : h.inGroup(vm) ? 1 : 2;
+            return location * 3 + hardware;
+        };
+        std::stable_sort(rows.begin(), rows.end(), [&](Row a, Row b) {
+            int left = rank(*a.h), right = rank(*b.h);
+            return left != right ? left < right : lower(a.h->name) < lower(b.h->name);
+        });
+    } else if (sort >= 0)
         std::stable_sort(rows.begin(), rows.end(), [&](Row a, Row b) {
             if (reverse)
                 std::swap(a, b);

@@ -248,14 +248,20 @@ inline Unit::Completion nftablesCompletion(std::map<wstring, wstring> &fields) {
     return code == 1 && status == 0 ? C::Loaded : C::Failed;
 }
 // journalctl --utc -o short-iso can print the UTC offset with or without a colon.
-inline bool journalTimestamp(const wstring &s) {
+inline Tick journalTimestamp(const wstring &s) {
     if (!(s.size() == 24 && s.ends_with(L"+0000")) && !(s.size() == 25 && s.ends_with(L"+00:00")))
-        return false;
+        return 0;
     constexpr auto pattern = L"0000-00-00T00:00:00";
     for (size_t i = 0; pattern[i]; ++i)
         if (pattern[i] == L'0' ? (s[i] < L'0' || s[i] > L'9') : s[i] != pattern[i])
-            return false;
-    return true;
+            return 0;
+    using namespace std::chrono;
+    auto part = [&](size_t i) { return int(s[i] - L'0') * 10 + int(s[i + 1] - L'0'); };
+    year_month_day date{year{100 * part(0) + part(2)}, month{unsigned(part(5))}, day{unsigned(part(8))}};
+    if (!date.ok() || date.year() < year{1970} || part(11) > 23 || part(14) > 59 || part(17) > 59)
+        return 0;
+    auto utc = sys_days{date} + hours{part(11)} + minutes{part(14)} + seconds{part(17)};
+    return duration_cast<milliseconds>(utc.time_since_epoch()).count();
 }
 inline void parseJournal(Host &h, const vector<wstring> &lines) {
     h.journalAvailable = h.journalLimited = false;
@@ -271,7 +277,8 @@ inline void parseJournal(Host &h, const vector<wstring> &lines) {
             return;
         }
         auto fields = split(*it, L' ');
-        if (fields.size() != 3 || !journalTimestamp(fields[0]) || ipKey(fields[2]).empty() ||
+        Tick stamp = fields.size() == 3 ? journalTimestamp(fields[0]) : 0;
+        if (!stamp || ipKey(fields[2]).empty() ||
             (fields[1] != L"1" && fields[1] != L"2" && fields[1] != L"3"))
             return;
         if (events.size() == 200) {
@@ -279,7 +286,7 @@ inline void parseJournal(Host &h, const vector<wstring> &lines) {
             continue;
         }
         auto kind = fields[1] == L"1" ? L"Failed login" : fields[1] == L"2" ? L"Invalid user" : L"Attempt limit";
-        events.push_back({fields[0].substr(11, 8), kind, fields[2]});
+        events.push_back({fields[0].substr(11, 8), kind, fields[2], stamp});
     }
 }
 inline bool parse(Host &h, Task task, const Result &r) {
@@ -289,7 +296,7 @@ inline bool parse(Host &h, Task task, const Result &r) {
     if (ready)
         lines.erase(lines.begin(), mark + 1);
     if (task == Task::Packages) {
-        h.packageAttempt = now();
+        h.packageAttempt = wallNow();
         auto divider = std::find(lines.begin(), lines.end(), L"COSMOS_AUR");
         bool combined = divider != lines.end();
         if (!ready || r.code == 255 || r.code == 254 ||
@@ -326,10 +333,10 @@ inline bool parse(Host &h, Task task, const Result &r) {
         }
         h.packages = std::move(found);
         h.packageNote.clear();
-        h.lastPackages = now();
+        h.lastPackages = h.packageAttempt;
         return true;
     }
-    h.checked = now();
+    h.checked = wallNow();
     h.elapsed = r.ms;
     if (!ready || r.code == 255 || lines.size() < 2 || lines[0] != L"Linux") {
         h.reason = diagnose(r, h.state);

@@ -93,7 +93,23 @@ static void checkEncryption(const wstring &dir) {
         assert(app.openProfile(dir) && app.live && app.real.hosts.front().paused);
         assert(app.real.hosts.front().address == real.hosts.front().address);
         assert(readProfile(path) == encrypted);
+        assert(app.storage.saveCache(real));
     }
+    const auto cache = dir + L"/observations.cosmos";
+    auto stored = readProfile(cache);
+    assert(stored.starts_with(credentials::header) && stored.find("192.0.2.") == std::string::npos);
+    {
+        App app;
+        assert(app.openProfile(dir));
+        auto &host = app.real.hosts.front();
+        assert(host.paused && host.checked && host.history.size() == 36 && host.packages.size() == 8);
+    }
+    assert(!truncate(utf8(cache).c_str(), 7));
+    {
+        App app;
+        assert(app.openProfile(dir) && !app.real.hosts.front().checked && !app.storage.blocked);
+    }
+    assert(unlink(utf8(cache).c_str()) == 0);
     encrypted.back() ^= 1;
     write(encrypted);
     refused(encrypted);

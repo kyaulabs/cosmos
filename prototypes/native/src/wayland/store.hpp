@@ -34,24 +34,15 @@ struct Store {
             return false;
         }
         file = dir + L"/profile.cosmos";
-        int in = openat(fd, "profile.cosmos", O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
-        if (in < 0) {
-            blocked = errno != ENOENT;
-            return !blocked;
+        vector<uint8_t> data;
+        credentials::Wipe wipe{data};
+        if (!readFile("profile.cosmos", data))
+            return false;
+        if (data.empty()) {
+            blocked = false;
+            return true;
         }
         constexpr size_t prefix = sizeof(marker) - 1;
-        if (fstat(in, &info) || !S_ISREG(info.st_mode) || info.st_uid != geteuid() ||
-            (info.st_mode & 077) || info.st_size <= off_t(prefix) ||
-            info.st_size > off_t(credentials::maxFile)) {
-            close(in);
-            return false;
-        }
-        vector<uint8_t> data(info.st_size);
-        credentials::Wipe wipe{data};
-        auto count = read(in, data.data(), data.size());
-        close(in);
-        if (count != info.st_size)
-            return false;
         if (memcmp(data.data(), marker, prefix)) {
             vector<uint8_t> plain;
             credentials::Wipe clear{plain};
@@ -77,13 +68,46 @@ struct Store {
         return !blocked && fd >= 0 && !file.empty() && replace(options, demo, real);
     }
 
+    bool loadCache(Fleet &real) const {
+        vector<uint8_t> data, plain;
+        credentials::Wipe wipe{plain};
+        return !blocked && readFile("observations.cosmos", data) &&
+               credentials::unseal(data, plain) && restoreObservations(plain, real, wallNow());
+    }
+    bool saveCache(const Fleet &real) const {
+        Writer writer;
+        credentials::Wipe wipe{writer.bytes};
+        bool failed = false;
+        return !blocked && observations(writer, real, wallNow()) &&
+               writeProtected("observations.cosmos", "observations.cosmos.tmp", writer.bytes, failed);
+    }
+
   private:
+    bool readFile(const char *name, vector<uint8_t> &data) const {
+        int in = openat(fd, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+        if (in < 0)
+            return errno == ENOENT;
+        struct stat info{};
+        if (fstat(in, &info) || !S_ISREG(info.st_mode) || info.st_uid != geteuid() ||
+            (info.st_mode & 077) || info.st_size <= off_t(sizeof(marker) - 1) ||
+            info.st_size > off_t(credentials::maxFile)) {
+            close(in);
+            return false;
+        }
+        data.resize(info.st_size);
+        auto count = read(in, data.data(), data.size());
+        close(in);
+        return count == info.st_size;
+    }
     bool replace(const Options &options, const Fleet &demo, const Fleet &real) {
         Writer writer;
         credentials::Wipe wipe{writer.bytes};
         writer.encode(options, demo, real);
+        return writeProtected("profile.cosmos", "profile.cosmos.tmp", writer.bytes, protectionFailed);
+    }
+    bool writeProtected(const char *name, const char *temp, const vector<uint8_t> &bytes, bool &failed) const {
         struct stat info{};
-        if (writer.bytes.size() > maxBytes || fstat(fd, &info) || (info.st_mode & 077) ||
+        if (bytes.size() > maxBytes || fstat(fd, &info) || (info.st_mode & 077) ||
             info.st_uid != geteuid())
             return false;
         vector<uint8_t> data;
@@ -91,18 +115,16 @@ struct Store {
         // during migration or after a system credential service change.
         vector<uint8_t> verified;
         credentials::Wipe clear{verified};
-        protectionFailed = !credentials::seal(writer.bytes, data) ||
-                           !credentials::unseal(data, verified) || verified != writer.bytes;
-        if (protectionFailed)
+        failed = !credentials::seal(bytes, data) || !credentials::unseal(data, verified) || verified != bytes;
+        if (failed)
             return false;
-        constexpr auto temp = "profile.cosmos.tmp";
         if (unlinkat(fd, temp, 0) < 0 && errno != ENOENT)
             return false;
         int out = openat(fd, temp, O_CREAT | O_EXCL | O_WRONLY | O_CLOEXEC | O_NOFOLLOW, 0600);
         if (out < 0)
             return false;
         bool ok = write(out, data.data(), data.size()) == ssize_t(data.size()) && fsync(out) == 0;
-        if (close(out) == 0 && ok && renameat(fd, temp, fd, "profile.cosmos") == 0)
+        if (close(out) == 0 && ok && renameat(fd, temp, fd, name) == 0)
             return fsync(fd) == 0;
         unlinkat(fd, temp, 0);
         return false;
