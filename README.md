@@ -8,7 +8,7 @@
 
 COSMOS monitors Arch Linux servers from the Windows or KDE Plasma system tray. It uses your existing SSH configuration and agent to check reachability, systemd services, the running kernel and pending repository updates.
 
-**v0.0.5 is a prerelease.** The first launch opens Demo. COSMOS saves settings, servers and groups in a [local profile](prototypes/native/README.md#local-profile) on each desktop. It reopens the last workspace. If you leave Live SSH selected, monitoring resumes for unpaused servers.
+**v0.0.6 is a prerelease.** The first launch opens Demo. COSMOS saves settings, servers and groups in a [local profile](prototypes/native/README.md#local-profile) on each desktop. It reopens the last workspace. If you leave Live SSH selected, monitoring resumes for unpaused servers.
 
 Windows protects the profile with Data Protection. On Arch Linux, [systemd credentials](docs/wayland.md#local-profile) encrypt it for your account. The first launch upgrades Linux profiles from v0.0.3 and v0.0.4 in place. Those versions cannot read the upgraded file.
 
@@ -38,6 +38,8 @@ The build produces one application file, `dist\COSMOS.exe`. The native C++20 UI 
 2. Confirm the host key is already trusted and SSH works with your existing agent. COSMOS never asks for your private key or PIN.
 3. Choose **Demo data → Use live SSH**. Select **Add server**, enter a name and SSH alias or address, then choose groups and services.
 4. Select **Test SSH & save**. A successful Linux response starts monitoring. Repository checks use `checkupdates` from `pacman-contrib` on the server.
+
+If you use WireGuard, enter the server’s tunnel IP in [Edit server](prototypes/native/preview/wireguard-edit.png). COSMOS tries the regular address first. The [WireGuard group](prototypes/native/preview/wireguard.png) shows both addresses in one row. Start the tunnel yourself. COSMOS leaves your network settings unchanged.
 
 Hover over the [tray icon](prototypes/native/preview/tray.png) to see the [status card](prototypes/native/preview/tray-card.png) with online, issue and update counts. A red dot means an endpoint is unreachable. Yellow indicates a service, access or check problem. You can include pending updates in yellow alerts. Right-click the icon to refresh, mute notifications or exit.
 
