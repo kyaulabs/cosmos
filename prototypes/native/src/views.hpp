@@ -95,7 +95,7 @@ inline void App::sidebar() {
             fill(r, active ? 0x292443 : hover, 8);
         if (active)
             fill(at(14, y + 11, 3, 20), purple, 1.5f);
-        icon(ic, 37, y + 21, 19, active ? purple : c, 1.85f);
+        icon(ic, 37, y + 21, 19, active && ic != SpiralGate ? purple : c, 1.85f);
         text(s, 58, y - 1, railW - 78 - (n >= 0 ? 32 : 0), 42, 14.5f, active ? 0xc8baff : body,
              active ? 600 : 500);
         if (n >= 0) {
@@ -108,8 +108,9 @@ inline void App::sidebar() {
     float step = H < 800 ? 43.f : 47.f;
     float start = H < 800 ? 82.f : 100.f;
     float gy = start + step * 4 + 70;
-    float gstep = min(44.f, (H - gy - 85) / max(1, int(fleet().groups.size())));
-    float bottom = gy + gstep * fleet().groups.size();
+    int groupCount = int(fleet().groups.size()) + 1;
+    float gstep = min(44.f, (H - gy - 85) / groupCount);
+    float bottom = gy + gstep * groupCount;
     if (!plain && H - bottom > 172) {
         float sh = min(railW * 1.3625f, (H - bottom - 76) * 1.22f);
         clip(at(0, bottom, railW, H - bottom));
@@ -140,6 +141,11 @@ inline void App::sidebar() {
             [this, id = g.id] { go(Inventory, id); }, n);
         gy += gstep;
     }
+    int routes = 0;
+    for (auto &h : fleet().hosts)
+        routes += h.inGroup(wireguardGroup);
+    nav(gy, SpiralGate, L"WireGuard", groupId == wireguardGroup, wireguardColor,
+        [this] { go(Inventory, wireguardGroup); }, routes);
     line(20, H - 72.5f, railW - 20, H - 72.5f, border);
     nav(H - 57, Settings, L"Settings", page == Preferences, muted, [this] { go(Preferences); });
     text(L"v" COSMOS_WIDE(COSMOS_VERSION), railW - 100, H - 58, 70, 42, 12, faint, 400, End);
@@ -160,7 +166,7 @@ inline void App::header() {
     float x = railW + margin, end = W - margin;
     wstring title[] = {L"Overview", L"Servers", L"Services", L"Updates", L"Settings"};
     if (groupId)
-        title[Inventory] = fleet().group(groupId)->name;
+        title[Inventory] = groupId == wireguardGroup ? L"WireGuard" : fleet().group(groupId)->name;
     float y = H < 800 ? 48.f : 58.f;
     float badgeX = x + (groupId ? 260 : page == Dashboard ? 158 : 138);
     text(title[page], x, y - 6, badgeX - x - 8, 48, 30, white, 600);
@@ -177,7 +183,7 @@ inline void App::header() {
         action(end - 138, y, 138, L"Add server", Plus, [this] { hostForm(); }, 1, 40);
         end -= 150;
     }
-    if (groupId) {
+    if (groupId > 0) {
         action(end - 128, y, 128, L"Edit group", Edit, [this] { groupForm(true); }, 0, 40);
         end -= 140;
     }
@@ -259,9 +265,11 @@ inline void App::list(float top) {
     bool hosts = page <= Inventory;
     auto query = lower(trim(inputs[0].value));
     for (auto &h : fleet().hosts) {
-        if (groupId && !h.groups.contains(groupId))
+        if (groupId && !h.inGroup(groupId))
             continue;
         wstring key = h.name + L" " + h.address + L" " + h.os + L" " + h.kernel;
+        if (!h.wireguard.empty())
+            key += L" WireGuard " + h.wireguard;
         for (auto &g : fleet().groups)
             if (h.groups.contains(g.id))
                 key += L" " + g.name;
@@ -319,6 +327,8 @@ inline void App::list(float top) {
           rh = hosts     ? (compact ? 48.f : std::clamp(floorf((H - base - 26) / 8), 56.f, 72.f))
                : compact ? 42.f
                          : 55.f;
+    if (hosts && std::any_of(rows.begin(), rows.end(), [](auto &row) { return !row.h->wireguard.empty(); }))
+        rh = max(rh, 60.f);
     int capacity = max(1, int((H - base - 22) / rh));
     limit = max(0, int(rows.size()) - capacity);
     scroll = std::clamp(scroll, 0, limit);
@@ -394,13 +404,22 @@ inline void App::list(float top) {
             line(x + 1, y + .5f, end - 1, y + .5f, border);
         if (hosts) {
             avatar(h.art, col(0) + 17, m, compact ? 34.f : 40.f);
-            text(h.name, col(0) + 46, m - 21, .211f * u - 52, 22, 15, white, 600);
-            text(h.address, col(0) + 46, m + 1, .211f * u - 51, 20, 12.3f, muted, 400, Start, true);
+            bool dual = !h.wireguard.empty();
+            float tx = col(0) + 46, tw = .211f * u - 51;
+            text(h.name, tx, m - (dual ? 29 : 21), tw, 22, 15, white, 600);
+            text(h.address, tx, m + (dual ? -8 : 1), tw, 19, 12.3f,
+                 h.addressTint(false), 400, Start, true);
+            if (dual)
+                text(h.wireguard, tx, m + 10, tw, 18, 12, h.addressTint(true), 400, Start, true);
             float a = col(.211f);
             Color c = h.tint();
-            circle(a + 5, m, 7, c, 0, .09f);
-            circle(a + 5, m, 4, c);
-            text(h.busy ? L"Checking" : h.status(), a + 18, m - 13, .109f * u - 18, 25, 13.5f, c, 500);
+            if (h.onWireguard() && !h.busy)
+                tunnelStatus(h, a, m, .109f * u);
+            else {
+                circle(a + 5, m, 7, c, 0, .09f);
+                circle(a + 5, m, 4, c);
+                text(h.busy ? L"Checking" : h.status(), a + 18, m - 13, .109f * u - 18, 25, 13.5f, c, 500);
+            }
             float g = col(.32f);
             int k = 0;
             for (auto &grp : fleet().groups)

@@ -198,10 +198,15 @@ inline void App::inspector() {
     hit(at(a - 4, 13, 104, 40), [this] { close(); });
     action(end - 36, 15, 36, L"", Close, [this] { close(); }, 0, 36);
     avatar(h.art, a + 28, 103, 66);
-    text(h.name, a + 76, 65, w - 220, 40, 26, white, 600);
-    text(h.address, a + 77, 105, w - 210, 27, 13.5f, muted, 400, Start, true);
-    circle(end - 78, 95, 4, h.tint());
-    text(h.status(), end - 65, 82, 65, 25, 14, h.tint(), 600);
+    float titleWidth = w - (h.onWireguard() ? 250 : 220);
+    text(h.name, a + 76, 65, titleWidth, 40, 26, white, 600);
+    text(h.address, a + 77, 105, titleWidth + 10, 27, 13.5f, h.addressTint(false), 400, Start, true);
+    if (h.onWireguard())
+        tunnelStatus(h, end - 98, 95, 98);
+    else {
+        circle(end - 78, 95, 4, h.tint());
+        text(h.status(), end - 65, 82, 65, 25, 14, h.tint(), 600);
+    }
     action(a, 151, 122, L"Refresh", Refresh, [this] { refresh(selected); });
     action(a + 132, 151, 118, h.paused ? L"Resume" : L"Pause", h.paused ? Play : Pause,
            [this] { togglePause(selected); });
@@ -217,11 +222,18 @@ inline void App::inspector() {
     for (auto &g : fleet().groups)
         if (h.groups.contains(g.id))
             groups.push_back(g.name);
+    if (h.inGroup(wireguardGroup))
+        groups.push_back(L"WireGuard");
     info(L"Groups", groups.empty() ? L"Ungrouped" : join(groups, L"   /   "));
     info(L"Operating system", h.os);
     info(L"Running kernel", h.kernel);
     info(L"SSH destination",
-         (h.user.empty() ? L"" : h.user + L"@") + h.address + (h.port.empty() ? L"" : L"  ·  " + h.port));
+         (h.user.empty() ? L"" : h.user + L"@") + h.address + (h.port.empty() ? L"" : L"  ·  " + h.port),
+         h.wireguard.empty() ? white : h.addressTint(false));
+    if (!h.wireguard.empty()) {
+        bool active = h.onWireguard();
+        info(active ? L"WireGuard · active" : L"WireGuard fallback", h.wireguard, h.addressTint(true));
+    }
     info(L"Last successful check", h.lastGood ? age(h.lastGood) : L"Never");
     y += 12;
     if (!h.reason.empty() || h.paused) {
@@ -322,9 +334,14 @@ inline void App::dialog() {
         };
         edit(1, L"Display name", a, y + 103, 220, L"polaris");
         edit(2, L"Hostname, IP or SSH alias", a + 236, y + 103, 344, L"polaris.example.net");
-        edit(3, L"SSH user", a, y + 190, 366, L"From SSH config");
-        edit(4, L"Port", a + 382, y + 190, 198, L"From SSH config");
+        edit(3, L"SSH user", a, y + 190, 174, L"From SSH config");
+        edit(4, L"Port", a + 190, y + 190, 92, L"Default");
+        edit(7, L"WireGuard IP  ·  optional", a + 298, y + 190, 282, L"Fallback if unreachable");
+        icon(SpiralGate, end - 12, y + 201, 17, wireguardColor);
         text(L"Groups", a, y + 278, 200, 22, 14, body, 600);
+        if (!trim(inputs[7].value).empty())
+            text(L"WireGuard group added automatically", a + 165, y + 278, 415, 22, 13,
+                 wireguardColor, 500, End);
         int k = 0;
         for (auto &g : fleet().groups) {
             float ax = a + 147 * (k % 4), ay = y + 308 + 40 * (k / 4);

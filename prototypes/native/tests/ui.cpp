@@ -56,8 +56,16 @@ static void checkTrayMenu(App &app, bool preview) {
     assert(y == height);
     if (preview) {
         GdiFlush();
+        auto region = menu.frameRegion(0, 0, width, height);
+        assert(region);
+        for (int row = 0; row < height; row++)
+            for (int x = 0; x < width; x++) {
+                auto &pixel = static_cast<unsigned *>(bits)[row * width + x];
+                pixel = PtInRegion(region, x, row) ? pixel | 0xff000000 : 0;
+            }
+        DeleteObject(region);
         ComPtr<IWICBitmap> image;
-        require(app.wic->CreateBitmapFromHBITMAP(bitmap, nullptr, WICBitmapIgnoreAlpha, &image));
+        require(app.wic->CreateBitmapFromHBITMAP(bitmap, nullptr, WICBitmapUsePremultipliedAlpha, &image));
         writePreview(app.wic.Get(), image.Get(), L"build/tray-menu.png");
     }
     SelectObject(dc, old);
@@ -70,13 +78,45 @@ static void checkTrayMenu(App &app, bool preview) {
     assert(!(GetMenuState(fallback.handle, 3, MF_BYCOMMAND) & MF_CHECKED));
 }
 
+// Exercise the real non-client frame as well as the owner-drawn rows.
+static void checkPopupFrame(App &app) {
+    static bool rounded = false;
+    app.tray.owner = app.window;
+    auto inspect = [](HWND hwnd, LPARAM) -> BOOL {
+        wchar_t name[40]{};
+        GetClassNameW(hwnd, name, 40);
+        if (wcscmp(name, L"#32768") || !IsWindowVisible(hwnd))
+            return TRUE;
+        auto region = CreateRectRgn(0, 0, 0, 0);
+        RECT box{};
+        if (GetWindowRgn(hwnd, region) == COMPLEXREGION && GetRgnBox(region, &box)) {
+            int mid = (box.left + box.right) / 2;
+            rounded = box.left > 0 && box.top > 0 && !PtInRegion(region, box.left, box.top) &&
+                      PtInRegion(region, mid, box.top) && !PtInRegion(region, box.right - 1, box.bottom - 1);
+        }
+        DeleteObject(region);
+        return FALSE;
+    };
+    static WNDENUMPROC probe = inspect;
+    auto timer = SetTimer(app.window, 63, 350, [](HWND owner, UINT, UINT_PTR id, DWORD) {
+        KillTimer(owner, id);
+        EnumThreadWindows(GetCurrentThreadId(), probe, 0);
+        EndMenu();
+    });
+    assert(timer);
+    app.tray.menu({350, 420}, true);
+    KillTimer(app.window, timer);
+    app.tray.owner = nullptr;
+    assert(rounded);
+    puts("Native popup frame has rounded, inset corners.");
+}
+
 // Hidden native window, real EDIT controls and the application's event handlers.
 // No network requests or credentials. Use an isolated synthetic profile.
 int main(int argc, char **argv) {
     require(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
     {
         checkProfiles();
-        checkServerEdits();
         ScratchProfile scratch;
         App app;
         assert(app.openProfile(scratch.dir));
@@ -89,6 +129,9 @@ int main(int argc, char **argv) {
         auto hwnd = CreateWindowExW(0, c.lpszClassName, L"Test", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0,
                                     0, 1440, 920, nullptr, nullptr, c.hInstance, &app);
         assert(hwnd);
+        if (argc == 2 && std::string(argv[1]) == "--menu-frame")
+            checkPopupFrame(app);
+        checkServerEdits();
         checkTrayMenu(app, argc == 2 && std::string(argv[1]) == "--menu-preview");
         auto render = [&] {
             app.paint();

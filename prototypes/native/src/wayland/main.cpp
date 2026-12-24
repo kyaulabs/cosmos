@@ -521,7 +521,7 @@ struct Window {
                 show();
                 break;
             case 2:
-                if (!app.verifying)
+                if (!app.verifying && app.fleet().canRefresh())
                     app.refresh();
                 break;
             case 3:
@@ -551,6 +551,7 @@ struct Window {
             if (smoke && now() > deadline)
                 break;
             if (!smoke) {
+                app.tray.syncMenu(!app.verifying && app.fleet().canRefresh());
                 app.tray.process();
                 if (!app.tray.installed && !view && !quit)
                     show();

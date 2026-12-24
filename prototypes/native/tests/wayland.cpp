@@ -247,8 +247,27 @@ static void checkBus() {
     tray.sync(fleet);
     assert(tray.shown == Badge::Attention && tray.tooltip != both);
     assert(tray.tooltip.find("1/3 (1 paused)") != std::string::npos);
-    assert(request({"call", dest, "/Menu", Tray::menu, "GetLayout", "iias", "0", "1", "0"})
-               .find(L"Exit COSMOS") != wstring::npos);
+    auto layout = [&] {
+        return request({"call", dest, "/Menu", Tray::menu, "GetLayout", "iias", "0", "1", "0"});
+    };
+    auto items = layout();
+    assert(items.find(L"Exit COSMOS") != wstring::npos);
+    assert(items.find(L"icon-data") < items.find(L"separator") &&
+           items.find(L"separator") < items.find(L"Check now"));
+    assert(items.find(L"137 80 78 71") != wstring::npos);
+    tray.sync(Fleet{});
+    assert(layout().find(L"false") != wstring::npos);
+    for (auto &h : fleet.hosts)
+        h.paused = true;
+    tray.sync(fleet);
+    assert(!tray.canRefresh);
+    fleet.hosts.front().paused = false;
+    tray.syncMenu(false);
+    request({"call", dest, "/Menu", Tray::menu, "Event", "isvu", "2", "clicked", "s", "test", "0"});
+    assert(triggered != 2);
+    tray.sync(fleet);
+    request({"call", dest, "/Menu", Tray::menu, "Event", "isvu", "2", "clicked", "s", "test", "0"});
+    assert(triggered == 2);
     request({"call", dest, Tray::path, Tray::item, "Activate", "ii", "0", "0"});
     assert(triggered == 1);
     request({"call", dest, "/Menu", Tray::menu, "Event", "isvu", "3", "clicked", "s", "test", "0"});
@@ -319,6 +338,7 @@ int main() {
         render();
         assert(app.editing == 2);
         app.key(0, false, false, L"node.example.test");
+        app.setInput(7, L"192.0.2.201");
         app.key(XKB_KEY_Return, false, false, L"");
         app.mockAt = 1;
         app.update();
@@ -350,7 +370,18 @@ int main() {
         assert(file);
         fputs(R"(#!/bin/sh
 test "$1" = "-nT" || exit 41
-while test "$#" -gt 0 && test "$1" != "--"; do shift; done
+path=primary
+while test "$#" -gt 0 && test "$1" != "--"; do
+    case "$1" in
+        HostName=192.0.2.201) path=tunnel ;;
+    esac
+    shift
+done
+if test "$2" = "away.example.test"; then
+    if test "$path" = primary; then echo 'ssh: connect to host away.example.test port 22: No route to host' >&2; exit 255; fi
+    printf 'COSMOS_START\nLinux\n6.12\n'
+    exit 0
+fi
 test "$#" = 3 && test "$2" = "node.example.test" || exit 42
 case "$3" in
   *checkupdates*) printf 'COSMOS_START\n'; exit 2 ;;
@@ -378,6 +409,10 @@ esac
                 auto response = monitor::run(prefs, h, task, nullptr);
                 assert(monitor::parse(h, task, response));
             }
+            h.address = L"away.example.test";
+            h.wireguard = L"192.0.2.201";
+            auto result = monitor::collect(h, prefs, monitor::Task::Poll, nullptr);
+            assert(result.online() && result.viaWireguard && result.address == h.address);
         }
         app.changeMode();
         assert(!app.storage.unsaved && app.real.hosts.empty());
@@ -406,6 +441,7 @@ esac
         assert(unlink(utf8(client).c_str()) == 0);
         assert(!toolsReady(app.prefs));
         assert(app.demo.hosts.front().name == L"fixture Ω" && app.demo.hosts.front().paused);
+        assert(app.demo.hosts.front().wireguard == L"192.0.2.201");
         assert(app.demo.group(5) && app.demo.group(5)->name == L"Test group");
         assert(!truncate(utf8(app.storage.file).c_str(), 8));
     }

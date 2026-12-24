@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.6
+
+Keep one server row at home and away. Add a [WireGuard IP](https://github.com/kyaulabs/cosmos/blob/v0.0.6/prototypes/native/preview/wireguard-edit.png) and COSMOS will try it if the regular address cannot be reached. Both paths share history, counts and alerts.
+
+- Find dual-address servers in the [WireGuard group](https://github.com/kyaulabs/cosmos/blob/v0.0.6/prototypes/native/preview/wireguard.png) or search for either address. The address that worked is lavender. Direct SSH shows **Online** and leaves the standby IP at normal brightness. A purple spiral before **Connected** means the fallback succeeded.
+- Try it in Demo with `home.invalid` and `198.51.100.42`. In Live SSH, connect your tunnel separately. Authentication and host-key failures stop the check.
+- The [Windows tray menu](https://github.com/kyaulabs/cosmos/blob/v0.0.6/prototypes/native/preview/tray-menu.png) has rounded corners without the bright frame. Plasma receives the COSMOS icon, a separator and a disabled **Check now** action when no check can start.
+
+Choose **Exit COSMOS** before replacing the executable. Existing profiles open in v0.0.6. **After you save a WireGuard IP, older builds cannot read the profile.** Clear all fallback IPs in both workspaces before returning to v0.0.5. Linux profiles from v0.0.3 and v0.0.4 also upgrade to encrypted storage on first launch.
+
+### 0.0.6 commits
+
+- 🚀 **Desktop** — Distinguish an active fallback from direct SSH ([c4376b1](https://github.com/kyaulabs/cosmos/commit/c4376b1f0a1daf6bc372527b57cb090eff361845))
+- 🚀 **Desktop** — Add WireGuard fallback and refine both tray menus ([0a9e31a](https://github.com/kyaulabs/cosmos/commit/0a9e31a131c2a95c476d28fbe3d7217daf8b8b67))
+- 🐛 **Desktop** — Identify WireGuard connections with the purple spiral gate ([ed084d0](https://github.com/kyaulabs/cosmos/commit/ed084d0a3ea6813aff62fd0e690955a88c251d59))
+
 ## 0.0.5
 
 Edit a server without repeating the SSH test. COSMOS now tests access only when you add a server or change **Hostname, IP or SSH alias**.

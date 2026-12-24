@@ -25,7 +25,7 @@ COSMOS respects the SSH agent chosen by your login shell and the `IdentityAgent`
 
 Plasma registers the COSMOS icon through its StatusNotifierWatcher. Hover over it for the [status card](../prototypes/native/preview/wayland/tray-card.png). COSMOS renders the image in memory and embeds it in the tooltip for Plasma 6. Plasma controls the frame, padding and placement. Other desktop sessions receive a text summary.
 
-A red dot means a server is unreachable. Yellow means a check needs attention. Click the icon to reopen the window or right-click for controls, including Exit. Plasma controls banner delivery. A virtual compositor test covers window presentation. Check tray visibility, notifications and fractional scaling on your own desktop.
+A red dot means a server is unreachable. Yellow means a check needs attention. Click the icon to reopen the window or right-click for controls, including Exit. The [WireGuard group](../prototypes/native/preview/wayland/wireguard.png) shows servers with a second address. The tray menu supplies a COSMOS icon, a separator under **Open COSMOS** and a disabled state for **Check now** when no check can start. Plasma controls menu styling and banner delivery. A virtual compositor test covers window presentation. Check tray visibility, notifications and fractional scaling on your own desktop.
 
 ## Local profile
 
