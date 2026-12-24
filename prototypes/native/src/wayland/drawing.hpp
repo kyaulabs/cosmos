@@ -79,8 +79,10 @@ struct Drawing {
         if (layout)
             g_object_unref(layout);
     }
+    Fonts *typefaces = nullptr;
     void init() {
         static Fonts embedded;
+        typefaces = &embedded;
         logo = wordmark();
     }
     void begin(cairo_t *cr, float scale) {
@@ -205,8 +207,20 @@ struct Drawing {
     }
     void layoutText(const wstring &s, float size, int weight, bool mono = false) {
         auto font = pango_font_description_new();
-        pango_font_description_set_family(font, utf8(mono ? monoFamily : uiFamily).c_str());
-        pango_font_description_set_weight(font, PangoWeight(faceWeight(weight, mono)));
+        bool custom = mono && typefaces && typefaces->customMono;
+        if (custom) {
+            pango_font_description_set_family(font, "Operator Mono");
+            pango_font_description_set_style(font, PANGO_STYLE_ITALIC);
+            pango_font_description_set_weight(font, PangoWeight(typefaces->weights[weight >= 600]));
+            auto attrs = pango_attr_list_new();
+            pango_attr_list_insert(attrs, pango_attr_font_features_new("liga=1,calt=1"));
+            pango_layout_set_attributes(layout, attrs);
+            pango_attr_list_unref(attrs);
+        } else {
+            pango_layout_set_attributes(layout, nullptr);
+            pango_font_description_set_family(font, utf8(mono ? monoFamily : uiFamily).c_str());
+            pango_font_description_set_weight(font, PangoWeight(faceWeight(weight, mono)));
+        }
         pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
         pango_layout_set_font_description(layout, font);
         pango_font_description_free(font);

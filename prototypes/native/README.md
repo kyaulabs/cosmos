@@ -104,4 +104,6 @@ The normal tests use synthetic fixtures, temporary profiles and a hidden Win32 w
 
 Both executables include [Selawik 1.01](https://github.com/microsoft/Selawik/releases/tag/1.01) Regular and Semibold and [DM Mono](https://fonts.google.com/specimen/DM+Mono) Regular ([Latin WOFF2](https://fonts.gstatic.com/s/dmmono/v16/aFTU7PB1QTsUX8KYthqQBA.woff2)). These three files total 44,348 bytes. DirectWrite and FreeType unpack them in memory. Keep the embedded [Selawik](art/fonts/selawik-LICENSE.txt) and [DM Mono](art/fonts/dmmono-OFL.txt) licenses with the fonts.
 
+If you have Operator Mono, put `OperatorMono-MediumItalic.otf` and `OperatorMono-BoldItalic.otf` in `%LOCALAPPDATA%\COSMOS\fonts` on Windows or `$XDG_CONFIG_HOME/cosmos/fonts` on Linux (default `~/.config/cosmos/fonts`). Restart COSMOS. Medium Italic displays technical values. Bold Italic highlights the connected address and available package versions. Both use standard ligatures and contextual alternates. COSMOS falls back to embedded DM Mono if either face is missing. Personal font files stay on the desktop.
+
 The original project artwork is unchanged. `art/wordmark.png` is a build-time rasterization of `art/COSMOS.svg` with `rsvg-convert --width 900 --output art/wordmark.png art/COSMOS.svg`. The Windows resource compiler embeds it and `art/blackhole-color.ico`.
