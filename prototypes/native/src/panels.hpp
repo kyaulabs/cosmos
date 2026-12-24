@@ -198,10 +198,15 @@ inline void App::inspector() {
     hit(at(a - 4, 13, 104, 40), [this] { close(); });
     action(end - 36, 15, 36, L"", Close, [this] { close(); }, 0, 36);
     avatar(h.art, a + 28, 103, 66);
-    text(h.name, a + 76, 65, w - 220, 40, 26, white, 600);
-    text(h.address, a + 77, 105, w - 210, 27, 13.5f, muted, 400, Start, true);
-    circle(end - 78, 95, 4, h.tint());
-    text(h.status(), end - 65, 82, 65, 25, 14, h.tint(), 600);
+    float titleWidth = w - (h.onWireguard() ? 250 : 220);
+    text(h.name, a + 76, 65, titleWidth, 40, 26, white, 600);
+    text(h.address, a + 77, 105, titleWidth + 10, 27, 13.5f, muted, 400, Start, true);
+    if (h.onWireguard())
+        tunnelStatus(h, end - 98, 95, 98);
+    else {
+        circle(end - 78, 95, 4, h.tint());
+        text(h.status(), end - 65, 82, 65, 25, 14, h.tint(), 600);
+    }
     action(a, 151, 122, L"Refresh", Refresh, [this] { refresh(selected); });
     action(a + 132, 151, 118, h.paused ? L"Resume" : L"Pause", h.paused ? Play : Pause,
            [this] { togglePause(selected); });
@@ -225,7 +230,7 @@ inline void App::inspector() {
     info(L"SSH destination",
          (h.user.empty() ? L"" : h.user + L"@") + h.address + (h.port.empty() ? L"" : L"  ·  " + h.port));
     if (!h.wireguard.empty()) {
-        bool active = h.viaWireguard && h.online();
+        bool active = h.onWireguard();
         info(active ? L"WireGuard · active" : L"WireGuard fallback", h.wireguard, active ? mint : body);
     }
     info(L"Last successful check", h.lastGood ? age(h.lastGood) : L"Never");
@@ -331,7 +336,7 @@ inline void App::dialog() {
         edit(3, L"SSH user", a, y + 190, 174, L"From SSH config");
         edit(4, L"Port", a + 190, y + 190, 92, L"Default");
         edit(7, L"WireGuard IP  ·  optional", a + 298, y + 190, 282, L"Fallback if unreachable");
-        icon(Key, end - 12, y + 201, 16, wireguardColor);
+        icon(Dragon, end - 12, y + 201, 17, wireguardColor);
         text(L"Groups", a, y + 278, 200, 22, 14, body, 600);
         if (!trim(inputs[7].value).empty())
             text(L"WireGuard group added automatically", a + 165, y + 278, 415, 22, 13,

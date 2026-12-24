@@ -95,7 +95,7 @@ inline void App::sidebar() {
             fill(r, active ? 0x292443 : hover, 8);
         if (active)
             fill(at(14, y + 11, 3, 20), purple, 1.5f);
-        icon(ic, 37, y + 21, 19, active ? purple : c, 1.85f);
+        icon(ic, 37, y + 21, 19, active && ic != Dragon ? purple : c, 1.85f);
         text(s, 58, y - 1, railW - 78 - (n >= 0 ? 32 : 0), 42, 14.5f, active ? 0xc8baff : body,
              active ? 600 : 500);
         if (n >= 0) {
@@ -144,7 +144,7 @@ inline void App::sidebar() {
     int routes = 0;
     for (auto &h : fleet().hosts)
         routes += h.inGroup(wireguardGroup);
-    nav(gy, Key, L"WireGuard", groupId == wireguardGroup, wireguardColor,
+    nav(gy, Dragon, L"WireGuard", groupId == wireguardGroup, wireguardColor,
         [this] { go(Inventory, wireguardGroup); }, routes);
     line(20, H - 72.5f, railW - 20, H - 72.5f, border);
     nav(H - 57, Settings, L"Settings", page == Preferences, muted, [this] { go(Preferences); });
@@ -408,20 +408,17 @@ inline void App::list(float top) {
             float tx = col(0) + 46, tw = .211f * u - 51;
             text(h.name, tx, m - (dual ? 29 : 21), tw, 22, 15, white, 600);
             text(h.address, tx, m + (dual ? -8 : 1), tw, 19, 12.3f, muted, 400, Start, true);
-            if (dual) {
-                Color route = h.viaWireguard && h.online() ? mint : wireguardColor;
-                icon(Key, tx + 6, m + 19, 13, route, 2);
-                text(h.wireguard, tx + 17, m + 10, tw - 17, 18, 12, route, 400, Start, true);
-            }
+            if (dual)
+                text(h.wireguard, tx, m + 10, tw, 18, 12, h.onWireguard() ? mint : muted, 400, Start, true);
             float a = col(.211f);
             Color c = h.tint();
-            circle(a + 5, m, 7, c, 0, .09f);
-            circle(a + 5, m, 4, c);
-            bool tunnel = dual && h.viaWireguard && h.online() && !h.busy;
-            text(h.busy ? L"Checking" : h.status(), a + 18, m - (tunnel ? 22 : 13),
-                 .109f * u - 18, 25, 13.5f, c, 500);
-            if (tunnel)
-                text(L"WireGuard", a + 18, m, .109f * u - 18, 20, 11.5f, mint, 500);
+            if (h.onWireguard() && !h.busy)
+                tunnelStatus(h, a, m, .109f * u);
+            else {
+                circle(a + 5, m, 7, c, 0, .09f);
+                circle(a + 5, m, 4, c);
+                text(h.busy ? L"Checking" : h.status(), a + 18, m - 13, .109f * u - 18, 25, 13.5f, c, 500);
+            }
             float g = col(.32f);
             int k = 0;
             for (auto &grp : fleet().groups)

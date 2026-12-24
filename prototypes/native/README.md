@@ -48,7 +48,7 @@ In [Edit server](preview/wireguard-edit.png), enter the server’s **WireGuard I
 
 Connect your WireGuard tunnel separately. COSMOS tries the regular address first on each check. A DNS or connection failure allows one retry with the tunnel IP as the [OpenSSH HostName](https://man.openbsd.org/ssh_config.5#Hostname). The original alias still selects SSH settings. Check that your client trusts the tunnel destination. Authentication, signing and host-key failures stop the check. COSMOS never starts WireGuard or inspects the route taken by the OS.
 
-A green key and **WireGuard** under **Online** identify a successful fallback. Only one result counts. The profile stays encrypted. Once you save a WireGuard IP in either workspace, older versions cannot open that profile. Clear all fallback IPs to save in the previous format.
+A coral dragon followed by **Connected** means the last check succeeded on the fallback IP. Direct connections show **Online**. Only one result counts. The profile stays encrypted. Once you save a WireGuard IP in either workspace, older versions cannot open that profile. Clear all fallback IPs to save in the previous format.
 
 ### Reading the results
 

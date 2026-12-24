@@ -182,6 +182,10 @@ inline Color mix(Color a, Color b, float t) {
     return channel(0) | channel(8) | channel(16);
 }
 struct Canvas : Drawing {
+    void tunnelStatus(const Host &h, float x, float y, float width) {
+        icon(Dragon, x + 9, y, 18, wireguardColor);
+        text(h.status(), x + 22, y - 13, width - 22, 25, width < 94 ? 12.f : 13.5f, h.tint(), 500);
+    }
     void icon(Icon i, float x, float y, float d, Color col, float weight = 1.75f) {
         if (i == None)
             return;
@@ -360,9 +364,18 @@ struct Canvas : Drawing {
             for (int n = 0; n < 4; n++)
                 line(4.f + n * 5, 20, 4.f + n * 5, 16.f - n * 4, col, 2.5f);
             break;
-        case Key:
-            o(8, 9, 5);
-            l({{12, 12}, {21, 21}, {22, 19}, {19, 17}, {20, 16}});
+        case Dragon:
+            // The eye winds opposite to the silhouette so both renderers leave it open.
+            path({{16, 5}, {14, 6}, {15, 8}, {18, 8.5f}, {17, 7}, {14, 6}, {16, 5},
+                  {18, 5.5f}, {19, 7}, {20.5f, 7.5f}, {21.5f, 7}, {22, 8}, {21, 10.5f},
+                  {20, 9.5f}, {18.5f, 9}, {17, 9}, {18, 10.5f}, {20, 11}, {17, 12},
+                  {16, 10.5f}, {14.5f, 10}, {11, 11}, {12, 9}, {10, 9.5f}, {8, 10.5f},
+                  {6, 12.5f}, {5, 15}, {5, 17}, {6, 19}, {7.5f, 20.5f}, {10, 21.5f},
+                  {13, 22}, {16, 21.5f}, {19, 20}, {21, 18.5f}, {23, 16}, {22, 19},
+                  {20, 21.5f}, {17, 23}, {14, 24}, {10, 24}, {7, 23}, {4, 21}, {2, 18},
+                  {1, 15}, {1.5f, 12}, {3, 9.5f}, {6, 7}, {3, 5.5f}, {9, 5.5f},
+                  {6, 4}, {2, 0}, {12, 4}, {11, 2}, {14, 3}},
+                 col);
             break;
         case Arch:
             path({{12, 1},

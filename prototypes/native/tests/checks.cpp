@@ -47,6 +47,12 @@ static void checkRoutes() {
         auto up = collectRoutes(h, task, nullptr, attempt);
         assert(calls == 2 && up.viaWireguard && up.address == h.address);
         assert(task == Task::Packages ? up.lastPackages != 0 : up.online() && up.history.size() == 1);
+        if (task != Task::Packages) {
+            assert(up.status() == L"Connected");
+            up.paused = true;
+            assert(up.status() == L"Paused");
+            up.paused = false;
+        }
         calls = 0;
         auto direct = collectRoutes(up, Task::Poll, nullptr, [&](const Host &target) {
             ++calls;
@@ -54,6 +60,7 @@ static void checkRoutes() {
             return ok;
         });
         assert(calls == 1 && direct.online() && !direct.viaWireguard);
+        assert(direct.status() == L"Online");
     }
     for (auto why : {L"Permission denied", L"Host key verification failed", L"signing failed",
                      L"REMOTE HOST IDENTIFICATION HAS CHANGED", L"unknown error"}) {

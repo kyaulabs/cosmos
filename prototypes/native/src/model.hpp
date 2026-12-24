@@ -100,7 +100,7 @@ enum Icon {
     Terminal,
     Clock,
     Network,
-    Key,
+    Dragon,
     Arch,
     Minus,
     Maximize,
@@ -145,7 +145,7 @@ struct Package {
 enum class State { Pending, Online, Offline, Access, Error };
 // A derived group never consumes one of the eight user group slots.
 constexpr int wireguardGroup = -1;
-constexpr Color wireguardColor = 0xf18fbb;
+constexpr Color wireguardColor = pink;
 struct Host {
     int id = 0, art = 0;
     wstring name, address, user, port, wireguard;
@@ -163,6 +163,7 @@ struct Host {
         return group == wireguardGroup ? !wireguard.empty() : groups.contains(group);
     }
     bool online() const { return state == State::Online && !paused; }
+    bool onWireguard() const { return online() && viaWireguard && !wireguard.empty(); }
     bool currentPackages() const { return online() && lastPackages && packageNote.empty(); }
     int healthy() const {
         int n = 0;
@@ -181,7 +182,7 @@ struct Host {
             return L"Paused";
         switch (state) {
         case State::Online:
-            return L"Online";
+            return onWireguard() ? L"Connected" : L"Online";
         case State::Offline:
             return L"Offline";
         case State::Access:
