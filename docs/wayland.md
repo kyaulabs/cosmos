@@ -27,7 +27,15 @@ Plasma registers the COSMOS icon through its StatusNotifierWatcher. Hover over i
 
 A red dot means a server is unreachable. Yellow means a check needs attention. Click the icon to reopen the window or right-click for controls, including Exit. Plasma controls banner delivery. A virtual compositor test covers window presentation. Check tray visibility, notifications and fractional scaling on your own desktop.
 
-COSMOS stores both inventories and preferences in `$XDG_CONFIG_HOME/cosmos/profile.cosmos` or `~/.config/cosmos/profile.cosmos`. The directory uses mode `0700` and the file uses `0600`. The profile is unencrypted. Keep it private and use disk encryption if you need protection at rest. Each desktop has its own file format. COSMOS keeps keys, PINs, check responses and history out of the profile.
+## Local profile
+
+COSMOS stores both inventories and preferences in `$XDG_CONFIG_HOME/cosmos/profile.cosmos` or `~/.config/cosmos/profile.cosmos`. The directory uses mode `0700` and the file uses `0600`. SSH keys, PINs, check responses and history stay out of the file.
+
+The Linux build uses libsystemd to reach the local [systemd credentials service](https://man.archlinux.org/man/systemd-creds.1.en). User-scoped encryption binds the file to the current account and installation. Keep it private. Processes running as you or with sufficient privileges can still access the data. A copy of the file alone may be unusable after a reinstall.
+
+On first open, COSMOS validates profiles from v0.0.3 and v0.0.4, encrypts them and checks that the encrypted data decrypts correctly before replacing the old file. Those older builds cannot reopen the upgraded file. Existing backups and snapshots may still contain plaintext.
+
+If you see **Profile locked**, check that the original account and system are in use and that `systemd-creds.socket` is available, then restart COSMOS. A failed open leaves the profile untouched and starts a temporary Demo session. If encryption fails during a save, COSMOS keeps the previous file and warns that changes are unsaved. It never writes a plaintext fallback.
 
 ## Build and test
 

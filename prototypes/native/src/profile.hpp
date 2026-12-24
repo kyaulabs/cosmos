@@ -9,6 +9,8 @@
 #include <sys/stat.h>
 #include <sys/file.h>
 #include <fcntl.h>
+#include <systemd/sd-varlink.h>
+#include <systemd/sd-id128.h>
 #endif
 #include <cstring>
 #include <span>

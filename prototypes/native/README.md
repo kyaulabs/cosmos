@@ -22,7 +22,7 @@ Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on t
 
 ## Local profile
 
-On Arch Linux, COSMOS saves an unencrypted, owner-only file in the [XDG configuration directory](../../docs/wayland.md). The Windows and Linux profiles are separate.
+On Arch Linux, COSMOS saves an encrypted, owner-only file in the [XDG configuration directory](../../docs/wayland.md#local-profile). The systemd credentials service protects it for your local account. Profiles from Linux v0.0.3 and v0.0.4 upgrade on first open. Those releases cannot read the encrypted format. Windows and Linux profiles are separate.
 
 On Windows, COSMOS saves both inventories separately in `%LOCALAPPDATA%\COSMOS\profile.cosmos`. Windows [Data Protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) encrypts the contents for your account. Treat this file as private. Never attach it to an issue or include it in a build.
 

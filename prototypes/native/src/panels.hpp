@@ -495,9 +495,14 @@ inline void App::render() {
         fill(at(x, H - 74, 386, 46), 0x282540, 9);
         outline(at(x, H - 74, 386, 46), 0x584c89, 9);
         icon(warning ? Warning : CheckCircle, x + 24, H - 51, 19, warning ? gold : mint);
-        text(storage.blocked   ? L"Profile unavailable. Changes are temporary."
-             : storage.unsaved ? L"Unsaved changes. Check local storage."
-                               : notice,
-             x + 44, H - 75, 332, 46, 14, white, 500);
+        wstring message = storage.blocked   ? L"Profile unavailable. Changes are temporary."
+                          : storage.unsaved ? L"Unsaved changes. Check local storage."
+                                            : notice;
+#ifndef _WIN32
+        if (storage.protectionFailed)
+            message = storage.blocked ? L"Profile locked. Changes are temporary."
+                                      : L"Encryption unavailable. Changes not saved.";
+#endif
+        text(message, x + 44, H - 75, 332, 46, 14, white, 500);
     }
 }
