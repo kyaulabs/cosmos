@@ -89,7 +89,7 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
         return hi * 1000000000 + in.number(999999999);
     };
     try {
-        auto version = in.number(observationFormat, initialFormat);
+        int version = in.number(observationFormat, initialFormat);
         Fleet restored = real;
         std::set<int> seen;
         for (int i = in.number(maxHosts); i; --i) {
@@ -116,13 +116,13 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
             h.lastPackages = stamp();
             h.packageAttempt = stamp();
             // In v0.0.9 every successful poll collected the extended checks.
-            h.securityAttempt = version >= intervalFormat ? stamp() :
+            h.securityAttempt = version >= int(intervalFormat) ? stamp() :
                                 version == protectionFormat ? h.lastGood : 0;
             h.state = State(in.number(int(State::Error)));
             h.elapsed = in.number(86400000);
             h.viaWireguard = in.flag();
             h.protection = {};
-            if (version >= protectionFormat)
+            if (version >= int(protectionFormat))
                 for (int k = 0; k < Protection::Count; ++k)
                     h.protection.values[k] = in.number(Protection::maxValue[k] + 1) - 1;
             h.os = in.string(1024);
@@ -152,7 +152,7 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
                 h.sshEvents.push_back({time, kind == 1 ? L"Failed login" : kind == 2 ? L"Invalid user" : L"Attempt limit",
                                        ip, when});
             }
-            if (version >= observationFormat) {
+            if (version >= int(observationFormat)) {
                 for (auto &value : h.protection.observed)
                     value = in.number(1000000) - 1;
                 if (h.protection.observed != Protection::missing)
