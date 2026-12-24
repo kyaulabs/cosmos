@@ -200,7 +200,7 @@ inline void App::inspector() {
     avatar(h.art, a + 28, 103, 66);
     float titleWidth = w - (h.onWireguard() ? 250 : 220);
     text(h.name, a + 76, 65, titleWidth, 40, 26, white, 600);
-    text(h.address, a + 77, 105, titleWidth + 10, 27, 13.5f, muted, 400, Start, true);
+    text(h.address, a + 77, 105, titleWidth + 10, 27, 13.5f, h.addressTint(false), 400, Start, true);
     if (h.onWireguard())
         tunnelStatus(h, end - 98, 95, 98);
     else {
@@ -228,10 +228,11 @@ inline void App::inspector() {
     info(L"Operating system", h.os);
     info(L"Running kernel", h.kernel);
     info(L"SSH destination",
-         (h.user.empty() ? L"" : h.user + L"@") + h.address + (h.port.empty() ? L"" : L"  ·  " + h.port));
+         (h.user.empty() ? L"" : h.user + L"@") + h.address + (h.port.empty() ? L"" : L"  ·  " + h.port),
+         h.wireguard.empty() ? white : h.addressTint(false));
     if (!h.wireguard.empty()) {
         bool active = h.onWireguard();
-        info(active ? L"WireGuard · active" : L"WireGuard fallback", h.wireguard, active ? mint : body);
+        info(active ? L"WireGuard · active" : L"WireGuard fallback", h.wireguard, h.addressTint(true));
     }
     info(L"Last successful check", h.lastGood ? age(h.lastGood) : L"Never");
     y += 12;
@@ -336,7 +337,7 @@ inline void App::dialog() {
         edit(3, L"SSH user", a, y + 190, 174, L"From SSH config");
         edit(4, L"Port", a + 190, y + 190, 92, L"Default");
         edit(7, L"WireGuard IP  ·  optional", a + 298, y + 190, 282, L"Fallback if unreachable");
-        icon(Dragon, end - 12, y + 201, 17, wireguardColor);
+        icon(SpiralGate, end - 12, y + 201, 17, wireguardColor);
         text(L"Groups", a, y + 278, 200, 22, 14, body, 600);
         if (!trim(inputs[7].value).empty())
             text(L"WireGuard group added automatically", a + 165, y + 278, 415, 22, 13,

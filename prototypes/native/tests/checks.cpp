@@ -49,8 +49,10 @@ static void checkRoutes() {
         assert(task == Task::Packages ? up.lastPackages != 0 : up.online() && up.history.size() == 1);
         if (task != Task::Packages) {
             assert(up.status() == L"Connected");
+            assert(up.addressTint(true) == wireguardColor && up.addressTint(false) == unreachableAddress);
             up.paused = true;
             assert(up.status() == L"Paused");
+            assert(up.addressTint(true) == muted && up.addressTint(false) == muted);
             up.paused = false;
         }
         calls = 0;
@@ -61,6 +63,9 @@ static void checkRoutes() {
         });
         assert(calls == 1 && direct.online() && !direct.viaWireguard);
         assert(direct.status() == L"Online");
+        assert(direct.addressTint(false) == wireguardColor && direct.addressTint(true) == body);
+        direct.wireguard.clear();
+        assert(direct.addressTint(false) == muted);
     }
     for (auto why : {L"Permission denied", L"Host key verification failed", L"signing failed",
                      L"REMOTE HOST IDENTIFICATION HAS CHANGED", L"unknown error"}) {
@@ -79,12 +84,19 @@ static void checkRoutes() {
     };
     auto down = collectRoutes(h, Task::Poll, stop, timeout);
     assert(calls == 2 && down.state == State::Offline && down.history.size() == 1);
+    assert(down.addressTint(true) == unreachableAddress && down.addressTint(false) == unreachableAddress);
     calls = 0;
     collectRoutes(h, Task::Poll, stop, [&](const Host &target) {
         *stop = true;
         return timeout(target);
     });
     assert(calls == 1);
+    h.address = L"home.invalid";
+    mockCheck(h);
+    assert(h.onWireguard());
+    h.address = L"home.example.test";
+    mockCheck(h);
+    assert(h.online() && !h.onWireguard());
     h.wireguard.clear();
     calls = 0;
     collectRoutes(h, Task::Poll, nullptr, timeout);

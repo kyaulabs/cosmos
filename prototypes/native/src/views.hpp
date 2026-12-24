@@ -95,7 +95,7 @@ inline void App::sidebar() {
             fill(r, active ? 0x292443 : hover, 8);
         if (active)
             fill(at(14, y + 11, 3, 20), purple, 1.5f);
-        icon(ic, 37, y + 21, 19, active && ic != Dragon ? purple : c, 1.85f);
+        icon(ic, 37, y + 21, 19, active && ic != SpiralGate ? purple : c, 1.85f);
         text(s, 58, y - 1, railW - 78 - (n >= 0 ? 32 : 0), 42, 14.5f, active ? 0xc8baff : body,
              active ? 600 : 500);
         if (n >= 0) {
@@ -144,7 +144,7 @@ inline void App::sidebar() {
     int routes = 0;
     for (auto &h : fleet().hosts)
         routes += h.inGroup(wireguardGroup);
-    nav(gy, Dragon, L"WireGuard", groupId == wireguardGroup, wireguardColor,
+    nav(gy, SpiralGate, L"WireGuard", groupId == wireguardGroup, wireguardColor,
         [this] { go(Inventory, wireguardGroup); }, routes);
     line(20, H - 72.5f, railW - 20, H - 72.5f, border);
     nav(H - 57, Settings, L"Settings", page == Preferences, muted, [this] { go(Preferences); });
@@ -407,9 +407,10 @@ inline void App::list(float top) {
             bool dual = !h.wireguard.empty();
             float tx = col(0) + 46, tw = .211f * u - 51;
             text(h.name, tx, m - (dual ? 29 : 21), tw, 22, 15, white, 600);
-            text(h.address, tx, m + (dual ? -8 : 1), tw, 19, 12.3f, muted, 400, Start, true);
+            text(h.address, tx, m + (dual ? -8 : 1), tw, 19, 12.3f,
+                 h.addressTint(false), 400, Start, true);
             if (dual)
-                text(h.wireguard, tx, m + 10, tw, 18, 12, h.onWireguard() ? mint : muted, 400, Start, true);
+                text(h.wireguard, tx, m + 10, tw, 18, 12, h.addressTint(true), 400, Start, true);
             float a = col(.211f);
             Color c = h.tint();
             if (h.onWireguard() && !h.busy)

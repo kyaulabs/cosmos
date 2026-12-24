@@ -100,7 +100,7 @@ enum Icon {
     Terminal,
     Clock,
     Network,
-    Dragon,
+    SpiralGate,
     Arch,
     Minus,
     Maximize,
@@ -145,7 +145,7 @@ struct Package {
 enum class State { Pending, Online, Offline, Access, Error };
 // A derived group never consumes one of the eight user group slots.
 constexpr int wireguardGroup = -1;
-constexpr Color wireguardColor = pink;
+constexpr Color wireguardColor = 0xbaa2ff, unreachableAddress = 0x787c89;
 struct Host {
     int id = 0, art = 0;
     wstring name, address, user, port, wireguard;
@@ -164,6 +164,16 @@ struct Host {
     }
     bool online() const { return state == State::Online && !paused; }
     bool onWireguard() const { return online() && viaWireguard && !wireguard.empty(); }
+    Color addressTint(bool tunnel) const {
+        if (wireguard.empty() || paused)
+            return muted;
+        if (!online())
+            return state == State::Offline ? unreachableAddress : muted;
+        if (tunnel == viaWireguard)
+            return wireguardColor;
+        // A successful first attempt leaves the fallback untested.
+        return tunnel ? body : unreachableAddress;
+    }
     bool currentPackages() const { return online() && lastPackages && packageNote.empty(); }
     int healthy() const {
         int n = 0;
@@ -365,11 +375,10 @@ inline wstring validate(Host &h, const Fleet &f) {
 inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
     h.checked = h.lastGood = h.lastPackages = h.packageAttempt = now();
     h.state = State::Online;
-    if (h.address.ends_with(L".invalid")) {
-        h.viaWireguard = !h.wireguard.empty();
-        if (!h.viaWireguard)
-            h.state = State::Offline;
-    }
+    bool unreachable = h.address.ends_with(L".invalid");
+    h.viaWireguard = unreachable && !h.wireguard.empty();
+    if (unreachable && !h.viaWireguard)
+        h.state = State::Offline;
     h.os = L"Arch Linux";
     if (h.kernel.empty())
         h.kernel = L"6.12.4-arch1-1";
