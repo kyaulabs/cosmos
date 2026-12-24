@@ -121,8 +121,14 @@ struct Group {
 };
 struct Unit {
     wstring name, load, active, sub;
-    bool good() const { return load == L"loaded" && active == L"active"; }
-    bool issue() const { return load == L"loaded" && (active == L"inactive" || active == L"failed"); }
+    enum class Completion { Standard, Loaded, Failed, Unknown };
+    Completion completion = Completion::Standard;
+    wstring detail() const { return completion == Completion::Loaded ? L"exit 0" : sub; }
+    bool good() const { return load == L"loaded" && (active == L"active" || completion == Completion::Loaded); }
+    bool issue() const {
+        return load == L"loaded" && (active == L"failed" || completion == Completion::Failed ||
+                                     (active == L"inactive" && completion == Completion::Standard));
+    }
     wstring status() const {
         if (load == L"not-found")
             return L"Not installed";
@@ -130,6 +136,12 @@ struct Unit {
             return L"Unknown";
         if (load != L"loaded")
             return load;
+        if (completion == Completion::Loaded)
+            return L"Loaded";
+        if (completion == Completion::Failed)
+            return L"Failed";
+        if (completion == Completion::Unknown || active.empty())
+            return L"Unknown";
         if (active == L"active")
             return sub == L"running" ? L"Running" : L"Active";
         if (active == L"inactive")
@@ -237,6 +249,7 @@ struct Fleet {
     }
 };
 const wstring defaultWatch = L"sshd, nftables, unbound, nginx, mariadb, postgresql, docker";
+constexpr std::array serviceIntervals{300, 600, 900, 1800};
 struct Prefs {
 #ifdef _WIN32
     wstring root = L"C:\\msys64";
@@ -245,7 +258,7 @@ struct Prefs {
     wstring root = L"/bin/ssh";
 #endif
     bool fish = true;
-    int seconds = 60;
+    int seconds = serviceIntervals.front();
 };
 #ifdef _WIN32
 inline wstring sshPath(const Prefs &p) {
@@ -384,11 +397,11 @@ inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
         h.kernel = L"6.12.4-arch1-1";
     h.units.clear();
     for (auto &n : h.watch) {
-        Unit u = {n, L"loaded", L"active", n == L"nftables" ? L"exited" : L"running"};
-        if (n == issue) {
-            u.active = L"failed";
-            u.sub = L"failed";
-        }
+        Unit u = {n, L"loaded", L"active", L"running"};
+        if (n == issue)
+            u = {n, L"loaded", L"failed", L"failed"};
+        else if (n == L"nftables")
+            u = {n, L"loaded", L"inactive", L"dead", Unit::Completion::Loaded};
         h.units.push_back(u);
     }
     static const Package examples[] = {{L"linux", L"6.12.4.arch1-1", L"6.12.5.arch1-1"},

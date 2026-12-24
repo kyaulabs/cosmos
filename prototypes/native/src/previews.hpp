@@ -28,8 +28,10 @@ inline void previews(App &app) {
     app.setOverlay(TrayOptions);
     app.preview(L"preview/tray.png");
     app.go(Services);
+    app.sort = 2;
     app.preview(L"preview/services.png");
     app.go(Updates);
+    app.sort = 0;
     app.preview(L"preview/updates.png");
     app.go(Inventory);
     app.hostForm();

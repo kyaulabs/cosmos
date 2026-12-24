@@ -69,15 +69,11 @@ inline void App::settings() {
     icon(Pulse, a + 11, y + 34, 23, cyan);
     text(L"Monitoring", a + 37, y + 16, w - 80, 34, 19, white, 600);
     text(L"SSH and service checks", a, y + 63, 320, 28, 14, body, 600);
-    float b = x + w - 358;
-    for (int n : {30, 60, 300}) {
-        action(
-            b, y + 57, 102,
-            n == 30   ? L"30 sec"
-            : n == 60 ? L"1 min"
-                      : L"5 min",
-            None, [this, n] { proposed.seconds = n; }, proposed.seconds == n ? 3 : 0);
-        b += 115;
+    float b = x + w - 26 - (100.f * serviceIntervals.size() - 10);
+    for (int n : serviceIntervals) {
+        action(b, y + 57, 90, to_wstring(n / 60) + L" min", None,
+               [this, n] { proposed.seconds = n; }, proposed.seconds == n ? 3 : 0);
+        b += 100;
     }
     line(a, y + 112.5f, x + w - 26, y + 112.5f, border);
     text(L"Arch repository updates", a, y + 124, 330, 32, 14, body, 600);

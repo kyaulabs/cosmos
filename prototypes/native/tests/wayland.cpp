@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 #include <sys/un.h>
 #include "server_edits.hpp"
+#include "lists.hpp"
 
 static void checkWordNavigation() {
     App app;
@@ -322,6 +323,8 @@ int main() {
             app.invoke(id);
             render();
         };
+        checkLists(app, render);
+        checkIntervals();
         render();
         click(85, 166);
         assert(app.page == Inventory);
@@ -397,7 +400,9 @@ esac
         app.checkPath(false);
         assert(app.okPath && app.prefs.root == L"/bin/ssh");
         click(443, 382);
+        click(app.W - 203, 534);
         click(1340, 78);
+        assert(app.prefs.seconds == 900);
         assert(!app.prefs.fish && app.okPath && app.prefs.root == client);
         for (bool fish : {false, true}) {
             auto prefs = app.prefs;
@@ -437,7 +442,7 @@ esac
     {
         App app;
         assert(app.openProfile(dir) && app.live && !app.prefs.fish && app.real.hosts.empty());
-        assert(app.prefs.root == client);
+        assert(app.prefs.root == client && app.prefs.seconds == 900);
         assert(unlink(utf8(client).c_str()) == 0);
         assert(!toolsReady(app.prefs));
         assert(app.demo.hosts.front().name == L"fixture Ω" && app.demo.hosts.front().paused);

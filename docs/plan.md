@@ -53,7 +53,7 @@ For the design review, try one small window and one maximized window. Compare ho
 | Check | Prototype cadence and limits | Interpretation |
 | --- | --- | --- |
 | Add or change address | 5 s connect timeout, 15 s per path | Require the SSH command marker and Linux kernel response before accepting the record. |
-| Identity and services | Every 60 s by default, 30 s or 5 min selectable, 20 s per path | Collect kernel release, OS name and systemd properties in one session. |
+| Identity and services | Every 5 min by default, also 10, 15 or 30 min, 20 s per path | Collect kernel release, OS name and systemd properties in one session. |
 | Arch repositories | Initially and hourly, 60 s per path | Compare installed and available package versions. Preserve the last good snapshot on error. |
 | Manual refresh | Requested on demand | Queue a new health and package check. Skip paused hosts. |
 
@@ -76,6 +76,8 @@ For release, retain separate attempt and successful timestamps for each collecto
 ### Systemd
 
 Use the properties returned by [systemctl show](https://man.archlinux.org/man/systemctl.1.en) for machine-readable state. Associate each unit by `Id`, recording `LoadState`, `ActiveState` and `SubState`. Count active units including active/exited. Keep inactive and failed distinguishable. Show not-found separately and exclude those entries from the installed-service ratio. A successful systemd status alone cannot establish that DNS, HTTP or SQL requests work.
+
+For an inactive `nftables.service` with `Type=oneshot` and `RemainAfterExit=no`, require a successful result, a normal exit with status zero and a completed execution this boot before counting it as **Loaded**. Missing execution evidence gives **Unknown**. Zero start and exit times mean **Inactive**. This unprivileged check reports the loader’s last result. It cannot detect later rule changes or inspect traffic.
 
 ### Packages
 
