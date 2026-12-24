@@ -31,6 +31,7 @@ The [default view](../prototypes/native/preview/overview.png) gives each server 
 | Overview | Can I leave the fleet alone? | Compare counts, status, service ratios and the last 36 checks. Select an issue count to narrow the list. |
 | Servers | Which machines belong together? | Filter by a group, search by host or unit, sort and inspect. |
 | [Details](../prototypes/native/preview/server.png) | Is the machine unreachable, or did a unit fail? | Compare SSH state, last success, running kernel, services and package versions in one drawer. |
+| [Security](../prototypes/native/preview/security.png) | What needs review across the fleet? | Select a server to open its report. Compare protection checks and inspect recent SSH activity. |
 | [Services](../prototypes/native/preview/services.png) | Where is a specific unit unhealthy? | Search for nginx, then filter by issues. Verify that uninstalled optional units stay separate. |
 | [Updates](../prototypes/native/preview/updates.png) | Which installed versions have upgrades? | Search for a package across machines and inspect the destination version. |
 | [Settings](../prototypes/native/preview/settings.png) | Which tools will run and how often? | Select the root and shell, validate paths, change cadence and compare artwork. |
@@ -53,6 +54,7 @@ For the design review, try one small window and one maximized window. Compare ho
 | Check | Prototype cadence and limits | Interpretation |
 | --- | --- | --- |
 | Add or change address | 5 s connect timeout, 15 s per path | Require the SSH command marker and Linux kernel response before accepting the record. |
+| Protection checks | With service checks | Collect eight read-only results and the 24-hour SSH summary. Cache results locally and show unavailable or stale checks separately. |
 | Identity and services | Every 5 min by default, also 10, 15 or 30 min, 20 s per path | Collect kernel release, OS name and systemd properties in one session. |
 | Arch repositories and AUR | Initially and every 1, 3, 6 (default), 12, 24 or 168 hours, 60 s per path | Compare installed and available package versions. Preserve the last good snapshot on error. |
 | Manual refresh | Requested on demand | Queue a new health and package check. Skip paused hosts. |
