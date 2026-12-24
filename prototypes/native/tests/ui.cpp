@@ -3,6 +3,7 @@
 #include <cstdio>
 #include "profile.hpp"
 #include "server_edits.hpp"
+#include "lists.hpp"
 
 static void checkTrayMenu(App &app, bool preview) {
     TrayMenu menu;
@@ -149,6 +150,8 @@ int main(int argc, char **argv) {
             SetWindowTextW(app.inputs[i].h, s);
             assert(app.inputs[i].value == s);
         };
+        checkLists(app, render);
+        checkIntervals();
         render();
         click(85, 166);
         assert(app.page == Inventory);
@@ -271,7 +274,7 @@ int main(int argc, char **argv) {
             App reopened;
             assert(app.okPath && reopened.openProfile(scratch.dir));
             assert(reopened.prefs.root == scratch.dir && !reopened.prefs.fish &&
-                   reopened.prefs.seconds == 300);
+                   reopened.prefs.seconds == 1800);
         }
         assert(DeleteFileW((bin + L"\\ssh.exe").c_str()) && DeleteFileW((bin + L"\\bash.exe").c_str()));
         assert(RemoveDirectoryW(bin.c_str()) && RemoveDirectoryW(usr.c_str()));

@@ -1,6 +1,7 @@
 #pragma once
 #include "app.hpp"
 #include "version.h"
+#include <string_view>
 
 inline void App::action(float x, float y, float w, const wstring &label, Icon symbol, Action fn, int style,
                         float h) {
@@ -256,6 +257,40 @@ inline void App::summary(float top) {
         });
     }
 }
+// Compare numeric runs without converting them to a fixed-width integer.
+inline bool versionLess(std::wstring_view a, std::wstring_view b) {
+    auto digits = [](std::wstring_view &s) {
+        auto part = s.substr(0, s.find_first_not_of(L"0123456789"));
+        s.remove_prefix(part.size());
+        while (!part.empty() && part.front() == L'0')
+            part.remove_prefix(1);
+        return part;
+    };
+    auto epoch = [&](std::wstring_view &s) {
+        auto rest = s, n = digits(rest);
+        if (rest.empty() || rest.front() != L':')
+            return std::wstring_view{};
+        s = rest.substr(1);
+        return n;
+    };
+    auto lhs = epoch(a), rhs = epoch(b);
+    if (lhs != rhs)
+        return lhs.size() != rhs.size() ? lhs.size() < rhs.size() : lhs < rhs;
+    while (!a.empty() && !b.empty()) {
+        if (a.front() >= L'0' && a.front() <= L'9' && b.front() >= L'0' && b.front() <= L'9') {
+            lhs = digits(a);
+            rhs = digits(b);
+            if (lhs != rhs)
+                return lhs.size() != rhs.size() ? lhs.size() < rhs.size() : lhs < rhs;
+        } else {
+            if (a.front() != b.front())
+                return a.front() < b.front();
+            a.remove_prefix(1);
+            b.remove_prefix(1);
+        }
+    }
+    return a.empty() && !b.empty();
+}
 inline void App::list(float top) {
     struct Row {
         Host *h;
@@ -300,10 +335,39 @@ inline void App::list(float top) {
                     rows.push_back({&h, i});
             }
     }
-    if (hosts && sort >= 0)
+    if (sort >= 0)
         std::stable_sort(rows.begin(), rows.end(), [&](Row a, Row b) {
-            auto &l = *(reverse ? b.h : a.h);
-            auto &r = *(reverse ? a.h : b.h);
+            if (reverse)
+                std::swap(a, b);
+            const auto &l = *a.h, &r = *b.h;
+            if (!hosts && sort == 1)
+                return lower(l.name) < lower(r.name);
+            if (page == Services) {
+                auto &u = l.units[a.item], &v = r.units[b.item];
+                switch (sort) {
+                case 0:
+                    return lower(u.name) < lower(v.name);
+                case 2:
+                    return (l.online() ? u.status() : L"Stale") < (r.online() ? v.status() : L"Stale");
+                case 3:
+                    return u.detail() < v.detail();
+                default:
+                    return l.lastGood > r.lastGood;
+                }
+            }
+            if (page == Updates) {
+                auto &p = l.packages[a.item], &q = r.packages[b.item];
+                switch (sort) {
+                case 0:
+                    return lower(p.name) < lower(q.name);
+                case 2:
+                    return versionLess(p.from, q.from);
+                case 3:
+                    return versionLess(p.to, q.to);
+                default:
+                    return l.lastPackages > r.lastPackages;
+                }
+            }
             switch (sort) {
             case 0:
                 return lower(l.name) < lower(r.name);
@@ -368,15 +432,15 @@ inline void App::list(float top) {
     auto col = [&](float f) { return x + 21 + u * f; };
     auto label = [&](wstring s, float a, float b, int k) {
         float xx = col(a), ww = (b - a) * u;
-        if (hosts && sort == k)
+        auto rect = at(xx, head, ww, 38);
+        if (sort == k)
             s += reverse ? L"  ↓" : L"  ↑";
-        text(s, xx, head - 1, ww - 3, 38, 11.5f, hosts && sort == k ? purple : muted, 600);
-        if (hosts)
-            hit(at(xx, head, ww, 38), [this, k] {
-                reverse = sort == k ? !reverse : false;
-                sort = k;
-                scroll = 0;
-            });
+        text(s, xx, head - 1, ww - 3, 38, 11.5f, sort == k ? purple : hot(rect) ? white : muted, 600);
+        hit(rect, [this, k] {
+            reverse = sort == k && !reverse;
+            sort = k;
+            scroll = 0;
+        });
     };
     if (hosts) {
         label(L"SERVER", 0, .211f, 0);
@@ -389,10 +453,10 @@ inline void App::list(float top) {
     } else {
         bool sv = page == Services;
         label(sv ? L"UNIT" : L"PACKAGE", 0, .258f, 0);
-        label(L"SERVER", .258f, .47f, 0);
-        label(sv ? L"STATE" : L"INSTALLED", .47f, .667f, 0);
-        label(sv ? L"SUBSTATE" : L"AVAILABLE", .667f, .86f, 0);
-        label(L"CHECKED", .86f, 1, 0);
+        label(L"SERVER", .258f, .47f, 1);
+        label(sv ? L"STATE" : L"INSTALLED", .47f, .667f, 2);
+        label(sv ? L"SUBSTATE" : L"AVAILABLE", .667f, .86f, 3);
+        label(L"CHECKED", .86f, 1, 4);
     }
     for (int j = scroll; j < int(rows.size()) && j < scroll + capacity; j++) {
         auto &h = *rows[j].h;
@@ -487,8 +551,7 @@ inline void App::list(float top) {
                 circle(col(.47f) + 4, m, 3.5f, c);
                 text(h.online() ? s.status() : L"Stale", col(.47f) + 17, m - 13, .197f * u - 17, 25, 14, c,
                      500);
-                text(s.completion == Unit::Completion::Loaded ? L"exit 0" : s.sub,
-                     col(.667f), m - 13, .193f * u, 26, 13, body, 400, Start, true);
+                text(s.detail(), col(.667f), m - 13, .193f * u, 26, 13, body, 400, Start, true);
             } else {
                 auto &p = h.packages[i];
                 icon(Box, col(0) + 9, m, 17, purple);

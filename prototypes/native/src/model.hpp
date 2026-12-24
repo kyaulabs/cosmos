@@ -123,6 +123,7 @@ struct Unit {
     wstring name, load, active, sub;
     enum class Completion { Standard, Loaded, Failed, Unknown };
     Completion completion = Completion::Standard;
+    wstring detail() const { return completion == Completion::Loaded ? L"exit 0" : sub; }
     bool good() const { return load == L"loaded" && (active == L"active" || completion == Completion::Loaded); }
     bool issue() const {
         return load == L"loaded" && (active == L"failed" || completion == Completion::Failed ||
@@ -248,6 +249,7 @@ struct Fleet {
     }
 };
 const wstring defaultWatch = L"sshd, nftables, unbound, nginx, mariadb, postgresql, docker";
+constexpr std::array serviceIntervals{300, 600, 900, 1800};
 struct Prefs {
 #ifdef _WIN32
     wstring root = L"C:\\msys64";
@@ -256,7 +258,7 @@ struct Prefs {
     wstring root = L"/bin/ssh";
 #endif
     bool fish = true;
-    int seconds = 60;
+    int seconds = serviceIntervals.front();
 };
 #ifdef _WIN32
 inline wstring sshPath(const Prefs &p) {
