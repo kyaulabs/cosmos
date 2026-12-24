@@ -1,5 +1,6 @@
 #pragma once
 #include "views.hpp"
+#include "security.hpp"
 #ifndef _WIN32
 #include "wayland/desktop.hpp"
 #endif
@@ -245,6 +246,32 @@ inline void App::inspector() {
         circle(end - 78, 95, 4, h.tint());
         text(h.status(), end - 65, 82, 65, 25, 14, h.tint(), 600);
     }
+    auto tabs = [&](float top) {
+        const wstring names[] = {
+            L"Services  " + to_wstring(h.watch.size()),
+            L"Updates  " + (h.currentPackages() ? to_wstring(h.packages.size()) : L"—"),
+            L"SSH activity  " + (h.journalAvailable ? to_wstring(h.sshEvents.size()) +
+                                                   (h.journalLimited ? L"+" : L"") : L"—"),
+            L"Security"};
+        constexpr Icon icons[] = {Pulse, Box, Terminal, Shield};
+        constexpr int stops[] = {0, 110, 230, 380, 480};
+        line(a, top + 45, end, top + 45, border);
+        for (int i = 0; i < 4; ++i) {
+            float x = a + stops[i], width = float(stops[i + 1] - stops[i]);
+            auto r = at(x, top, width, 44);
+            Color tint = i == section ? purple : hot(r) ? white : muted;
+            icon(icons[i], x + 10, top + 21, 18, tint, 2);
+            text(names[i], x + 24, top, width - 25, 41, 13.5f, tint, 600);
+            hit(r, [this, i] { section = i; detailScroll = 0; });
+            if (i == section)
+                fill(at(x, top + 43, width - 9, 3), purple, 1);
+        }
+    };
+    if (section == 3) {
+        tabs(144);
+        securityPanel(h, 208);
+        return;
+    }
     action(a, 151, 122, L"Refresh", Refresh, [this] { refresh(selected); });
     action(a + 132, 151, 118, h.paused ? L"Resume" : L"Pause", h.paused ? Play : Pause,
            [this] { togglePause(selected); });
@@ -279,22 +306,7 @@ inline void App::inspector() {
              w - 56, 30, 13, gold);
         y += 38;
     }
-    const wstring tabs[] = {
-        L"Services  " + to_wstring(h.watch.size()),
-        L"Updates  " + (h.currentPackages() ? to_wstring(h.packages.size()) : L"—"),
-        L"SSH activity  " + (h.journalAvailable ? to_wstring(h.sshEvents.size()) +
-                                                  (h.journalLimited ? L"+" : L"") : L"—")};
-    for (int i = 0; i < 3; i++) {
-        auto r = at(a + i * 158, y, 157, 44);
-        text(tabs[i], r.left, r.top, 157, 41, 16, i == section ? purple : muted, 600);
-        hit(r, [this, i] {
-            section = i;
-            detailScroll = 0;
-        });
-        if (i == section)
-            fill(at(r.left, y + 42, 108, 2), purple, 1);
-    }
-    line(a, y + 45, end, y + 45, border);
+    tabs(y);
     y += 57;
     if (section == 2) {
         text(!h.online() ? L"Last known SSH activity   ·   UTC"
@@ -514,7 +526,12 @@ inline void App::render() {
     header();
     if (page == Preferences)
         settings();
-    else {
+    else if (page == Security) {
+        if (auto *h = fleet().get(reportId))
+            securityReport(*h);
+        else
+            securityFleet();
+    } else {
         float top = H < 800 ? 109.f : 126.f;
         if (page == Dashboard) {
             summary(top);

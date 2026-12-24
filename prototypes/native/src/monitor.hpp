@@ -35,6 +35,8 @@ constexpr auto journalQuery =
     L"for (i=NF-2;i>=4;i--) if ($i~/^from$/ && $(i+1)~/^[a-fA-F0-9:.]+$/) break; "
     L"if (k && i>=4 && $1~/^[0-9T:+-]+$/) print $1,k,$(i+1); else print 0}'";
 
+#include "protection.hpp"
+
 // Construct the same argument vector on both systems. No user field is shell source.
 inline vector<wstring> sshArguments(const Host &h, Task task) {
     vector<wstring> args{L"-nT"};
@@ -70,16 +72,15 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
         cmd += L"; sh -c 'if command -v paru >/dev/null; then echo COSMOS_HELPER=paru; "
                L"elif command -v yay >/dev/null; then echo COSMOS_HELPER=yay; "
                L"else echo COSMOS_HELPER=none; fi'";
-        if (task == Task::Poll && !h.watch.empty()) {
-            cmd +=
-                L"; env LC_ALL=C systemctl show --no-pager -p Id -p LoadState -p ActiveState -p SubState";
-            if (std::find(h.watch.begin(), h.watch.end(), L"nftables") != h.watch.end())
-                cmd += L" -p Type -p RemainAfterExit -p Result -p ExecMainCode -p ExecMainStatus"
-                       L" -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic";
-            for (auto &s : h.watch)
-                cmd += L" " + s + L".service";
-        }
         if (task == Task::Poll) {
+            cmd += L"; env LC_ALL=C systemctl show --no-pager -p Id -p LoadState -p ActiveState -p SubState"
+                   L" -p Type -p RemainAfterExit -p Result -p ExecMainCode -p ExecMainStatus"
+                   L" -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic nftables.service";
+            for (auto &s : h.watch)
+                if (s != L"nftables")
+                    cmd += L" " + s + L".service";
+            cmd += L"; ";
+            cmd += protectionQuery;
             cmd += L"; ";
             cmd += journalQuery;
         }
@@ -384,12 +385,14 @@ inline bool parse(Host &h, Task task, const Result &r) {
     }
     if (task == Task::Poll) {
         parseJournal(h, lines);
+        auto &firewall = byName[L"nftables"];
+        if (firewall.load == L"loaded" && firewall.active == L"inactive")
+            firewall.completion = nftablesCompletion(nftables);
+        h.protection = parseProtection(lines, firewall);
         h.units.clear();
         for (auto &n : h.watch) {
             auto &v = byName[n];
             v.name = n;
-            if (n == L"nftables" && v.load == L"loaded" && v.active == L"inactive")
-                v.completion = nftablesCompletion(nftables);
             h.units.push_back(v);
         }
         if (!h.watch.empty() && byName[h.watch.front()].load.empty())

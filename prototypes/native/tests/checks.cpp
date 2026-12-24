@@ -40,7 +40,16 @@ static void checkNftables() {
     assert(command.find(L"ExecMainStartTimestampMonotonic") != wstring::npos);
     assert(command.find(L"sudo") == wstring::npos && command.find(L"nft ") == wstring::npos);
     h.watch = {L"sshd"};
-    assert(sshArguments(h, Task::Poll).back().find(L"ExecMain") == wstring::npos);
+    auto p = parseProtection({L"COSMOS_PROTECTION 2 3 7 1 1 1 12"}, loaded);
+    assert(p.attention() == 2 && p.unknown() == 0 && p[Protection::Loader] == 1);
+    p = parseProtection({L"COSMOS_PROTECTION -1 -1 4 9 broken 0 90"}, Unit{});
+    assert(p.attention() == 3 && p.unknown() == 5);
+    assert(parseProtection({}, Unit{}).unknown() == Protection::Count);
+    auto security = sshArguments(h, Task::Poll).back();
+    assert(security.find(L"COSMOS_PROTECTION") != wstring::npos);
+    assert(security.find(L"sudo") == wstring::npos);
+    assert(sshArguments(h, Task::Verify).back().find(L"COSMOS_PROTECTION") == wstring::npos);
+    assert(sshArguments(h, Task::Packages).back().find(L"COSMOS_PROTECTION") == wstring::npos);
 }
 
 static void checkJournal() {

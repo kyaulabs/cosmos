@@ -25,6 +25,12 @@ inline void previews(App &app) {
     app.preview(L"preview/server.png");
     app.showHost(3, 2);
     app.preview(L"preview/ssh-activity.png");
+    app.showHost(3, 3);
+    app.preview(L"preview/security-panel.png");
+    app.go(Security);
+    app.preview(L"preview/security.png");
+    app.showReport(3);
+    app.preview(L"preview/security-report.png");
     app.go(Preferences);
     app.preview(L"preview/settings.png");
     app.transferForm();

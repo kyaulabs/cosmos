@@ -223,7 +223,7 @@ int main(int argc, char **argv) {
         assert(app.overlay == RemoveServer);
         click(app.W / 2 + 193, app.H / 2 + 77);
         assert(app.demo.hosts.size() == 8);
-        click(187, 333);
+        click(187, 380);
         assert(app.overlay == GroupForm);
         type(1, L"Lab");
         app.key(VK_RETURN);

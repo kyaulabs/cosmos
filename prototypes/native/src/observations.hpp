@@ -1,7 +1,7 @@
 #pragma once
 // Included inside profile. Observations are optional, encrypted separately from the
 // inventory and never read by the portable transfer or offline preview paths.
-constexpr uint32_t observationFormat = 0x434f5301;
+constexpr uint32_t initialFormat = 0x434f5301, observationFormat = initialFormat + 1;
 
 inline bool observations(Writer &out, const Fleet &real, Tick current) {
     out.portable = true; // Compact UTF-8 strings, including on systems with 32-bit wchar_t.
@@ -26,6 +26,8 @@ inline bool observations(Writer &out, const Fleet &real, Tick current) {
         out.number(uint32_t(h.state));
         out.number(h.elapsed);
         out.number(h.viaWireguard);
+        for (int value : h.protection.values)
+            out.number(value + 1);
         out.string(h.os);
         out.string(h.kernel);
         out.string(h.detectedHelper);
@@ -76,7 +78,7 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
         return hi * 1000000000 + in.number(999999999);
     };
     try {
-        in.number(observationFormat, observationFormat);
+        auto version = in.number(observationFormat, initialFormat);
         Fleet restored = real;
         std::set<int> seen;
         for (int i = in.number(maxHosts); i; --i) {
@@ -105,6 +107,10 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
             h.state = State(in.number(int(State::Error)));
             h.elapsed = in.number(86400000);
             h.viaWireguard = in.flag();
+            h.protection = {};
+            if (version == observationFormat)
+                for (int k = 0; k < Protection::Count; ++k)
+                    h.protection.values[k] = in.number(Protection::maxValue[k] + 1) - 1;
             h.os = in.string(1024);
             h.kernel = in.string(256);
             h.detectedHelper = in.string(4);

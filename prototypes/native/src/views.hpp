@@ -120,7 +120,7 @@ inline void App::sidebar() {
     };
     float step = H < 800 ? 43.f : 47.f;
     float start = H < 800 ? 82.f : 100.f;
-    float gy = start + step * 4 + 70;
+    float gy = start + step * 5 + 70;
     int groupCount = int(fleet().groups.size()) + 1;
     float gstep = min(44.f, (H - gy - 85) / groupCount);
     float bottom = gy + gstep * groupCount;
@@ -138,6 +138,7 @@ inline void App::sidebar() {
     nav(start + step, Server, L"Servers", page == Inventory && !groupId, muted, [this] { go(Inventory); });
     nav(start + step * 2, Pulse, L"Services", page == Services, muted, [this] { go(Services); });
     nav(start + step * 3, Box, L"Updates", page == Updates, muted, [this] { go(Updates); }, packageCount);
+    nav(start + step * 4, Shield, L"Security", page == Security, muted, [this] { go(Security); });
     line(22, gy - 52.5f, railW - 22, gy - 52.5f, border);
     text(L"SERVER GROUPS", 26, gy - 40, 146, 30, 11.5f, faint, 600);
     auto r = at(railW - 53, gy - 40, 32, 30);
@@ -178,7 +179,7 @@ inline wstring age(Tick t) {
 }
 inline void App::header() {
     float x = railW + margin, end = W - margin;
-    wstring title[] = {L"Overview", L"Servers", L"Services", L"Updates", L"Settings"};
+    wstring title[] = {L"Overview", L"Servers", L"Services", L"Updates", L"Settings", L"Security"};
     if (groupId)
         title[Inventory] = groupId == wireguardGroup ? L"WireGuard" : fleet().group(groupId)->name;
     float y = H < 800 ? 48.f : 58.f;
@@ -201,12 +202,18 @@ inline void App::header() {
         action(end - 128, y, 128, L"Edit group", Edit, [this] { groupForm(true); }, 0, 40);
         end -= 140;
     }
-    action(end - 40, y, 40, L"", Refresh, [this] { refresh(); }, 0, 40);
+    if (page == Security) {
+        action(end - 150, y, 150, L"Check now", Refresh, [this] { checkSecurity(); }, 1, 40);
+        end -= 160;
+    } else
+        action(end - 40, y, 40, L"", Refresh, [this] { refresh(); }, 0, 40);
     if (groupId || end - badgeX < 360)
         return;
     Tick last = 0;
     bool checking = false;
     for (auto &h : fleet().hosts) {
+        if (reportId && reportId != h.id)
+            continue;
         last = max(last, h.checked);
         checking |= h.busy;
     }
