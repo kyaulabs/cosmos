@@ -14,6 +14,7 @@ struct Tray {
     bool enabled = true, includeUpdates = true, installed = false;
     Badge shown = Badge::Clear;
     std::string tooltip;
+    bool menuEnabled = true;
     unsigned revision = 1;
     std::function<void(int)> action;
     ~Tray() { sd_bus_flush_close_unref(bus); }
@@ -166,19 +167,23 @@ struct Tray {
         subscribe();
         return true;
     }
-    void sync(const Fleet &fleet, bool live, bool force = false) {
+    void sync(const Fleet &fleet, bool force = false) {
         TraySummary summary(fleet, includeUpdates);
-        auto tip = utf8(summary.tip(live, enabled));
-        if (!force && tooltip == tip && shown == summary.badge)
-            return;
-        auto previous = shown;
-        shown = summary.badge;
-        tooltip = std::move(tip);
-        if (bus) {
-            if (previous != shown || force)
+        auto tip = utf8(summary.tooltipBody());
+        if (force || shown != summary.badge) {
+            shown = summary.badge;
+            if (bus)
                 sd_bus_emit_signal(bus, path, item, "NewIcon", "");
-            sd_bus_emit_signal(bus, path, item, "NewToolTip", "");
-            sd_bus_emit_signal(bus, "/Menu", menu, "LayoutUpdated", "ui", ++revision, 0);
+        }
+        if (force || tooltip != tip) {
+            tooltip = std::move(tip);
+            if (bus)
+                sd_bus_emit_signal(bus, path, item, "NewToolTip", "");
+        }
+        if (force || menuEnabled != enabled) {
+            menuEnabled = enabled;
+            if (bus)
+                sd_bus_emit_signal(bus, "/Menu", menu, "LayoutUpdated", "ui", ++revision, 0);
         }
     }
     void process() {

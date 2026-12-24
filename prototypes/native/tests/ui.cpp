@@ -169,6 +169,21 @@ int main(int argc, char **argv) {
         assert(app.overlay == Workspace);
         click(app.W / 2 + 163, app.H / 2 + 102);
         assert(app.live && app.fleet().hosts.empty());
+        Fleet fixture;
+        Host sample;
+        sample.state = State::Online;
+        sample.units.push_back({L"nginx", L"loaded", L"failed", L"failed"});
+        sample.lastPackages = 1;
+        sample.packages.resize(144);
+        fixture.hosts.push_back(sample);
+        if (TraySummary(fixture, true).tip() != L"COSMOS\nOnline: 1/1\nIssue: 1\nUpdates: 144") {
+            fputs("Unexpected Windows tray tooltip.\n", stderr);
+            return 1;
+        }
+        sample.paused = true;
+        fixture.hosts.push_back(sample);
+        assert(TraySummary(fixture, false).tip() ==
+               L"COSMOS\nOnline: 1/2 (1 paused)\nIssue: 1\nUpdates: 144");
         auto fleet = examples();
         assert(TraySummary(fleet, true).badge == Badge::Offline);
         auto &down = *fleet.get(6);
@@ -215,15 +230,15 @@ int main(int argc, char **argv) {
             auto &tray = app.tray;
             tray.owner = hwnd;
             tray.hinted = true;
-            tray.sync(app.demo, false, true);
+            tray.sync(app.demo, true);
             if (!tray.installed) {
                 puts("Explorer tray unavailable.");
                 return 2;
             }
             assert(tray.shown == Badge::Offline);
-            tray.sync(fleet, false);
+            tray.sync(fleet);
             assert(tray.shown == Badge::Attention);
-            tray.sync(app.real, true);
+            tray.sync(app.real);
             assert(tray.shown == Badge::Clear);
             SendMessageW(hwnd, WM_CLOSE, 0, 0);
             assert(IsWindow(hwnd) && !IsWindowVisible(hwnd) && tray.installed);

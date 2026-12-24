@@ -44,7 +44,7 @@ struct App : Canvas {
         repaint();
     }
     void hideToTray() {
-        tray.sync(fleet(), live, true);
+        tray.sync(fleet(), true);
         if (!tray.installed) {
             ShowWindow(window, SW_MINIMIZE);
             return;
@@ -103,7 +103,7 @@ struct App : Canvas {
     void toggleAlerts() {
         tray.enabled = !tray.enabled;
         persist();
-        tray.sync(fleet(), live);
+        tray.sync(fleet());
         repaint();
     }
     Page page = Dashboard;
@@ -381,7 +381,7 @@ struct App : Canvas {
     void update() {
         Tick t = now();
         if (t / 1000 != tick / 1000) {
-            tray.sync(fleet(), live);
+            tray.sync(fleet());
 #ifdef _WIN32
             if (window && IsWindowVisible(window))
 #endif
@@ -448,7 +448,7 @@ struct App : Canvas {
                     // A group can be deleted while a sample is in flight.
                     h.groups = target->groups;
                     *target = h;
-                    tray.sync(real, true);
+                    tray.sync(real);
                     if (tray.enabled && !message.empty())
                         tray.balloon(L"COSMOS · " + h.name, message);
                 }

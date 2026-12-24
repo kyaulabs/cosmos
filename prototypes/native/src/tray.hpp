@@ -38,12 +38,14 @@ struct TraySummary {
         else if (issues || (updates && countUpdates))
             badge = Badge::Attention;
     }
-    wstring tip(bool live, bool enabled) const {
-        return wstring(L"COSMOS   ·   ") + (live ? L"Live SSH" : L"Demo data") +
-               (enabled ? L"" : L"   ·   Muted") + L"\n" + to_wstring(online) + L"/" + to_wstring(total) +
-               L" online   ·   " + to_wstring(offline) + L" offline   ·   " + to_wstring(paused) +
-               L" paused\n" + to_wstring(issues) + L" issues   ·   " + to_wstring(updates) + L" updates";
+    wstring tooltipBody() const {
+        auto text = L"Online: " + to_wstring(online) + L"/" + to_wstring(total);
+        if (paused)
+            text += L" (" + to_wstring(paused) + L" paused)";
+        return text + L"\nIssue: " + to_wstring(issues) + L"\nUpdates: " + to_wstring(updates);
     }
+    // Explorer takes one string. Plasma receives the title separately.
+    wstring tip() const { return L"COSMOS\n" + tooltipBody(); }
 };
 
 // A successful first sample establishes the baseline. Compare only consecutive
@@ -179,11 +181,11 @@ struct Tray {
         iconHandle = large = nullptr;
     }
     ~Tray() { remove(); }
-    void sync(const Fleet &f, bool live, bool force = false) {
+    void sync(const Fleet &f, bool force = false) {
         if (!owner || (!force && !installed && now() < retry))
             return;
         TraySummary summary(f, includeUpdates);
-        auto tip = summary.tip(live, enabled);
+        auto tip = summary.tip();
         if (!force && installed && lastTip == tip && summary.badge == shown)
             return;
         auto n = data();

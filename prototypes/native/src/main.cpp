@@ -141,7 +141,7 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto &a = *self;
     if (msg == a.tray.recreated && msg != 0) {
         a.tray.installed = false;
-        a.tray.sync(a.fleet(), a.live, true);
+        a.tray.sync(a.fleet(), true);
         return 0;
     }
     switch (msg) {
@@ -372,7 +372,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
             if (!hwnd)
                 return 3;
             app.tray.owner = hwnd;
-            app.tray.sync(app.fleet(), app.live, true);
+            app.tray.sync(app.fleet(), true);
             BOOL dark = TRUE;
             DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
             SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
