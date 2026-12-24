@@ -217,11 +217,17 @@ inline void App::inspector() {
     for (auto &g : fleet().groups)
         if (h.groups.contains(g.id))
             groups.push_back(g.name);
+    if (h.inGroup(wireguardGroup))
+        groups.push_back(L"WireGuard");
     info(L"Groups", groups.empty() ? L"Ungrouped" : join(groups, L"   /   "));
     info(L"Operating system", h.os);
     info(L"Running kernel", h.kernel);
     info(L"SSH destination",
          (h.user.empty() ? L"" : h.user + L"@") + h.address + (h.port.empty() ? L"" : L"  ·  " + h.port));
+    if (!h.wireguard.empty()) {
+        bool active = h.viaWireguard && h.online();
+        info(active ? L"WireGuard · active" : L"WireGuard fallback", h.wireguard, active ? mint : body);
+    }
     info(L"Last successful check", h.lastGood ? age(h.lastGood) : L"Never");
     y += 12;
     if (!h.reason.empty() || h.paused) {
@@ -322,9 +328,14 @@ inline void App::dialog() {
         };
         edit(1, L"Display name", a, y + 103, 220, L"polaris");
         edit(2, L"Hostname, IP or SSH alias", a + 236, y + 103, 344, L"polaris.example.net");
-        edit(3, L"SSH user", a, y + 190, 366, L"From SSH config");
-        edit(4, L"Port", a + 382, y + 190, 198, L"From SSH config");
+        edit(3, L"SSH user", a, y + 190, 174, L"From SSH config");
+        edit(4, L"Port", a + 190, y + 190, 92, L"Default");
+        edit(7, L"WireGuard IP  ·  optional", a + 298, y + 190, 282, L"Fallback if unreachable");
+        icon(Key, end - 12, y + 201, 16, wireguardColor);
         text(L"Groups", a, y + 278, 200, 22, 14, body, 600);
+        if (!trim(inputs[7].value).empty())
+            text(L"WireGuard group added automatically", a + 165, y + 278, 415, 22, 13,
+                 wireguardColor, 500, End);
         int k = 0;
         for (auto &g : fleet().groups) {
             float ax = a + 147 * (k % 4), ay = y + 308 + 40 * (k / 4);

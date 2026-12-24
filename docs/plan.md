@@ -43,7 +43,7 @@ For the design review, try one small window and one maximized window. Compare ho
 2. Choose the MSYS2 root on Windows. Choose the login shell on either platform. Validate the two local executable paths. A successful path check only confirms the files exist.
 3. Enter a display name, SSH alias or address, optional username and optional port. Leaving both overrides blank preserves SSH config decisions. Group membership is many-to-many. A remote VM is one record with two labels.
 4. Choose units to observe. Start with `nftables`, `sshd`, `unbound`, `nginx`, `mariadb`, `postgresql` and `docker`. Each server can have its own list. Accept names with or without the `.service` suffix.
-5. Validate every save. Test SSH when adding a server or changing its hostname, IP or SSH alias. Keep the draft on failure. Other edits preserve history and pause state. Apply user, port and service changes at the next check.
+5. Validate every save. Test SSH when adding a server or changing its hostname, IP or SSH alias. Keep the draft on failure. Other edits preserve history and pause state. Apply user, port, WireGuard IP and service changes at the next check.
 6. Removing a group detaches its label from servers. Removing a server stops its monitoring. Neither action changes the remote machine.
 
 **Proposed refinement** — Move service selection after verification. Detect installed units from the candidate list, then let the user mark each as **Required**, **Observe** or **Ignore**. A required service that disappears deserves an alert. An optional database engine that was never installed should stay quiet. Preserve the distinction between a stopped service and a firewall whose one-shot initialization finished successfully.
@@ -52,10 +52,12 @@ For the design review, try one small window and one maximized window. Compare ho
 
 | Check | Prototype cadence and limits | Interpretation |
 | --- | --- | --- |
-| Add or change address | One attempt, 5 s connect timeout, 15 s total | Require the SSH command marker and Linux kernel response before accepting the record. |
-| Identity and services | Every 60 s by default, 30 s or 5 min selectable, 20 s total | Collect kernel release, OS name and systemd properties in one session. |
-| Arch repositories | Initially and hourly, 60 s total | Compare installed and available package versions. Preserve the last good snapshot on error. |
+| Add or change address | 5 s connect timeout, 15 s per path | Require the SSH command marker and Linux kernel response before accepting the record. |
+| Identity and services | Every 60 s by default, 30 s or 5 min selectable, 20 s per path | Collect kernel release, OS name and systemd properties in one session. |
+| Arch repositories | Initially and hourly, 60 s per path | Compare installed and available package versions. Preserve the last good snapshot on error. |
 | Manual refresh | Requested on demand | Queue a new health and package check. Skip paused hosts. |
+
+Each check starts with the usual address. If DNS fails or the SSH connection is unreachable, times out or is refused, retry once using the optional WireGuard IP. Never switch on a host-key or login error, a canceled check, a local process timeout or a remote command failure. Record only the final result. Both paths share one server record and one alert history.
 
 The rollup measures elapsed local process and SSH check time. It includes shell startup and authentication, so it should never be labeled network round-trip latency. Each server history strip represents observations, oldest on the left. Empty positions have no sample. Illustrative sparklines appear only in the demo. Live totals use collected data.
 

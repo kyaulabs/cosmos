@@ -15,6 +15,7 @@ static void checkServerEdits() {
     app.setInput(1, L"Edited");
     app.setInput(2, L"  " + host.address + L" ");
     app.setInput(3, L"operator");
+    app.setInput(7, L" 198.51.100.57 ");
     app.setInput(4, L"70000");
     app.setInput(5, L"nginx.service, docker");
     app.draft.groups = {2};
@@ -25,9 +26,18 @@ static void checkServerEdits() {
     assert(app.overlay == Inspector && !app.verifying && !app.pending.valid());
     assert(host.paused && host.name == L"Edited" && host.address == before.address);
     assert(host.user == L"operator" && host.port == L"2222" && host.groups == std::set<int>{2});
+    assert(host.wireguard == L"198.51.100.57" && host.inGroup(wireguardGroup));
     assert(host.checked == before.checked && host.history == before.history && host.packages.size() == 2);
     assert(host.units.size() == 2 && host.units[0].issue() && host.units[1].name == L"docker");
     assert(host.units[1].status() == L"Unknown");
+    app.hostForm(host.id);
+    assert(app.inputs[7].value == host.wireguard);
+    app.setInput(7, L"invalid");
+    app.saveHost();
+    assert(!app.problem.empty() && host.wireguard == L"198.51.100.57");
+    app.setInput(7, L"");
+    app.saveHost();
+    assert(host.wireguard.empty() && !host.inGroup(wireguardGroup) && !app.verifying);
     app.hostForm(host.id);
     app.setInput(2, L"new.example.test");
     app.saveHost();
@@ -68,4 +78,19 @@ static void checkServerEdits() {
     app.update();
     assert(host.user == L"monitor" && host.units.size() == 1 && host.units[0].name == L"docker");
     assert(!app.pending.valid());
+
+    app.changeMode();
+    app.go(Inventory, wireguardGroup);
+    app.hostForm();
+    assert(app.draft.groups.empty());
+    app.setInput(1, L"Tunnel fixture");
+    app.setInput(2, L"home.invalid");
+    app.setInput(7, L"198.51.100.42");
+    app.saveHost();
+    assert(app.verifying);
+    app.mockAt = 1;
+    app.update();
+    auto added = app.demo.get(app.selected);
+    assert(added && added->viaWireguard && added->online() && added->inGroup(wireguardGroup));
+    assert(app.demo.hosts.size() == 9 && TraySummary(app.demo, true).total == 9);
 }

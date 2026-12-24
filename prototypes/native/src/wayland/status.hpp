@@ -22,7 +22,7 @@ struct Tray {
                        : getenv("KDE_FULL_SESSION") != nullptr;
     }
     bool graphical = isPlasma();
-    bool menuEnabled = true;
+    bool menuEnabled = true, canRefresh = false;
     unsigned revision = 1;
     std::function<void(int)> action;
     ~Tray() { sd_bus_flush_close_unref(bus); }
@@ -81,7 +81,7 @@ struct Tray {
         } else if (method == "SecondaryActivate")
             id = 2;
         int result = sd_bus_reply_method_return(m, "");
-        if (id >= 1 && id <= 5 && t.action)
+        if (id >= 1 && id <= 5 && (id != 2 || t.canRefresh) && t.action)
             t.action(id);
         return result;
     }
@@ -98,9 +98,29 @@ struct Tray {
         const char *labels[] = {"Open COSMOS", "Check now",
                                 t.enabled ? "Mute notifications" : "Enable notifications",
                                 "Test notification", "Exit COSMOS"};
-        for (int i = 0; i < 5; i++) {
+        static const auto png = iconPng(32);
+        for (int id : {1, 6, 2, 3, 4, 5}) {
             sd_bus_message_open_container(m, 'v', "(ia{sv}av)");
-            sd_bus_message_append(m, "(ia{sv}av)", i + 1, 1, "label", "s", labels[i], 0);
+            sd_bus_message_open_container(m, 'r', "ia{sv}av");
+            sd_bus_message_append(m, "i", id);
+            sd_bus_message_open_container(m, 'a', "{sv}");
+            if (id == 6)
+                sd_bus_message_append(m, "{sv}", "type", "s", "separator");
+            else
+                sd_bus_message_append(m, "{sv}", "label", "s", labels[id - 1]);
+            if (id == 1 && !png.empty()) {
+                sd_bus_message_open_container(m, 'e', "sv");
+                sd_bus_message_append(m, "s", "icon-data");
+                sd_bus_message_open_container(m, 'v', "ay");
+                sd_bus_message_append_array(m, 'y', png.data(), png.size());
+                sd_bus_message_close_container(m);
+                sd_bus_message_close_container(m);
+            }
+            if (id == 2)
+                sd_bus_message_append(m, "{sv}", "enabled", "b", int(t.canRefresh));
+            sd_bus_message_close_container(m);
+            sd_bus_message_append(m, "av", 0);
+            sd_bus_message_close_container(m);
             sd_bus_message_close_container(m);
         }
         sd_bus_message_close_container(m);
@@ -201,7 +221,11 @@ struct Tray {
             if (bus)
                 sd_bus_emit_signal(bus, path, item, "NewToolTip", "");
         }
-        if (force || menuEnabled != enabled) {
+        syncMenu(fleet.canRefresh(), force);
+    }
+    void syncMenu(bool available, bool force = false) {
+        if (force || menuEnabled != enabled || available != canRefresh) {
+            canRefresh = available;
             menuEnabled = enabled;
             if (bus)
                 sd_bus_emit_signal(bus, "/Menu", menu, "LayoutUpdated", "ui", ++revision, 0);

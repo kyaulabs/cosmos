@@ -56,6 +56,18 @@ inline Image trayIcon(int state, int size) {
     return img;
 }
 
+inline std::string iconPng(int size) {
+    auto image = trayIcon(0, size);
+    std::string png;
+    auto append = [](void *target, const unsigned char *bytes, unsigned n) {
+        static_cast<std::string *>(target)->append(reinterpret_cast<const char *>(bytes), n);
+        return CAIRO_STATUS_SUCCESS;
+    };
+    if (cairo_surface_write_to_png_stream(image.get(), append, &png) != CAIRO_STATUS_SUCCESS)
+        return {};
+    return png;
+}
+
 struct Drawing {
     cairo_t *ctx = nullptr;
     PangoLayout *layout = nullptr;

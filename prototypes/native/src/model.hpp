@@ -143,9 +143,12 @@ struct Package {
     wstring name, from, to;
 };
 enum class State { Pending, Online, Offline, Access, Error };
+// A derived group never consumes one of the eight user group slots.
+constexpr int wireguardGroup = -1;
+constexpr Color wireguardColor = 0xf18fbb;
 struct Host {
     int id = 0, art = 0;
-    wstring name, address, user, port;
+    wstring name, address, user, port, wireguard;
     std::set<int> groups;
     vector<wstring> watch;
     State state = State::Pending;
@@ -155,7 +158,10 @@ struct Host {
     Tick checked = 0, lastGood = 0, lastPackages = 0, packageAttempt = 0;
     vector<int> history;
     int elapsed = 0;
-    bool busy = false, paused = false;
+    bool busy = false, paused = false, viaWireguard = false;
+    bool inGroup(int group) const {
+        return group == wireguardGroup ? !wireguard.empty() : groups.contains(group);
+    }
     bool online() const { return state == State::Online && !paused; }
     bool currentPackages() const { return online() && lastPackages && packageNote.empty(); }
     int healthy() const {
@@ -198,6 +204,9 @@ struct Fleet {
         {1, L"Local", 0}, {2, L"Remote", 1}, {3, L"Virtual machines", 2}, {4, L"Bare metal", 3}};
     vector<Host> hosts;
     int nextHost = 1, nextGroup = 5;
+    bool canRefresh() const {
+        return std::any_of(hosts.begin(), hosts.end(), [](auto &h) { return !h.paused && !h.busy; });
+    }
     Host *get(int id) {
         for (auto &h : hosts)
             if (h.id == id)
@@ -272,11 +281,53 @@ inline bool token(const wstring &s, const wstring &extra) {
             return false;
     return true;
 }
+// Compare IP literals by value. A WireGuard destination is a single numeric
+// address, never a network prefix, login, host alias or additional SSH option.
+inline wstring ipKey(const wstring &s) {
+    if (s.empty() || s.size() > 45)
+        return {};
+    if (s.find(L':') == wstring::npos) {
+        if (std::count(s.begin(), s.end(), L'.') != 3 ||
+            s.find_first_not_of(L"0123456789.") != wstring::npos)
+            return {};
+        auto fields = split(s, L'.');
+        if (fields.size() != 4)
+            return {};
+        for (auto &v : fields)
+            if (v.size() > 3 || (v.size() > 1 && v[0] == L'0') || std::stoi(v) > 255)
+                return {};
+        return s;
+    }
+    if (s.find_first_not_of(L"0123456789abcdefABCDEF:") != wstring::npos ||
+        (s.front() == L':' && !s.starts_with(L"::")) || (s.back() == L':' && !s.ends_with(L"::")))
+        return {};
+    auto gap = s.find(L"::");
+    if (gap != wstring::npos && s.find(L"::", gap + 1) != wstring::npos)
+        return {};
+    auto words = split(lower(s), L':');
+    if (gap == wstring::npos ? words.size() != 8 : words.size() >= 8)
+        return {};
+    if (gap != wstring::npos)
+        words.insert(words.begin() + split(s.substr(0, gap), L':').size(), 8 - words.size(), L"0");
+    for (auto &v : words) {
+        if (v.size() > 4)
+            return {};
+        v.insert(0, 4 - v.size(), L'0');
+    }
+    return join(words, L":");
+}
+
 inline wstring validate(Host &h, const Fleet &f) {
     if (h.name.empty() || h.name.size() > 40)
         return L"Use a server name of 1–40 characters.";
     if (h.address.size() > 253 || !token(h.address, L".-_:"))
         return L"Enter a hostname, SSH alias or IP address.";
+    auto secondary = ipKey(h.wireguard);
+    if (!h.wireguard.empty() && secondary.empty())
+        return L"Enter a WireGuard IPv4 or IPv6 address without a port or prefix.";
+    auto primary = ipKey(h.address);
+    if (!secondary.empty() && secondary == primary)
+        return L"Use a WireGuard IP different from the regular address.";
     if (!h.user.empty() && (!token(h.user, L"._-") || h.user.size() > 64))
         return L"Check the SSH username.";
     if (!h.port.empty() &&
@@ -289,7 +340,12 @@ inline wstring validate(Host &h, const Fleet &f) {
         if (other.id != h.id) {
             if (lower(other.name) == lower(h.name))
                 return L"That server name is already in use.";
-            if (lower(other.address) == lower(h.address) && other.port == h.port && other.user == h.user)
+            if (other.port != h.port || other.user != h.user)
+                continue;
+            if (lower(other.address) == lower(h.address) ||
+                (!secondary.empty() && (secondary == ipKey(other.address) ||
+                                        secondary == ipKey(other.wireguard))) ||
+                (!primary.empty() && primary == ipKey(other.wireguard)))
                 return L"That SSH destination is already monitored.";
         }
     std::set<wstring> seen;
@@ -308,6 +364,11 @@ inline wstring validate(Host &h, const Fleet &f) {
 inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
     h.checked = h.lastGood = h.lastPackages = h.packageAttempt = now();
     h.state = State::Online;
+    if (h.address.ends_with(L".invalid")) {
+        h.viaWireguard = !h.wireguard.empty();
+        if (!h.viaWireguard)
+            h.state = State::Offline;
+    }
     h.os = L"Arch Linux";
     if (h.kernel.empty())
         h.kernel = L"6.12.4-arch1-1";

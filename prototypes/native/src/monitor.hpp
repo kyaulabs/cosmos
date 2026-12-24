@@ -35,6 +35,9 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
         args.insert(args.end(), {L"-l", h.user});
     if (!h.port.empty())
         args.insert(args.end(), {L"-p", h.port});
+    // Retain the original Host match for user, port and identity settings.
+    if (h.viaWireguard && !h.wireguard.empty())
+        args.insert(args.end(), {L"-o", L"HostName=" + h.wireguard});
     args.insert(args.end(), {L"--", h.address});
     wstring cmd = L"echo COSMOS_START; ";
     if (task == Task::Packages)
@@ -267,10 +270,48 @@ inline bool parse(Host &h, Task task, const Result &r) {
     }
     return true;
 }
-inline Host collect(Host h, Prefs p, Task task, Cancel stop) {
-    auto r = run(p, h, task, stop);
-    parse(h, task, r);
+inline bool unreachable(const Result &r) {
+    // Only retry transport failures before a remote command starts. In
+    // particular, never retry a failed host key, signing request or login.
+    if (r.code != 255 || r.output.find(L"COSMOS_START") != wstring::npos)
+        return false;
+    auto lines = split(lower(r.error), L'\n');
+    if (lines.empty())
+        return false;
+    const auto &line = lines.back();
+    if (line.starts_with(L"ssh: could not resolve hostname ") || line.starts_with(L"could not resolve hostname "))
+        return true;
+    for (auto reason : {L"connection timed out", L"no route to host", L"network is unreachable",
+                        L"host is unreachable", L"connection refused", L"network is down"})
+        if (line == reason || (line.starts_with(L"ssh: connect to host ") &&
+                               line.ends_with(wstring(L": ") + reason)))
+            return true;
+    return false;
+}
+
+template <typename Attempt>
+inline Host collectRoutes(Host h, Task task, const Cancel &stop, Attempt attempt) {
+    bool lastRoute = h.viaWireguard;
+    h.viaWireguard = false;
+    auto r = attempt(h);
+    if (!h.wireguard.empty() && unreachable(r) && !(stop && *stop)) {
+        h.viaWireguard = true;
+        r = attempt(h);
+    }
+    // A fallback is still just one sample, one history entry and one alert.
+    bool success = parse(h, task, r);
+    if (!success && h.viaWireguard) {
+        auto &reason = task == Task::Packages ? h.packageNote : h.reason;
+        reason = L"WireGuard: " + reason;
+    }
+    if (!success)
+        h.viaWireguard = lastRoute;
     h.busy = false;
     return h;
+}
+inline Host collect(Host h, Prefs p, Task task, Cancel stop) {
+    return collectRoutes(std::move(h), task, stop, [&](const Host &target) {
+        return run(p, target, task, stop);
+    });
 }
 } // namespace monitor

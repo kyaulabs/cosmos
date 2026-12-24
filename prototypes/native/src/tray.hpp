@@ -251,7 +251,7 @@ struct Tray {
             return 0;
         activeMenu = &popup;
         SetForegroundWindow(owner);
-        int id = TrackPopupMenu(popup.handle, TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
+        int id = TrackPopupMenu(popup.handle, TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_BOTTOMALIGN,
                                 pos.x, pos.y, 0, owner, nullptr);
         activeMenu = nullptr;
         PostMessageW(owner, WM_NULL, 0, 0);

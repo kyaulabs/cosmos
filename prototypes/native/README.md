@@ -16,7 +16,7 @@ Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on t
 
 1. Open **nebula** to see a failed service on a reachable host. Compare **umbra** to see an offline server. Choose **Updates** in the details panel to review installed and available versions.
 2. Try the **Service issues** card, search for a service, or select a group. Use **+** beside Server groups to create an icon group. Select the group and choose **Edit group** to rename or remove it. Assign a server to multiple groups from its editor.
-3. Try **Add server** in demo mode. A hostname ending in `.invalid` simulates a failed SSH check. Other valid addresses simulate success. No connections are made.
+3. Try **Add server** in demo mode. Use `home.invalid` to simulate a failed connection. Supply `198.51.100.42` in **WireGuard IP** to simulate a successful fallback. Demo makes no connections.
 4. Compare **Settings → Row height** and **Artwork**. Compact and Minimal are independent. **Tray & alerts** previews all three tray icons and can send a local test notification.
 5. To see all the badges in demo mode, pause **umbra** to turn the red badge yellow. Pause **nebula** and **helios**, then turn off **Include pending updates** to clear the badge. Resume **umbra** to restore red.
 
@@ -40,7 +40,17 @@ On Windows, if saving fails, retry after checking disk space and folder permissi
 4. Choose **Test SSH & save**. The existing SSH setup must trust the host and allow noninteractive public-key authentication. A YubiKey may still require a touch. If the host key is unknown or has changed, verify the fingerprint independently with your SSH client. COSMOS cannot approve a key or enter a PIN for you.
 5. A successful test starts system and service checks. The default interval is one minute. Repository checks run hourly using `checkupdates` from `pacman-contrib` on each Arch host. The prototype does not query the AUR, install packages, change services or deploy a remote agent.
 
-When editing a server, **Save changes** keeps its history and pause state. User, port and service changes apply on the next check. Only changing **Hostname, IP or SSH alias** switches the button back to **Test SSH & save**. A failed test leaves the saved server unchanged.
+When editing a server, **Save changes** keeps its history and pause state. User, port, WireGuard IP and service changes apply on the next check. Only changing **Hostname, IP or SSH alias** switches the button back to **Test SSH & save**. A failed test leaves the saved server unchanged.
+
+### WireGuard fallback
+
+In [Edit server](preview/wireguard-edit.png), enter the server’s **WireGuard IP** without a port or prefix. COSMOS adds the server to the [WireGuard group](preview/wireguard.png) automatically. Clear the field to remove the fallback. You can search for either address. Both share one history, pause state and set of alerts.
+
+Connect your WireGuard tunnel separately. COSMOS tries the regular address first on each check. A DNS or connection failure allows one retry with the tunnel IP as the [OpenSSH HostName](https://man.openbsd.org/ssh_config.5#Hostname). The original alias still selects SSH settings. Check that your client trusts the tunnel destination. Authentication, signing and host-key failures stop the check. COSMOS never starts WireGuard or inspects the route taken by the OS.
+
+A green key and **WireGuard** under **Online** identify a successful fallback. Only one result counts. The profile stays encrypted. Once you save a WireGuard IP in either workspace, older versions cannot open that profile. Clear all fallback IPs to save in the previous format.
+
+### Reading the results
 
 **Offline** means the SSH endpoint was unreachable from this PC. **Access** covers authentication, trust and refused connections. For an access failure, correct the cause and click Refresh to retry. A dash in Updates means there is no current successful result. **Current** means the repository check completed and found no updates.
 
@@ -48,7 +58,7 @@ When editing a server, **Save changes** keeps its history and pause state. User,
 
 Hover over the tray icon to see the [status card](preview/tray-card.png). It shows online servers out of the total, issues and available updates. The header shows offline and paused counts when present. Paused servers stay in the total but contribute no issues or updates. The card contains no server names or addresses.
 
-The bottom-right badge reflects the selected workspace. Red takes priority over yellow. Left-click to reopen COSMOS. Right-click for Check now, Notifications, Test notification and Exit. The [Windows menu](preview/tray-menu.png) uses COSMOS colors unless Windows high contrast is on. Muting alerts leaves the badge active. Desktop notification preferences and Do Not Disturb can suppress banners.
+The bottom-right badge reflects the selected workspace. Red takes priority over yellow. Left-click to reopen COSMOS. Right-click for Check now, Notifications, Test notification and Exit. The [Windows menu](preview/tray-menu.png) uses COSMOS colors and rounded corners unless Windows high contrast is on. **Check now** is unavailable while verifying a server or when every server is paused or busy. Muting alerts leaves the badge active. Desktop notification preferences and Do Not Disturb can suppress banners.
 
 | Badge | Meaning |
 | --- | --- |

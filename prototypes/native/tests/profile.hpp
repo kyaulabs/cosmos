@@ -49,6 +49,7 @@ inline void checkProfiles() {
     Host h;
     h.name = L"Profile fixture Ω";
     h.address = L"fixture.example.test";
+    h.wireguard = L"2001:db8::42";
     h.port = L"2222";
     h.user = L"example";
     h.groups = {1, group};
@@ -73,6 +74,7 @@ inline void checkProfiles() {
     assert(restored.prefs.root == original.prefs.root && restored.real.hosts.size() == 1);
     assert(restored.real.get(id) && restored.real.group(group));
     auto &host = *restored.real.get(id);
+    assert(host.wireguard == h.wireguard && !host.viaWireguard);
     assert(host.name == h.name && host.address == h.address && host.user == h.user && host.port == h.port &&
            host.art == h.art && host.paused && host.groups == h.groups && host.watch == h.watch);
     assert(!host.checked && !host.busy && host.state == State::Pending && host.history.empty() &&

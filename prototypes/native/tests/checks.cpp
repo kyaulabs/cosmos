@@ -2,11 +2,93 @@
 #include <cassert>
 #include <cstdio>
 using namespace monitor;
+static void checkRoutes() {
+    Host h;
+    h.name = L"Gateway";
+    h.address = L"home.example.test";
+    h.user = L"operator";
+    h.port = L"2222";
+    for (auto address : {L"192.0.2.19", L"2001:db8::2", L"2001:db8:1:2:3:4:5:6"}) {
+        h.wireguard = address;
+        assert(validate(h, Fleet{}).empty());
+    }
+    for (auto address : {L"host", L"10.1", L"192.0.2.01", L"256.0.0.9", L"192.0.2.4/32",
+                         L":::", L"fe80::1::2", L"2001:db8::1%eth0", L"192.0.2.4 -v"}) {
+        h.wireguard = address;
+        assert(!validate(h, Fleet{}).empty());
+    }
+    h.wireguard = L"192.0.2.19";
+    auto copy = h;
+    copy.name = L"Another";
+    copy.address = L"other.example.test";
+    Fleet inventory;
+    h.id = 1;
+    inventory.hosts.push_back(h);
+    assert(!validate(copy, inventory).empty());
+    copy.address = copy.wireguard;
+    assert(!validate(copy, Fleet{}).empty());
+    assert(ipKey(L"2001:db8::1") == ipKey(L"2001:0DB8:0:0:0:0:0:0001"));
+    assert(unreachable({255, L"", L"Connection timed out"}));
+    assert(!unreachable({255, L"COSMOS_START\n", L"Connection timed out"}));
+    assert(!unreachable({254, L"", L"Check timed out. Check the network and YubiKey."}));
+    const Result ok{0, L"COSMOS_START\nLinux\n6.12\n", L""};
+    for (auto task : {Task::Verify, Task::Poll, Task::Packages}) {
+        int calls = 0;
+        auto attempt = [&](const Host &target) {
+            auto args = sshArguments(target, task);
+            assert(args[args.size() - 2] == h.address);
+            assert(std::find(args.begin(), args.end(), L"StrictHostKeyChecking=yes") != args.end());
+            bool tunnel = std::find(args.begin(), args.end(), L"HostName=192.0.2.19") != args.end();
+            assert(tunnel == (calls++ == 1));
+            if (!tunnel)
+                return Result{255, L"", L"ssh: Could not resolve hostname home.example.test"};
+            return task == Task::Packages ? Result{2, L"COSMOS_START\n", L""} : ok;
+        };
+        auto up = collectRoutes(h, task, nullptr, attempt);
+        assert(calls == 2 && up.viaWireguard && up.address == h.address);
+        assert(task == Task::Packages ? up.lastPackages != 0 : up.online() && up.history.size() == 1);
+        calls = 0;
+        auto direct = collectRoutes(up, Task::Poll, nullptr, [&](const Host &target) {
+            ++calls;
+            assert(!target.viaWireguard);
+            return ok;
+        });
+        assert(calls == 1 && direct.online() && !direct.viaWireguard);
+    }
+    for (auto why : {L"Permission denied", L"Host key verification failed", L"signing failed",
+                     L"REMOTE HOST IDENTIFICATION HAS CHANGED", L"unknown error"}) {
+        int calls = 0;
+        auto failed = collectRoutes(h, Task::Verify, nullptr, [&](const Host &) {
+            ++calls;
+            return Result{255, L"", why};
+        });
+        assert(!failed.online() && calls == 1);
+    }
+    auto stop = std::make_shared<std::atomic_bool>(false);
+    int calls = 0;
+    auto timeout = [&](const Host &) {
+        ++calls;
+        return Result{255, L"", L"ssh: connect to host home.example.test port 22: Connection timed out"};
+    };
+    auto down = collectRoutes(h, Task::Poll, stop, timeout);
+    assert(calls == 2 && down.state == State::Offline && down.history.size() == 1);
+    calls = 0;
+    collectRoutes(h, Task::Poll, stop, [&](const Host &target) {
+        *stop = true;
+        return timeout(target);
+    });
+    assert(calls == 1);
+    h.wireguard.clear();
+    calls = 0;
+    collectRoutes(h, Task::Poll, nullptr, timeout);
+    assert(calls == 1);
+}
 #ifdef _WIN32
 int wmain(int argc, wchar_t **argv) {
 #else
 int main(int argc, char **argv) {
 #endif
+    checkRoutes();
     Host h;
     h.name = L"test";
     h.address = L"example.test";

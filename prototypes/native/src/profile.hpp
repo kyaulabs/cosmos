@@ -36,7 +36,8 @@ struct Options {
     bool live = false, compact = false, plain = false, alerts = true, updates = true;
 };
 
-// Version 1 uses 32-bit counts and native wide strings. Profiles stay local to one OS.
+// Version 2 adds a WireGuard IP after each address. Keep writing v1 when
+// neither workspace has a second route. Profiles stay local to one OS.
 // Only explicitly listed configuration fields cross the persistence boundary.
 struct Writer {
     vector<uint8_t> bytes;
@@ -49,7 +50,7 @@ struct Writer {
         auto p = reinterpret_cast<const uint8_t *>(s.data());
         bytes.insert(bytes.end(), p, p + s.size() * sizeof(wchar_t));
     }
-    void fleet(const Fleet &f) {
+    void fleet(const Fleet &f, bool routes) {
         number(f.nextGroup);
         number(f.nextHost);
         number(uint32_t(f.groups.size()));
@@ -64,6 +65,8 @@ struct Writer {
             number(h.art);
             string(h.name);
             string(h.address);
+            if (routes)
+                string(h.wireguard);
             string(h.user);
             string(h.port);
             number(h.paused);
@@ -76,7 +79,11 @@ struct Writer {
         }
     }
     void encode(const Options &o, const Fleet &demo, const Fleet &real) {
-        number(1);
+        auto hasRoute = [](const Fleet &f) {
+            return std::any_of(f.hosts.begin(), f.hosts.end(), [](auto &h) { return !h.wireguard.empty(); });
+        };
+        bool routes = hasRoute(demo) || hasRoute(real);
+        number(routes ? 2 : 1);
         string(o.prefs.root);
         number(o.prefs.fish);
         number(o.prefs.seconds);
@@ -85,8 +92,8 @@ struct Writer {
         number(o.plain);
         number(o.alerts);
         number(o.updates);
-        fleet(demo);
-        fleet(real);
+        fleet(demo, routes);
+        fleet(real, routes);
     }
 };
 
@@ -116,7 +123,7 @@ struct Reader {
             throw Invalid{};
         return s;
     }
-    Fleet fleet() {
+    Fleet fleet(bool routes) {
         Fleet f;
         f.groups.clear();
         f.nextGroup = number(maxId, 1);
@@ -134,6 +141,8 @@ struct Reader {
             h.art = number(7);
             h.name = string(40);
             h.address = string(253);
+            if (routes)
+                h.wireguard = string(45);
             h.user = string(64);
             h.port = string(5);
             h.paused = flag();
@@ -152,7 +161,7 @@ struct Reader {
     }
     bool decode(Options &options, Fleet &demo, Fleet &real) {
         try {
-            number(1, 1);
+            bool routes = number(2, 1) == 2;
             Options o;
             o.prefs.root = string(32767);
 #ifndef _WIN32
@@ -170,7 +179,7 @@ struct Reader {
             o.plain = flag();
             o.alerts = flag();
             o.updates = flag();
-            Fleet samples = fleet(), servers = fleet();
+            Fleet samples = fleet(routes), servers = fleet(routes);
             if (!bytes.empty())
                 throw Invalid{};
             // Recreate illustrative observations only in the demo workspace.
