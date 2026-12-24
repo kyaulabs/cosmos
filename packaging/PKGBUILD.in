@@ -1,0 +1,15 @@
+# The isolated Arch builder prepares the payload from the tagged source archive.
+pkgname=cosmos
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Desktop monitor for Arch Linux servers over SSH'
+arch=(x86_64)
+url='https://github.com/kyaulabs/cosmos'
+license=(AGPL-3.0-only OFL-1.1)
+depends=(gcc-libs glibc wayland libxkbcommon cairo pango freetype2 fontconfig glib2
+         systemd systemd-libs openssl openssh fish shared-mime-info hicolor-icon-theme)
+options=(!strip !debug)
+
+package() {
+    cp -r /tmp/cosmos-stage/usr "$pkgdir/"
+}

@@ -17,6 +17,7 @@ inline void App::settings() {
     float a = x + 26;
     icon(Terminal, a + 11, y + 36, 23, purple);
 #ifdef _WIN32
+    action(x + w - 201, y + 16, 175, L"Import / Export", FolderIcon, [this] { transferForm(); });
     text(L"MSYS2 connection", a + 37, y + 18, w - 80, 34, 19, white, 600);
     text(L"COSMOS uses the SSH config, known hosts and YubiKey agent in your login shell.", a, y + 57,
          w - 60, 24, 14, muted);
@@ -30,6 +31,7 @@ inline void App::settings() {
          : okPath         ? mint
                           : pink);
 #else
+    action(x + w - 365, y + 16, 175, L"Import / Export", FolderIcon, [this] { transferForm(); });
     action(x + w - 178, y + 16, 152, L"Install icon", Box, [this] {
         auto error = desktop::configure(false);
         toast(error ? wide(error) : L"Plasma launcher and Dolphin icon installed.");
@@ -76,8 +78,14 @@ inline void App::settings() {
         b += 100;
     }
     line(a, y + 112.5f, x + w - 26, y + 112.5f, border);
-    text(L"Arch repository updates", a, y + 124, 330, 32, 14, body, 600);
-    text(L"Hourly via checkupdates  ·  No installs", a + 300, y + 124, w - 352, 32, 14, muted, 400, End);
+    text(L"Package updates", a, y + 124, 330, 32, 14, body, 600);
+    b = x + w - 26 - (75.f * updateIntervals.size() - 8);
+    for (int hours : updateIntervals) {
+        auto label = hours == 168 ? L"Weekly" : hours == 24 ? L"Daily" : to_wstring(hours) + L"h";
+        action(b, y + 122, 67, label, None, [this, hours] { proposed.updateHours = hours; },
+               proposed.updateHours == hours ? 3 : 0);
+        b += 75;
+    }
     y += 196;
     fill(at(x, y, w, 68), panel, 12);
     outline(at(x, y, w, 68), border, 12);
@@ -113,6 +121,39 @@ inline void App::settings() {
         },
         plain ? 3 : 0);
 }
+inline void App::transferPanel() {
+    float x = floorf((W - 596) / 2), y = floorf((H - 484) / 2), a = x + 28;
+    fill(at(x, y, 596, 484), panel, 14);
+    outline(at(x, y, 596, 484), border, 14);
+    text(L"Transfer servers", a, y + 18, 460, 38, 23, white, 600);
+    icon(Close, x + 557, y + 37, 18, body);
+    hit(at(x + 536, y + 16, 42, 42), [this] { close(); });
+    for (bool out : {true, false})
+        action(a + (out ? 0 : 137), y + 71, 126, out ? L"Export" : L"Import", None, [this, out] {
+            exporting = out;
+            setOverlay(InventoryTransfer);
+        }, exporting == out ? 3 : 0);
+    text(to_wstring(real.hosts.size()) + L" Live SSH servers", a + 285, y + 71, 255, 38, 14, muted, 500, End);
+    text(exporting ? L"Encrypt your Live SSH servers and their groups. Settings stay here."
+                   : L"Add new servers paused. Duplicates are skipped. Settings stay here.",
+         a, y + 122, 540, 26, 14, body);
+    text(L"Server file   ·   ~/ means your home folder", a, y + 168, 540, 24, 14, body, 600);
+    input(9, a, y + 197, 540, L"~/servers.cosmosx");
+    text(L"Passphrase", a, y + 256, 257, 23, 14, body, 600);
+    input(10, a, y + 285, exporting ? 262.f : 540.f, exporting ? L"At least 12 characters" : L"File passphrase");
+    if (exporting) {
+        text(L"Confirm passphrase", a + 278, y + 256, 262, 23, 14, body, 600);
+        input(11, a + 278, y + 285, 262, L"Repeat passphrase");
+    }
+    text(exporting ? L"Use a new filename. You’ll need this passphrase on the other computer."
+                   : L"Only import files from someone you trust. Review servers before resuming.",
+         a, y + 340, 540, 24, 13, muted);
+    text(problem, a, y + 372, 540, 25, 13, pink);
+    action(a + 246, y + 417, 108, L"Cancel", None, [this] { close(); });
+    action(a + 366, y + 417, 174, exporting ? L"Export servers" : L"Import servers", None,
+           [this] { transferServers(); }, 1);
+}
+
 inline void App::trayOptions() {
     float x = floorf((W - 576) / 2), y = floorf((H - 522) / 2), a = x + 30;
     fill(at(x, y, 576, 522), panel, 14);
@@ -237,11 +278,14 @@ inline void App::inspector() {
              w - 56, 30, 13, gold);
         y += 38;
     }
-    for (int i = 0; i < 2; i++) {
-        auto r = at(a + i * 218, y, 205, 44);
-        text(i ? L"Updates  " + (h.currentPackages() ? to_wstring(h.packages.size()) : L"—")
-               : L"Services  " + to_wstring(h.watch.size()),
-             r.left, r.top, 202, 41, 16, i == section ? purple : muted, 600);
+    const wstring tabs[] = {
+        L"Services  " + to_wstring(h.watch.size()),
+        L"Updates  " + (h.currentPackages() ? to_wstring(h.packages.size()) : L"—"),
+        L"SSH activity  " + (h.journalAvailable ? to_wstring(h.sshEvents.size()) +
+                                                  (h.journalLimited ? L"+" : L"") : L"—")};
+    for (int i = 0; i < 3; i++) {
+        auto r = at(a + i * 158, y, 157, 44);
+        text(tabs[i], r.left, r.top, 157, 41, 16, i == section ? purple : muted, 600);
         hit(r, [this, i] {
             section = i;
             detailScroll = 0;
@@ -251,9 +295,21 @@ inline void App::inspector() {
     }
     line(a, y + 45, end, y + 45, border);
     y += 57;
-    if (section) {
+    if (section == 2) {
+        text(!h.online() ? L"Last known SSH activity   ·   UTC"
+             : !h.journalAvailable ? L"Journal unavailable. Check systemd-journal access."
+             : h.journalLimited ? L"Latest 200 events   ·   Last 24 hours   ·   UTC"
+                                : L"Authentication events   ·   Last 24 hours   ·   UTC",
+             a, y, w - 60, 24, 13, muted);
+        y += 31;
+    } else if (section == 1) {
+        wstring source = L"Arch repositories";
+        if (!h.aurWarning.empty())
+            source += L"   ·   " + h.aurWarning;
+        else if (!h.helper().empty())
+            source += L" + AUR (" + h.helper() + L")";
         text(!h.packageNote.empty() ? h.packageNote
-             : h.lastPackages       ? L"Arch repositories   ·   " + age(h.lastPackages)
+             : h.lastPackages       ? source + L"   ·   " + age(h.lastPackages)
                                     : L"Waiting for checkupdates…",
              a, y, w - 60, 24, 13, muted);
         y += 31;
@@ -263,21 +319,27 @@ inline void App::inspector() {
              a, y, w - 60, 24, 13, muted);
         y += 31;
     }
-    int size = section ? int(h.packages.size()) : int(h.units.size());
+    int size = section == 2 ? int(h.sshEvents.size()) : section ? int(h.packages.size()) : int(h.units.size());
     int capacity = max(1, int((H - y - 28) / 46));
     detailLimit = max(0, size - capacity);
     detailScroll = std::clamp(detailScroll, 0, detailLimit);
     if (!size) {
-        text(section ? (h.currentPackages() ? L"No repository updates available." : L"No package data.")
+        text(section == 2 ? (h.journalAvailable ? L"No matching SSH events." : L"No journal data.")
+             : section ? (h.currentPackages() ? L"No package updates available." : L"No package data.")
              : h.watch.empty() ? L"No services selected."
                                : L"Waiting for a service check…",
              a, y + 22, w - 56, 30, 15, body, 500, Center);
     }
     for (int j = detailScroll; j < min(size, capacity + detailScroll); j++) {
         float m = y + 22 + 46 * (j - detailScroll);
-        if (section) {
+        if (section == 2) {
+            auto &event = h.sshEvents[j];
+            text(event.time, a, m - 13, 78, 26, 13, muted, 400, Start, true);
+            text(event.kind, a + 86, m - 13, 102, 26, 13.5f, gold, 500);
+            text(event.address, a + 190, m - 13, w - 246, 26, 12, body, 400, End, true);
+        } else if (section == 1) {
             auto &p = h.packages[j];
-            text(p.name, a, m - 13, 195, 26, 13.5f, white, 500);
+            packageLabel(p, a, m, 195);
             text(p.from + L" → " + p.to, a + 200, m - 13, w - 256, 26, 12.5f, body, 400, End, true);
         } else {
             auto &u = h.units[j];
@@ -359,8 +421,10 @@ inline void App::dialog() {
         }
         if (!k)
             text(L"No groups yet. Create a group in the sidebar.", a, y + 307, 520, 36, 14, muted);
-        edit(5, L"Services to watch", a, bottom - 210, w - 56, L"sshd, nftables, docker");
-        text(L"Separate systemd service names with commas. Leave blank to skip.", a, bottom - 135, w - 56,
+        edit(5, L"Services to watch", a, bottom - 210, 390, L"sshd, nftables, docker");
+        edit(8, L"AUR helper", a + 406, bottom - 210, 174, L"Auto-detect");
+        text(L"Separate services with commas.", a, bottom - 135, 380, 22, 13, muted);
+        text(L"paru, yay or none", a + 406, bottom - 135, 174,
              22, 13, muted);
         if (verifying)
             text(live ? L"Testing SSH… Touch your YubiKey if prompted." : L"Simulating the SSH check…", a,
@@ -464,6 +528,8 @@ inline void App::render() {
             inspector();
         else if (overlay == TrayOptions)
             trayOptions();
+        else if (overlay == InventoryTransfer)
+            transferPanel();
         else
             dialog();
     }

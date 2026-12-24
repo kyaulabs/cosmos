@@ -59,7 +59,7 @@ inline wstring changes(const Host &before, const Host &after, bool packages, boo
         if (!before.packageNote.empty())
             return L"Repository checks are working again.";
         if (includeUpdates && before.lastPackages && after.packages.size() > before.packages.size())
-            return to_wstring(after.packages.size()) + L" repository updates available.";
+            return to_wstring(after.packages.size()) + L" package updates available.";
         return L"";
     }
     if (before.state != after.state) {

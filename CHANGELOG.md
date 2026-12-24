@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.0.8
+
+COSMOS now ships as a portable Windows ZIP and native packages for Arch Linux, Ubuntu 26.04 and Fedora 43 and 44. Take your server list between computers without moving desktop settings.
+
+- Choose **Settings → [Import / Export](https://github.com/kyaulabs/cosmos/blob/v0.0.8/prototypes/native/preview/transfer.png)** to transfer Live SSH servers and their groups with a passphrase. Imports skip duplicates and start paused. SSH paths, schedules, observations and credentials stay local.
+- Set package checks to **1h, 3h, 6h, 12h, Daily or Weekly**. The default is 6h, independent of service checks.
+- [Updates](https://github.com/kyaulabs/cosmos/blob/v0.0.8/prototypes/native/preview/updates.png) labels AUR packages. COSMOS uses `checkupdates` for official packages and detects `paru` or `yay` for AUR queries. Set a helper per server or enter `none` to skip AUR requests.
+- Open [SSH activity](https://github.com/kyaulabs/cosmos/blob/v0.0.8/prototypes/native/preview/ssh-activity.png) on a server to review up to 200 authentication events from the last 24 hours. Journal access is required. Failed logins alone do not establish a breach.
+
+Exit COSMOS before upgrading. If you installed a per-user Linux launcher, run `./cosmos --remove-desktop` from the previous executable’s folder first. Existing profiles default to 6h and automatic AUR detection. Before downgrading to v0.0.7, restore 6h and clear any helper overrides. Keep transfer passphrases separate from their files.
+
+### 0.0.8 commits
+
+- 📦 **Packaging** — Build four native Linux packages from the source archive ([76b108f](https://github.com/kyaulabs/cosmos/commit/76b108fa5472c164d7a35c3cb154f9e3111a7fac))
+- 🚀 **Monitoring** — Add update schedules, AUR packages and SSH activity ([c03d9af](https://github.com/kyaulabs/cosmos/commit/c03d9af2924d4ac925d37830a69c1b115324b491))
+- 🔒 **Settings** — Transfer encrypted server inventories across platforms ([46b0f98](https://github.com/kyaulabs/cosmos/commit/46b0f98dd51bbed72cf06c94b48e947f74fcb158))
+
 ## 0.0.7
 
 COSMOS now recognizes successful one-shot loads of `nftables.service`. A green **Loaded** status counts as healthy even when systemd reports the unit as inactive after it exits.

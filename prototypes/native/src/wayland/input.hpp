@@ -62,6 +62,8 @@ inline void App::key(uint32_t key, bool control, bool shift, const wstring &char
             saveHost();
         else if (overlay == GroupForm)
             saveGroup();
+        else if (overlay == InventoryTransfer)
+            transferServers();
         else if (overlay == Closed && page == Preferences)
             checkPath(true);
         return;

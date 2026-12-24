@@ -153,20 +153,30 @@ struct Unit {
 };
 struct Package {
     wstring name, from, to;
+    bool aur = false;
 };
 enum class State { Pending, Online, Offline, Access, Error };
 // A derived group never consumes one of the eight user group slots.
 constexpr int wireguardGroup = -1;
 constexpr Color wireguardColor = 0xbaa2ff, unreachableAddress = 0x787c89;
+struct SshEvent {
+    wstring time, kind, address;
+};
 struct Host {
     int id = 0, art = 0;
-    wstring name, address, user, port, wireguard;
+    wstring name, address, user, port, wireguard, aurHelper;
     std::set<int> groups;
     vector<wstring> watch;
     State state = State::Pending;
-    wstring os, kernel, reason, packageNote;
+    wstring os, kernel, reason, packageNote, detectedHelper, aurWarning;
+    wstring helper() const {
+        auto &tool = aurHelper.empty() ? detectedHelper : aurHelper;
+        return tool == L"paru" || tool == L"yay" ? tool : L"";
+    }
     vector<Unit> units;
     vector<Package> packages;
+    vector<SshEvent> sshEvents;
+    bool journalAvailable = false, journalLimited = false;
     Tick checked = 0, lastGood = 0, lastPackages = 0, packageAttempt = 0;
     vector<int> history;
     int elapsed = 0;
@@ -250,6 +260,7 @@ struct Fleet {
 };
 const wstring defaultWatch = L"sshd, nftables, unbound, nginx, mariadb, postgresql, docker";
 constexpr std::array serviceIntervals{300, 600, 900, 1800};
+constexpr std::array updateIntervals{1, 3, 6, 12, 24, 168};
 struct Prefs {
 #ifdef _WIN32
     wstring root = L"C:\\msys64";
@@ -259,6 +270,10 @@ struct Prefs {
 #endif
     bool fish = true;
     int seconds = serviceIntervals.front();
+    int updateHours = 6;
+    bool updatesDue(Tick lastAttempt, Tick current) const {
+        return !lastAttempt || current - lastAttempt >= 3600000ULL * updateHours;
+    }
 };
 #ifdef _WIN32
 inline wstring sshPath(const Prefs &p) {
@@ -346,6 +361,8 @@ inline wstring validate(Host &h, const Fleet &f) {
         return L"Use a server name of 1–40 characters.";
     if (h.address.size() > 253 || !token(h.address, L".-_:"))
         return L"Enter a hostname, SSH alias or IP address.";
+    if (!h.aurHelper.empty() && h.aurHelper != L"none" && h.aurHelper != L"paru" && h.aurHelper != L"yay")
+        return L"Use paru, yay or none as the AUR helper. Leave blank to auto-detect.";
     auto secondary = ipKey(h.wireguard);
     if (!h.wireguard.empty() && secondary.empty())
         return L"Enter a WireGuard IPv4 or IPv6 address without a port or prefix.";
@@ -417,6 +434,13 @@ inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
                                        {L"libxml2", L"2.12.6-1", L"2.12.7-1"},
                                        {L"tar", L"1.34-1", L"1.35-1"}};
     h.packages.assign(examples, examples + count);
+    h.journalAvailable = true;
+    h.sshEvents = {{L"18:12:34", L"Failed login", L"203.0.113.17"},
+                   {L"18:12:32", L"Invalid user", L"203.0.113.17"},
+                   {L"14:05:12", L"Attempt limit", L"2001:db8::4"}};
+    h.detectedHelper = L"paru";
+    if (count > 2 && !h.helper().empty())
+        h.packages[2] = {L"brave-bin", L"1.74.48-1", L"1.74.49-1", true};
     h.elapsed = 100 + h.id * 36;
     h.sample();
 }

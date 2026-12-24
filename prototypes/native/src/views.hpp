@@ -18,8 +18,20 @@ inline void App::action(float x, float y, float w, const wstring &label, Icon sy
     text(label, x + pad, y - 1, w - pad, h, 14, fg, 600, Center);
     hit(r, fn);
 }
+inline void App::packageLabel(const Package &p, float x, float y, float width) {
+    if (p.aur) {
+        fill(at(x + width - 48, y - 10, 39, 20), 0x302949, 5);
+        text(L"AUR", x + width - 48, y - 11, 39, 21, 11, purple, 600, Center);
+        width -= 54;
+    }
+    text(p.name, x, y - 13, width, 26, 14, white, 600);
+}
 inline void App::input(int i, float x, float y, float w, wstring hint, bool search) {
     auto &in = inputs[i];
+    wstring mask;
+    if (i >= 10)
+        mask.assign(in.value.size(), L'•');
+    const auto &display = i >= 10 ? mask : in.value;
     float height = search ? 36.f : 40.f;
     float extra = search ? 36.f : 12.f;
     auto r = at(x, y, w, height);
@@ -66,15 +78,15 @@ inline void App::input(int i, float x, float y, float w, wstring hint, bool sear
     }
     if (focused) {
         clip(at(x + extra, y, ww, height));
-        int cursor = measure(in.value.substr(0, caret)), other = measure(in.value.substr(0, anchor));
+        int cursor = measure(display.substr(0, caret)), other = measure(display.substr(0, anchor));
         float base = x + extra - max(0.f, cursor - ww + 3);
         fill(at(base + min(cursor, other), y + 7, float(abs(cursor - other)), height - 14), 0x44386b);
-        text(in.value, base, y - 1, float(measure(in.value) + 4), height, 14);
+        text(display, base, y - 1, float(measure(display) + 4), height, 14);
         line(base + cursor, y + 10, base + cursor, y + height - 10, purple, 1.4f);
         unclip();
     } else
 #endif
-        text(in.value.empty() ? hint : in.value, x + extra, y - 1, ww, height, 14,
+        text(display.empty() ? hint : display, x + extra, y - 1, ww, height, 14,
              in.value.empty() ? faint : white);
     if (search && !in.value.empty()) {
         icon(Close, x + w - 17, y + height / 2, 16, body);
@@ -403,7 +415,7 @@ inline void App::list(float top) {
     outline(at(x, top, w, bottom - top + 4), border, 12);
     text(hosts              ? L"Servers"
          : page == Services ? L"Service checks"
-                            : L"Repository updates",
+                            : L"Package updates",
          x + 21, cy - 17, 230, 34, 18, white, 600);
     float countX = x + (hosts ? 97 : page == Services ? 161 : 202);
     float countW = rows.size() > 99 ? 44.f : 30.f;
@@ -555,7 +567,7 @@ inline void App::list(float top) {
             } else {
                 auto &p = h.packages[i];
                 icon(Box, col(0) + 9, m, 17, purple);
-                text(p.name, col(0) + 27, m - 13, .258f * u - 32, 25, 14, white, 600);
+                packageLabel(p, col(0) + 27, m, .258f * u - 32);
                 text(p.from, col(.47f), m - 13, .197f * u - 6, 26, 13, muted, 400, Start, true);
                 text(p.to, col(.667f), m - 13, .193f * u - 6, 26, 13, mint, 400, Start, true);
             }

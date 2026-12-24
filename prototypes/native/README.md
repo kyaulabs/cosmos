@@ -1,6 +1,6 @@
 # COSMOS
 
-A Windows and Arch Linux desktop monitor for Arch Linux servers. This is a working design prototype with two separate workspaces. On first launch it shows sample data. Only **Live SSH** can contact servers.
+A Windows and Linux desktop monitor for Arch Linux servers. This is a working design prototype with two separate workspaces. On first launch it shows sample data. Only **Live SSH** can contact servers.
 
 [Open the product and engineering plan](../../docs/plan.md) · [Overview](preview/overview.png) · [Compact layout](preview/minimal.png) · [Tray and alerts](preview/tray.png)
 
@@ -8,7 +8,7 @@ A Windows and Arch Linux desktop monitor for Arch Linux servers. This is a worki
 
 ## Try it
 
-For Arch, follow the [Plasma Wayland guide](../../docs/wayland.md) to build, run or test `dist/cosmos`.
+Choose a [release](https://github.com/kyaulabs/cosmos/releases) for Windows, Arch Linux, Ubuntu 26.04 or Fedora 43/44. The [Plasma Wayland guide](../../docs/wayland.md) covers Linux installation and testing.
 
 Run `dist\COSMOS.exe` after [building the prototype](#build-and-test) on x64 Windows. The executable contains the artwork and all application code. It needs no installer, web view, .NET installation or additional VC++ redistributable. Live checks use your own MSYS2 installation.
 
@@ -38,13 +38,25 @@ On Windows, if saving fails, retry after checking disk space and folder permissi
 2. Select **Demo data → Use live SSH** at the top of the window. The live list starts empty. Moving back to Demo suspends live checks.
 3. Choose **[Add server](preview/add-server.png)**. Give the host a name and enter its SSH alias, DNS name or IP. Blank user and port fields inherit SSH configuration. Select groups and edit the comma-separated list of service names.
 4. Choose **Test SSH & save**. The existing SSH setup must trust the host and allow noninteractive public-key authentication. A YubiKey may still require a touch. If the host key is unknown or has changed, verify the fingerprint independently with your SSH client. COSMOS cannot approve a key or enter a PIN for you.
-5. A successful test starts system and service checks. In [Settings](preview/settings.png), choose 5, 10, 15 or 30 minutes. The default is 5 minutes. Existing 30-second and 1-minute profiles use 5 minutes on upgrade. Save 5 minutes before returning to v0.0.6, which cannot read longer intervals. Repository checks run hourly using `checkupdates` from `pacman-contrib` on each Arch host. The prototype does not query the AUR, install packages, change services or deploy a remote agent.
+5. A successful test starts system and service checks. In [Settings](preview/settings.png), choose 5, 10, 15 or 30 minutes. The default is 5 minutes. Existing 30-second and 1-minute profiles use 5 minutes on upgrade. Save 5 minutes before returning to v0.0.6, which cannot read longer intervals. Package checks run separately every **6 hours** by default. Choose 1h, 3h, 6h, 12h, Daily (24h) or Weekly (168h). **Check now** requests a fresh check.
+
+Install `pacman-contrib` on each Arch server. `checkupdates` uses a separate pacman database. COSMOS detects `paru`, then `yay`, on the server. The **AUR helper** field shows the detected name. Enter either name to override it, `none` to skip AUR checks or clear it to detect again. The helper queries the AUR from the server and can disclose installed foreign package names to that service. Results carry an **AUR** tag. If the helper fails, the server panel shows a warning and retains valid official updates. COSMOS never installs updates.
+
+Open [SSH activity](preview/ssh-activity.png) on a server to see up to 200 recent failed login, invalid user and attempt limit events. Each row shows UTC time, event type and source IP. One connection can produce several events. These entries alone cannot establish a break-in. COSMOS queries the last 24 hours of the system journal during service checks. The SSH account needs journal access, for example through `systemd-journal`. No usernames or full messages are returned. Summaries stay in memory.
 
 When editing a server, **Save changes** keeps its history and pause state. User, port, WireGuard IP and service changes apply on the next check. Only changing **Hostname, IP or SSH alias** switches the button back to **Test SSH & save**. A failed test leaves the saved server unchanged.
 
 Click a column heading in [Services](preview/services.png) or [Updates](preview/updates.png) to sort. Click again to reverse the order. **Checked** starts with the most recent result. Version numbers sort by numeric parts, so 1.9 comes before 1.10.
 
 **Loaded** means systemd recorded a successful one-shot run of `nftables.service` this boot. COSMOS uses the normal SSH account. A later firewall flush or a change in packet counts is outside this check. Missing execution details show **Unknown**, and an unsuccessful run shows **Failed**.
+
+### Transfer servers
+
+1. In [Settings → Import / Export](preview/transfer.png), choose **Export**. Use a new file ending in `.cosmosx`. The default `~/servers.cosmosx` goes in your home folder. Enter and confirm a unique passphrase of at least 12 characters.
+2. Copy the encrypted file to the other computer. Keep the passphrase separate. On that desktop, choose **Import**, enter the file path and passphrase, and import.
+3. Review the new servers in Live SSH. They start paused. Check the local SSH setup and trusted host keys before resuming them.
+
+Only Live SSH server definitions and their group memberships travel. COSMOS matches groups by name, skips duplicate names and SSH destinations and leaves existing servers unchanged. Workspaces, SSH client paths, check intervals, credentials and observations stay local. Windows CNG and Linux OpenSSL 3 use the same UTF-8 format with PBKDF2-HMAC-SHA256 (600,000 rounds), a random salt and AES-256-GCM. The passphrase cannot be recovered.
 
 ### WireGuard fallback
 

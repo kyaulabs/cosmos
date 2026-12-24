@@ -2,7 +2,7 @@
 CXX ?= g++
 out := build/wayland
 app := dist/cosmos
-pkgs := wayland-client wayland-cursor xkbcommon pangocairo libsystemd freetype2
+pkgs := wayland-client wayland-cursor xkbcommon pangocairo libsystemd freetype2 libcrypto
 protocols := $(shell pkg-config --variable=pkgdatadir wayland-protocols)
 schemas := xdg-shell viewporter fractional-scale-v1 xdg-toplevel-icon-v1
 vpath %.xml $(protocols)/stable/xdg-shell:$(protocols)/stable/viewporter:$(protocols)/staging/fractional-scale:$(protocols)/staging/xdg-toplevel-icon
@@ -40,7 +40,7 @@ $(app): src/wayland/main.cpp $(sources) $(headers) $(objects) | dist
 $(out)/checks: tests/checks.cpp $(sources) | $(out)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(LDFLAGS) $(LDLIBS) -o $@
 
-$(out)/ui: tests/wayland.cpp $(sources) $(headers) $(objects)
+$(out)/ui: tests/wayland.cpp $(wildcard tests/*.hpp) $(sources) $(headers) $(objects)
 	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $< $(objects) $(LDFLAGS) $(LDLIBS) -o $@
 
 test: $(app) $(out)/checks $(out)/ui

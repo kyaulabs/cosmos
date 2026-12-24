@@ -1,0 +1,25 @@
+Name:           cosmos
+Version:        @VERSION@
+Release:        1%{?dist}
+Summary:        Desktop monitor for Arch Linux servers over SSH
+License:        AGPL-3.0-only AND OFL-1.1
+URL:            https://github.com/kyaulabs/cosmos
+ExclusiveArch:  x86_64
+Requires:       systemd, openssh-clients, fish, shared-mime-info, hicolor-icon-theme
+%global debug_package %{nil}
+%global _build_id_links none
+
+%description
+Monitor systemd services, kernel versions and package updates on Arch Linux
+servers from the Plasma system tray. COSMOS uses your existing SSH agent.
+
+%install
+mkdir -p %{buildroot}
+cp -r /tmp/cosmos-stage/usr %{buildroot}/
+
+%files
+%{_bindir}/cosmos
+%{_datadir}/applications/org.cosmos.Monitor.desktop
+%{_datadir}/icons/hicolor/256x256/apps/org.cosmos.Monitor.png
+%{_datadir}/mime/packages/org.cosmos.Monitor.xml
+%license %{_datadir}/licenses/cosmos
