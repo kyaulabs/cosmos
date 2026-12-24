@@ -487,7 +487,8 @@ inline void App::list(float top) {
                 circle(col(.47f) + 4, m, 3.5f, c);
                 text(h.online() ? s.status() : L"Stale", col(.47f) + 17, m - 13, .197f * u - 17, 25, 14, c,
                      500);
-                text(s.sub, col(.667f), m - 13, .193f * u, 26, 13, body, 400, Start, true);
+                text(s.completion == Unit::Completion::Loaded ? L"exit 0" : s.sub,
+                     col(.667f), m - 13, .193f * u, 26, 13, body, 400, Start, true);
             } else {
                 auto &p = h.packages[i];
                 icon(Box, col(0) + 9, m, 17, purple);

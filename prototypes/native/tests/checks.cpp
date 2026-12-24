@@ -2,6 +2,47 @@
 #include <cassert>
 #include <cstdio>
 using namespace monitor;
+static void checkNftables() {
+    Host h;
+    h.address = L"host.example.test";
+    h.watch = {L"sshd", L"nftables"};
+    const wstring history =
+        L"Type=oneshot\nRemainAfterExit=no\nResult=success\nExecMainCode=1\nExecMainStatus=0\n"
+        L"ExecMainStartTimestampMonotonic=100\nExecMainExitTimestampMonotonic=120\n";
+    auto poll = [&](const wstring &properties, const wstring &active = L"inactive") {
+        auto output = L"COSMOS_START\nLinux\n6.12\nId=nftables.service\nLoadState=loaded\nActiveState=" +
+                      active + L"\nSubState=dead\n" + properties +
+                      L"\nId=sshd.service\nLoadState=loaded\nActiveState=inactive\nSubState=dead\n" + history;
+        assert(parse(h, Task::Poll, {0, output, L""}));
+        assert(h.units[0].issue() && h.units[0].status() == L"Inactive");
+        return h.units[1];
+    };
+    auto loaded = poll(history);
+    assert(loaded.status() == L"Loaded" && loaded.good() && !loaded.issue());
+    assert(h.healthy() == 1 && h.issues() == 1);
+    assert(poll(history, L"failed").issue());
+    auto change = [&](const wstring &from, const wstring &to) {
+        return poll(wstring(history).replace(history.find(from), from.size(), to));
+    };
+    assert(change(L"Result=success", L"Result=exit-code").status() == L"Failed");
+    assert(change(L"ExecMainStatus=0", L"ExecMainStatus=1").issue());
+    assert(change(L"ExecMainCode=1", L"ExecMainCode=2").issue());
+    assert(change(L"RemainAfterExit=no", L"RemainAfterExit=yes").status() == L"Inactive");
+    assert(change(L"Type=oneshot", L"Type=simple").status() == L"Inactive");
+    assert(change(L"=120", L"=80").status() == L"Unknown");
+    assert(change(L"=100", L"=invalid").status() == L"Unknown");
+    auto unknown = poll(L"Type=oneshot\nRemainAfterExit=no\nResult=success\n");
+    assert(unknown.status() == L"Unknown" && !unknown.good() && !unknown.issue());
+    auto never = poll(L"Type=oneshot\nRemainAfterExit=no\nResult=success\nExecMainCode=0\nExecMainStatus=0\n"
+                      L"ExecMainStartTimestampMonotonic=0\nExecMainExitTimestampMonotonic=0\n");
+    assert(never.status() == L"Inactive" && never.issue());
+    auto command = sshArguments(h, Task::Poll).back();
+    assert(command.find(L"ExecMainStartTimestampMonotonic") != wstring::npos);
+    assert(command.find(L"sudo") == wstring::npos && command.find(L"nft ") == wstring::npos);
+    h.watch = {L"sshd"};
+    assert(sshArguments(h, Task::Poll).back().find(L"ExecMain") == wstring::npos);
+}
+
 static void checkRoutes() {
     Host h;
     h.name = L"Gateway";
@@ -107,6 +148,7 @@ int wmain(int argc, wchar_t **argv) {
 #else
 int main(int argc, char **argv) {
 #endif
+    checkNftables();
     checkRoutes();
     Host h;
     h.name = L"test";

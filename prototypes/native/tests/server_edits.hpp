@@ -6,6 +6,17 @@ static void checkServerEdits() {
     app.live = true;
     app.prefs.root.clear();
     app.real = examples();
+    Fleet sample;
+    sample.hosts.push_back(app.real.hosts.front());
+    const auto &loaded = sample.hosts.front();
+    assert(loaded.units[1].status() == L"Loaded" && loaded.healthy() == int(loaded.watch.size()));
+    assert(TraySummary(sample, false).badge == Badge::Clear);
+    auto failed = loaded;
+    mockCheck(failed, 0, L"nftables");
+    assert(failed.issues() == 1);
+    assert(changes(loaded, failed, false, false) == L"Needs attention · nftables");
+    assert(changes(failed, loaded, false, false) == L"Recovered · nftables");
+    assert(changes(loaded, loaded, false, false).empty());
     auto &host = app.real.hosts.front();
     host.paused = true;
     host.watch = {L"sshd", L"nginx"};
