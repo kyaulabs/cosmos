@@ -413,7 +413,7 @@ struct Window {
                     if (axis || !delta)
                         return;
                     auto &a = self(p).app;
-                    if (a.overlay == Inspector)
+                    if (a.detailScrolling())
                         a.detailScroll += delta > 0 ? 2 : -2;
                     if (a.overlay == Closed)
                         a.scroll += delta > 0 ? 2 : -2;
@@ -540,7 +540,8 @@ struct Window {
                 return 0;
             if (!app.openProfile(profile::directory()) && app.storage.inUse)
                 throw std::runtime_error("The local COSMOS profile is already open.");
-            app.tray.sync(app.fleet(), true);
+            app.tray.sync(app.traySummary(), true);
+            app.tray.syncMenu(app.fleet().canRefresh(), true);
         }
         show();
         auto deadline = now() + 10000;

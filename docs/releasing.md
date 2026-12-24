@@ -10,13 +10,13 @@ Use [Semantic Versioning](https://semver.org/) for the numeric version. The firs
 2. Update [version.h](../prototypes/native/src/version.h). Keep the three numeric version components and the four Windows version fields consistent. Leave the fourth field at zero.
 3. Set `COSMOS_PRERELEASE` to 1 for all prototypes. A signed tag such as `v0.0.1` creates a GitHub **prerelease**, excluded from Latest. Stable publication requires a reviewed production build with the flag cleared and the prototype designation removed.
 4. Prepend a `## X.Y.Z` section to [CHANGELOG.md](../CHANGELOG.md). Follow the previous entry. Separate the highlights paragraph, feature list and upgrade instructions with blank lines. Under `### X.Y.Z commits`, link the relevant git-cliff entries. Review the [release template](../.github/RELEASE_TEMPLATE.md) for changes to platform, compatibility or signing. The package script fills in the tag-specific logo, download, documentation, workflow, comparison and SHA-256.
-5. Run the [Arch tests and previews](wayland.md#build-and-test). From the repository root run `python -B .github/scripts/release.py --linux prototypes/native/dist/cosmos --tag v0.0.10`. Review both sets of synthetic previews and run the following commands on Windows.
+5. Run the [Arch tests and previews](wayland.md#build-and-test). From the repository root run `python -B .github/scripts/release.py --linux prototypes/native/dist/cosmos --tag v0.0.11`. Review both sets of synthetic previews and run the following commands on Windows.
 
 ```powershell
 .\prototypes\native\build.cmd
 .\prototypes\native\build.cmd test
 python -B .github/scripts/test_release.py
-python -B .github/scripts/release.py --tag v0.0.10
+python -B .github/scripts/release.py --tag v0.0.11
 ```
 
 Release workflows fetch [UPX](https://github.com/upx/upx) through [packer.py](../.github/scripts/packer.py) and verify the pinned SHA-256 before use. Scan each uncompressed build first. Record Linux dependencies before compression. Windows uses the original icon frames up to 64 pixels in the portable build. Check the packed executable with `upx -t` and launch it for the offline preview. Ordinary source builds work without UPX.
@@ -28,7 +28,7 @@ Run the [repository checks](setup.md#repository-policy). The pre-commit hook and
 Use the [maintainer permissions](setup.md#maintainer-checks). After the changes have passed review on `develop`, confirm the version, release branch and tag are unused. The release branch must be named exactly `release/X.Y.Z`. Release metadata may already be present on the reviewed development head.
 
 ```fish
-set version 0.0.10
+set version 0.0.11
 git fetch origin --tags
 git switch --no-track -c release/$version origin/develop
 git push -u origin HEAD

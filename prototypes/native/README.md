@@ -1,6 +1,6 @@
 # COSMOS
 
-A Windows and Linux desktop monitor for Arch Linux servers. This is a working design prototype with two separate workspaces. On first launch it shows sample data. Only **Live SSH** can contact servers.
+A Windows and Linux desktop monitor for Arch Linux servers. The prototype starts in Demo with sample data. Turn off **Demo mode** in Settings to monitor your own servers.
 
 [Open the product and engineering plan](../../docs/plan.md) · [Overview](preview/overview.png) · [Compact layout](preview/minimal.png) · [Tray and alerts](preview/tray.png)
 
@@ -20,23 +20,29 @@ Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on t
 4. Compare **Settings → Row height** and **Artwork**. Compact and Minimal are independent. **Tray & alerts** previews all three tray icons and can send a local test notification.
 5. To see all the badges in demo mode, pause **umbra** to turn the red badge yellow. Pause **nebula** and **helios**, then turn off **Include pending updates** to clear the badge. Resume **umbra** to restore red.
 
+## Server profiles
+
+The [profile button](preview/profiles.png) beside the page title opens your server sets. Existing Live SSH servers move to **Default**. Create a profile to start with an empty set, or select an existing one. Use the pencil to rename a profile. Switch to another profile before removing one.
+
+The selected profile always runs when Demo is off. Turn on **Background** for each additional profile you want to monitor. The tray counts all monitored profiles and alerts identify the profile. **Settings → Monitoring → Demo mode** suspends all SSH checks. Desktop settings and intervals apply across profiles.
+
 ## Local profile
 
 On Arch Linux, COSMOS saves an encrypted, owner-only file in the [XDG configuration directory](../../docs/wayland.md#local-profile). The systemd credentials service protects it for your local account. Profiles from Linux v0.0.3 and v0.0.4 upgrade on first open. Those releases cannot read the encrypted format. Windows and Linux profiles are separate.
 
-On Windows, COSMOS saves both inventories separately in `%LOCALAPPDATA%\COSMOS\profile.cosmos`. Windows [Data Protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) encrypts the contents for your account. Treat this file as private. Never attach it to an issue or include it in a build.
+On Windows, COSMOS saves your server profiles and Demo inventory in `%LOCALAPPDATA%\COSMOS\profile.cosmos`. Windows [Data Protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) encrypts the contents for your account. Treat this file as private. Never attach it to an issue or include it in a build.
 
-- Click **Save settings** to apply the MSYS2 folder, shell and check intervals. Appearance, workspace and alert changes save as you make them.
-- Server edits, service lists, group assignments, group icons and pauses persist. Switching to Demo stops live checks. Leaving **Live SSH** selected resumes checks for unpaused servers at the next launch.
+- Click **Save settings** to apply the MSYS2 folder, shell and check intervals. Appearance, profile and alert changes save as you make them.
+- Server edits, service lists, group assignments, group icons and pauses persist. COSMOS remembers your selected profile and background choices on restart.
 - COSMOS saves the last service states, package results, recent check history and their timestamps in an encrypted file named `observations.cosmos` beside the profile. Treat both files as private. Credentials, keys and trust decisions stay with SSH.
-- The service, extended security and update schedules resume independently from each server’s last check. Time spent closed counts toward each interval. Missing or unreadable results trigger new checks for unpaused servers in Live SSH. To discard cached results, exit COSMOS from the tray and remove only `observations.cosmos`.
+- The service, extended security and update schedules resume independently from each server’s last check. Time spent closed counts toward each interval. Missing or unreadable results trigger new checks for unpaused servers in monitored profiles. To discard cached results, exit COSMOS from the tray and remove only `observations.cosmos`.
 
 On Windows, if saving fails, retry after checking disk space and folder permissions. Cancel leaves the latest changes in memory. If COSMOS cannot read the profile, it warns you, opens Demo and preserves the file. To start over, exit from the tray and move the file to a private backup location before reopening COSMOS. Version 0.0.1 had no profile to migrate.
 
 ## Monitor a real machine
 
 1. Under **[Settings](preview/settings.png)**, select your MSYS2 root on Windows, normally `C:\msys64`. On Linux, set the [SSH executable](../../docs/wayland.md) if it differs from `/bin/ssh`. Choose **fish** (default) or **bash**, click **Check path** (**Check tools** on Linux), then **Save settings**. This verifies the two executables. Authentication happens when a server is tested.
-2. Select **Demo data → Use live SSH** at the top of the window. The live list starts empty. Moving back to Demo suspends live checks.
+2. Turn off **Demo mode** under **Monitoring**. Choose a profile beside the page title.
 3. Choose **[Add server](preview/add-server.png)**. Give the host a name and enter its SSH alias, DNS name or IP. Blank user and port fields inherit SSH configuration. Select groups and edit the comma-separated list of service names.
 4. Choose **Test SSH & save**. The existing SSH setup must trust the host and allow noninteractive public-key authentication. A YubiKey may still require a touch. If the host key is unknown or has changed, verify the fingerprint independently with your SSH client. COSMOS cannot approve a key or enter a PIN for you.
 5. A successful test starts system and service checks. In [Settings](preview/settings.png), choose 5, 10, 15 or 30 minutes. The default is 5 minutes. Existing 30-second and 1-minute profiles use 5 minutes on upgrade. Save 5 minutes before returning to v0.0.6, which cannot read longer intervals. Package checks run separately every **6 hours** by default. Choose 1h, 3h, 6h, 12h, Daily (24h) or Weekly (168h). **Check now** requests a fresh check.
@@ -57,9 +63,9 @@ Click a column heading in [Services](preview/services.png) or [Updates](preview/
 
 1. In [Settings → Import / Export](preview/transfer.png), choose **Export**. Use a new file ending in `.cosmosx`. The default `~/servers.cosmosx` goes in your home folder. Enter and confirm a unique passphrase of at least 12 characters.
 2. Copy the encrypted file to the other computer. Keep the passphrase separate. On that desktop, choose **Import**, enter the file path and passphrase, and import.
-3. Review the new servers in Live SSH. They start paused. Check the local SSH setup and trusted host keys before resuming them.
+3. Review the new servers in the selected profile. They start paused. Check the local SSH setup and trusted host keys before resuming them.
 
-Only Live SSH server definitions and their group memberships travel. COSMOS matches groups by name, skips duplicate names and SSH destinations and leaves existing servers unchanged. Workspaces, SSH client paths, check intervals, credentials and observations stay local. Windows CNG and Linux OpenSSL 3 use the same UTF-8 format with PBKDF2-HMAC-SHA256 (600,000 rounds), a random salt and AES-256-GCM. The passphrase cannot be recovered.
+Only the selected profile’s servers and their group memberships travel. COSMOS matches groups by name, skips duplicate names and SSH destinations and leaves existing servers unchanged. Profile names, kernel exceptions, SSH client paths, check intervals, credentials and observations stay local. Windows CNG and Linux OpenSSL 3 use the same UTF-8 format with PBKDF2-HMAC-SHA256 (600,000 rounds), a random salt and AES-256-GCM. The passphrase cannot be recovered.
 
 ### WireGuard fallback
 
@@ -102,8 +108,9 @@ In **Settings → Monitoring**, choose an interval for **Extended security check
 
 The two schedules share one SSH connection when both are due. If only the extended checks are due, COSMOS skips the service and journal queries. The report shows when each set last ran. **Check now** in Security refreshes both sets for the fleet or selected server without resetting the package schedule. Paused servers stay paused.
 
-- Review failed systemd units and readable `.pacnew` files under `/etc`. The file count can be a lower bound when directories are inaccessible. A failed search with no matches stays unverified.
-- The kernel comparison checks `kernel.dmesg_restrict=1`, `kernel.kptr_restrict=2`, `fs.protected_regular=2`, `fs.protected_fifos=2`, `fs.suid_dumpable=0`, `kernel.unprivileged_bpf_disabled=1` and `net.ipv4.tcp_syncookies=1`. A mismatch calls for review against the host’s intended policy.
+- Select **Failed units** for the systemd names, including units outside the service watch list.
+- Select [Pending configuration](preview/pending-files.png) for full paths under `/etc`. **Search local disks** checks other locations on demand for up to 20 seconds. The search skips virtual trees and common network mounts. Results depend on SSH account permissions. COSMOS marks incomplete searches and only reads filenames. The wider list lasts until you close the panel.
+- The kernel comparison checks `kernel.dmesg_restrict=1`, `kernel.kptr_restrict=2`, `fs.protected_regular=2`, `fs.protected_fifos=2`, `fs.suid_dumpable=0`, `kernel.unprivileged_bpf_disabled=1` and `net.ipv4.tcp_syncookies=1`. Open [Kernel baseline](preview/baseline.png) to compare expected and actual values. **Accept** allows exactly that value for that server. **Reset** removes the exception. Other differences still prompt review. COSMOS never changes kernel settings. These seven checks exclude IP forwarding and bridge settings.
 - Check AppArmor kernel enablement and service state, auditd activity and system clock synchronization. Review the filesystem holding `/var/log` at 90% usage or higher.
 - The firewall check reports the nftables loader result. It cannot verify current rules or packet filtering.
 

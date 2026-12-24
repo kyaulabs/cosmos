@@ -64,6 +64,8 @@ inline void App::key(uint32_t key, bool control, bool shift, const wstring &char
             saveHost();
         else if (overlay == GroupForm)
             saveGroup();
+        else if (overlay == ProfileForm)
+            saveProfile();
         else if (overlay == InventoryTransfer)
             transferServers();
         else if (overlay == Closed && page == Preferences)
@@ -83,7 +85,7 @@ inline void App::key(uint32_t key, bool control, bool shift, const wstring &char
         return;
     }
     if (editing < 0) {
-        int &pos = overlay == Inspector ? detailScroll : scroll;
+        int &pos = detailScrolling() ? detailScroll : scroll;
         if (key == XKB_KEY_Up)
             --pos;
         if (key == XKB_KEY_Down)

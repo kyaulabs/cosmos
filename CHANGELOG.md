@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.11
+
+Organize servers into [profiles](https://github.com/kyaulabs/cosmos/blob/v0.0.11/prototypes/native/preview/profiles.png) on Windows and Plasma. Your Live SSH servers move to **Default**. Switch profiles beside the page title or create a new one.
+
+- Enable **Background** for any additional profile you want to monitor. The tray counts all monitored servers. **Settings → Monitoring → Demo mode** pauses every live check.
+- Open a [security report](https://github.com/kyaulabs/cosmos/blob/v0.0.11/prototypes/native/preview/security-report.png) and select **Failed units** for systemd names or **Pending configuration** for full `.pacnew` paths. Search beyond `/etc` on demand with your existing SSH permissions.
+- Compare [kernel settings](https://github.com/kyaulabs/cosmos/blob/v0.0.11/prototypes/native/preview/baseline.png) and accept individual values per server. Reset an exception at any time. The server stays unchanged.
+- Look for the green circled check in **Updates** when a successful check finds no pending packages.
+
+Quit COSMOS from the tray before upgrading. Earlier builds cannot open configurations with multiple profiles, renamed profiles, background preferences or kernel exceptions. Export each profile separately to move servers between desktops. New imports start paused.
+
+### 0.0.11 commits
+
+- 🛰️ **Monitoring** — Manage server profiles and inspect security findings ([bbfd8aa](https://github.com/kyaulabs/cosmos/commit/bbfd8aabe0e3c9d789a514f53588287ecd5e48ef))
+
 ## 0.0.10
 
 Extended security checks now run hourly by default. Choose a different interval in [Settings → Monitoring](https://github.com/kyaulabs/cosmos/blob/v0.0.10/prototypes/native/preview/settings.png) on Windows or [Plasma](https://github.com/kyaulabs/cosmos/blob/v0.0.10/prototypes/native/preview/wayland/settings.png).

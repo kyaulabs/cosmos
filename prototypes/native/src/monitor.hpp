@@ -13,7 +13,7 @@
 #include <sys/wait.h>
 #endif
 namespace monitor {
-enum class Task { Verify, Poll, Packages, Routine, Extended, Idle };
+enum class Task { Verify, Poll, Packages, Routine, Extended, Files, Idle };
 
 // Poll combines both sets of checks in one login when their deadlines coincide.
 // Zeroing checked queues a full refresh without changing the package deadline.
@@ -73,7 +73,9 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
         args.insert(args.end(), {L"-o", L"HostName=" + h.wireguard});
     args.insert(args.end(), {L"--", h.address});
     wstring cmd = L"echo COSMOS_START; ";
-    if (task == Task::Extended) {
+    if (task == Task::Files) {
+        cmd += filesQuery;
+    } else if (task == Task::Extended) {
         cmd += extendedQuery;
     } else if (task == Task::Packages) {
         // checkupdates refreshes a separate pacman database. Exit 2 means no repository upgrades.
@@ -112,6 +114,8 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
     return args;
 }
 inline Tick timeoutFor(Task task) {
+    if (task == Task::Files)
+        return 35000;
     return task == Task::Packages ? 60000 : task == Task::Poll || task == Task::Routine ? 20000 : 15000;
 }
 
@@ -319,6 +323,15 @@ inline bool parse(Host &h, Task task, const Result &r) {
     bool ready = mark != lines.end();
     if (ready)
         lines.erase(lines.begin(), mark + 1);
+    if (task == Task::Files) {
+        h.protection = {};
+        if (ready && r.code == 0)
+            for (const auto &line : lines)
+                if (line.starts_with(L"COSMOS_PATHS=") && pendingPaths(h.protection, line.substr(13)))
+                    return true;
+        h.protection.filesPartial = true;
+        return false;
+    }
     if (task == Task::Extended) {
         if (!ready || r.code != 0)
             lines.clear();

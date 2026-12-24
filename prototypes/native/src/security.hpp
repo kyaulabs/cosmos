@@ -16,7 +16,7 @@ inline wstring result(const P &p, int i, bool detail = false) {
     case P::Pacnew:
         return number + (detail ? (p[i] == 1 ? L" readable .pacnew file in /etc" : L" readable .pacnew files in /etc") : L" .pacnew");
     case P::Baseline:
-        return number + (detail ? L" of 7 kernel settings match the baseline" : L" / 7");
+        return number + (detail ? L" of 7 settings meet this server’s policy" : L" / 7");
     case P::Armor:
         return p[i] ? (detail ? L"Kernel support enabled and service active" : L"Active") : L"Inactive";
     case P::Audit:
@@ -54,6 +54,126 @@ inline wstring summary(int n) {
     return to_wstring(n) + (n == 1 ? L" item to review" : L" items to review");
 }
 } // namespace security
+
+inline void App::showDetails(int id, int key) {
+    selected = id;
+    detailKey = key;
+    fromInspector = overlay == Inspector;
+    detailScroll = 0;
+    setOverlay(SecurityDetails);
+}
+
+inline void App::securityDetails() {
+    using namespace security;
+    auto *host = fleet().get(selected);
+    if (!host)
+        return;
+    bool kernel = detailKey == P::Baseline, files = detailKey == P::Pacnew;
+    const auto &p = scanned ? scan : host->protection;
+    float width = 780, height = 536, x = floorf((W - width) / 2), y = floorf((H - height) / 2);
+    float a = x + 28, end = x + width - 28, bottom = y + height;
+    card(*this, at(x, y, width, height));
+    icon(kernel ? Chip : files ? FolderIcon : Pulse, a + 13, y + 39, 24, purple);
+    text(files ? L"Pending .pacnew files" : kernel ? L"Kernel baseline" : L"Failed systemd units",
+         a + 40, y + 19, 568, 38, 23, white, 600);
+    text(host->name + L"   ·   " + (scanned ? L"On-demand search" :
+         age(detailKey == P::Failed ? host->lastGood : host->securityAttempt)) +
+         (host->online() ? L"" : L"   ·   Last known results"), a, y + 63, width - 60, 24, 14, muted);
+    auto back = [this] {
+        if (fromInspector) showHost(selected, 3);
+        else close();
+    };
+    icon(Close, end - 9, y + 37, 18, body);
+    hit(at(end - 30, y + 16, 44, 42), back);
+    if (kernel) {
+        text(L"SETTING", a, y + 105, 300, 26, 12, muted, 600);
+        text(L"EXPECTED", a + 302, y + 105, 91, 26, 12, muted, 600, Center);
+        text(L"ACTUAL", a + 398, y + 105, 88, 26, 12, muted, 600, Center);
+        text(L"EXCEPTION", a + 491, y + 105, 108, 26, 12, muted, 600, Center);
+        for (size_t i = 0; i < P::keys.size(); ++i) {
+            float top = y + 136 + float(i) * 46;
+            int value = p.observed[i], allowed = host->accepted[i];
+            bool mismatch = value >= 0 && value != P::defaults[i], accepted = allowed >= 0 && allowed == value;
+            line(a, top, end, top, border);
+            text(P::keys[i], a, top, 302, 46, 13, body, 400, Start, true);
+            text(to_wstring(P::defaults[i]), a + 302, top, 91, 46, 15, body, 500, Center);
+            text(value < 0 ? L"—" : to_wstring(value), a + 398, top, 88, 46, 15,
+                 value < 0 ? muted : accepted ? purple : mismatch ? gold : mint, 600, Center);
+            text(allowed >= 0 ? to_wstring(allowed) : L"—", a + 491, top, 108, 46, 15,
+                 allowed >= 0 ? purple : muted, 600, Center);
+            bool reset = allowed >= 0;
+            if (reset || (mismatch && host->online()))
+                action(end - 102, top + 7, 102, reset ? L"Reset" : L"Accept", None,
+                       [this, i, reset, value] {
+                           auto *target = fleet().get(selected);
+                           if (!target || (!reset && (!target->online() || target->protection.observed[i] != value)))
+                               return;
+                           target->accepted[i] = reset ? -1 : value;
+                           target->compareKernel();
+                           persist();
+                       }, reset ? 0 : 3, 32);
+        }
+        text(L"Accept only the displayed value for this server. This leaves the server unchanged.",
+             a, bottom - 59, 596, 36, 13, muted);
+    } else {
+        const auto &items = files ? p.pendingFiles : p.failedUnits;
+        bool partial = files ? p.filesPartial : p[P::Failed] > int(items.size());
+        bool missing = p[detailKey] < 0 || (p[detailKey] > 0 && items.empty());
+        text(files ? (scanned ? L"LOCAL FILES" : L"FILES IN /etc") : L"UNIT NAME",
+             a, y + 103, 300, 26, 12, muted, 600);
+        text(to_wstring(items.size()) + (partial ? L" found   ·   Partial" : L" found"),
+             end - 205, y + 103, 205, 26, 13, partial ? gold : body, 600, End);
+        line(a, y + 134, end, y + 134, border);
+        // Wrap long names instead of relying on the renderer’s single-line ellipsis.
+        constexpr int rows = 9;
+        int index = 0;
+        detailScroll = max(detailScroll, 0);
+        for (auto &name : items) {
+            for (size_t offset = 0; offset < name.size(); ++index) {
+                size_t next = offset;
+                for (int widthLeft = 76; widthLeft > 0 && next < name.size();) {
+                    auto ch = name[next++];
+                    widthLeft -= ch < 128 ? 1 : 2;
+#ifdef _WIN32
+                    if (IS_HIGH_SURROGATE(ch) && next < name.size())
+                        ++next;
+#endif
+                }
+                int slot = index - detailScroll;
+                if (slot >= 0 && slot < rows) {
+                    float top = y + 140 + 34 * slot;
+                    if (!offset)
+                        icon(files ? FolderIcon : Warning, a + 12, top + 17, 17, files ? purple : gold);
+                    text(name.substr(offset, next - offset), a + 35, top, width - 112, 34, 13, body, 400, Start, true);
+                }
+                offset = next;
+            }
+        }
+        detailLimit = max(0, index - rows);
+        if (detailScroll > detailLimit) {
+            detailScroll = detailLimit;
+            repaint();
+        }
+        if (detailLimit)
+            fill(at(end - 4, y + 140 + 306.f * detailScroll / index, 4, 306.f * rows / index), 0x535972, 2);
+        if (items.empty())
+            text(missing ? L"No details available. Run Check now to refresh." :
+                 files ? L"No pending files found." : L"No failed units.",
+                 a, y + 245, width - 56, 36, 16, muted, 500, Center);
+        text(partial ? (files ? L"Partial results. Some folders could not be searched or the search reached a limit."
+                              : L"The unit list is incomplete. Run Check now to refresh.")
+             : files ? L"Only file paths visible to your SSH account are shown." :
+                       L"Includes failed units outside your monitored services.",
+             a, bottom - 88, width - 56, 22, 13, partial ? gold : muted);
+        if (files && live && host->online() && !host->paused) {
+            if (scanRequested)
+                text(L"Searching local disks…", a, bottom - 55, 236, 34, 14, purple);
+            else
+                action(a, bottom - 57, 201, L"Search local disks", Find, [this] { scanRequested = true; }, 3);
+        }
+    }
+    action(end - 103, bottom - 57, 103, L"Done", Check, back, 1);
+}
 
 inline void App::activityChart(const Host &h, RegionF area) {
     using namespace security;
@@ -135,7 +255,11 @@ inline void App::securityPanel(const Host &h, float y) {
                 line(x + 17, m, x + w - 17, m, border);
             icon(p[i] < 0 ? Find : priority ? Warning : CheckCircle, x + 26, m + row / 2, 17, c);
             text(titles[i], x + 48, m, 220, row, 14, body, 500);
-            text(result(p, i), x + 270, m, 190, row, 14, c, 600, End);
+            text(result(p, i), x + 270, m, 170, row, 14, c, 600, End);
+            if (i <= P::Baseline) {
+                icon(Right, x + w - 20, m + row / 2, 15, purple);
+                hit(at(x, m, w, row), [this, id = h.id, i] { showDetails(id, i); });
+            }
         }
     top += row * float(P::Count) + 15;
     activityChart(h, at(x, top, w, min(210.f, H - top - 83)));
@@ -194,7 +318,11 @@ inline void App::securityReport(const Host &h) {
         icon(i == P::Pacnew ? Box : Warning, x + 35, top + span / 2, 18, gold);
         text(wstring(titles[i]) + L"   ·   " + result(p, i), x + 66, top + span / 2 - 26,
              main - 82, 25, 15, white, 600);
-        text(advice[i], x + 66, top + span / 2, main - 80, 24, 13, body);
+        text(advice[i], x + 66, top + span / 2, main - 104, 24, 13, body);
+        if (i <= P::Baseline) {
+            icon(Right, x + main - 20, top + span / 2, 16, purple);
+            hit(at(x, top, main, span), [this, id = h.id, i] { showDetails(id, i); });
+        }
     }
     if (!shown) {
         text(!h.online() ? L"Refresh when the server is available." : unknown == P::Count ?
@@ -227,6 +355,11 @@ inline void App::securityReport(const Host &h) {
         circle(state, y + rh / 2, 4, c);
         text(!h.online() ? L"Stale" : p[i] < 0 ? L"Unverified" : p.review(i) ? L"Review" : L"Passed",
              state + 17, y, 126, rh, 14, c, 600);
+        if (i <= P::Baseline) {
+            auto r = at(x, y, w, rh);
+            icon(Right, x + w - 24, y + rh / 2, 16, hot(r) ? white : purple);
+            hit(r, [this, id = h.id, i] { showDetails(id, i); });
+        }
         y += rh;
     }
 }

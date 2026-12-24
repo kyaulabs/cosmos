@@ -54,7 +54,7 @@ jobs:
           make -j2 all test preview
           test "$(ls -A dist)" = cosmos
           test -x dist/cosmos
-          for name in overview server security security-panel security-report settings tray tray-card; do
+          for name in overview server security security-panel security-report baseline pending-files profiles settings tray tray-card; do
             test -s "build/wayland/preview/$name.png"
           done
           expected=$(awk -F'"' '/^#define COSMOS_VERSION /{print $2}' src/version.h)

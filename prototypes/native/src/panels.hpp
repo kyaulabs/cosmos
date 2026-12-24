@@ -1,6 +1,7 @@
 #pragma once
 #include "views.hpp"
 #include "security.hpp"
+#include "profiles.hpp"
 #ifndef _WIN32
 #include "wayland/desktop.hpp"
 #endif
@@ -74,6 +75,12 @@ inline void App::settings() {
     outline(at(x, y, w, 230), border, 12);
     icon(Pulse, a + 11, y + 32, 23, cyan);
     text(L"Monitoring", a + 37, y + 14, w - 80, 34, 19, white, 600);
+    float right = x + w - 26;
+    text(live ? L"Demo mode" : L"Demo mode   ·   All SSH checks paused", right - 354, y + 14,
+         298, 34, 14, live ? body : purple, 500, End);
+    fill(at(right - 43, y + 21, 43, 22), live ? 0x393e53 : purple, 11);
+    circle(right - (live ? 32 : 11), y + 32, 8, live ? white : 0x241b45);
+    hit(at(right - 145, y + 12, 147, 39), [this] { changeMode(); });
     text(L"SSH, services and routine security", a, y + 62, 320, 28, 14, body, 600);
     float b = x + w - 26 - (75.f * updateIntervals.size() - 8);
     for (int n : serviceIntervals) {
@@ -143,8 +150,8 @@ inline void App::transferPanel() {
             exporting = out;
             setOverlay(InventoryTransfer);
         }, exporting == out ? 3 : 0);
-    text(to_wstring(real.hosts.size()) + L" Live SSH servers", a + 285, y + 71, 255, 38, 14, muted, 500, End);
-    text(exporting ? L"Encrypt your Live SSH servers and their groups. Settings stay here."
+    text(profiles.current.name + L"   ·   " + to_wstring(real.hosts.size()) + L" servers", a + 285, y + 71, 255, 38, 14, muted, 500, End);
+    text(exporting ? L"Encrypt this profile’s servers and groups. Settings stay here."
                    : L"Add new servers paused. Duplicates are skipped. Settings stay here.",
          a, y + 122, 540, 26, 14, body);
     text(L"Server file   ·   ~/ means your home folder", a, y + 168, 540, 24, 14, body, 600);
@@ -220,7 +227,7 @@ inline void App::trayOptions() {
     toggle(y + 359, L"Include pending updates in the badge and alerts", tray.includeUpdates, [this] {
         tray.includeUpdates = !tray.includeUpdates;
         persist();
-        tray.sync(fleet());
+        tray.sync(traySummary());
     });
     text(!problem.empty() ? problem
                           : L"Demo servers affect the badge only. System settings control banners.",
@@ -379,19 +386,17 @@ inline void App::inspector() {
     }
 }
 inline void App::dialog() {
-    bool host = overlay == ServerForm, grp = overlay == GroupForm, mode = overlay == Workspace;
+    bool host = overlay == ServerForm, grp = overlay == GroupForm;
     bool detailsOnly = host && !needsVerification();
     int groupRows = max(1, (int(fleet().groups.size()) + 3) / 4);
     float w = host ? 636.f : 540.f, h = host   ? 574.f + (groupRows - 1) * 40
                                         : grp  ? 336.f
-                                        : mode ? 288.f
                                                : 234.f;
     float x = floorf((W - w) / 2), y = floorf((H - h) / 2), a = x + 28, end = x + w - 28, bottom = y + h;
     fill(at(x, y, w, h), panel, 15);
     outline(at(x, y, w, h), 0x393d53, 15);
     wstring title = host                      ? (draft.id ? L"Edit server" : L"Add server")
                     : grp                     ? (groupDraft.id ? L"Edit group" : L"New group")
-                    : mode                    ? L"Monitoring mode"
                     : overlay == RemoveServer ? L"Remove server?"
                                               : L"Remove group?";
     text(title, a, y + 20, w - 110, 37, 23, white, 600);
@@ -406,7 +411,7 @@ inline void App::dialog() {
     if (host) {
         text(detailsOnly ? L"Only a change to the hostname, IP or SSH alias requires a new SSH test."
              : live      ? L"Verify SSH access before monitoring this server."
-                         : L"Demo data   ·   This form simulates SSH. Switch to Live SSH for a real host.",
+                         : L"Demo data   ·   This form simulates SSH. Turn off Demo in Settings to connect.",
              a, y + 60, w - 56, 25, 14, muted);
         auto edit = [&](int i, const wstring &label, float X, float Y, float width, wstring hint) {
             text(label, X, Y, width, 23, 13.5f, body, 600);
@@ -464,19 +469,6 @@ inline void App::dialog() {
         }
         if (groupDraft.id)
             action(a, bottom - 61, 112, L"Remove", Trash, [this] { setOverlay(RemoveGroup); }, 2);
-    } else if (mode) {
-        text(live ? L"Switch to a separate set of sample servers."
-                  : L"Use your login shell and existing SSH access.",
-             a, y + 74, w - 56, 27, 15, body, 500);
-        text(live ? L"Live checks stop while you explore demo data."
-                  : L"Only hosts you add in live mode will be contacted.",
-             a, y + 110, w - 56, 26, 14, muted);
-        text(live ? L"COSMOS will reopen in Demo with live checks stopped."
-                  : L"Live checks resume when COSMOS reopens in Live SSH.",
-             a, y + 138, w - 56, 26, 14, muted);
-        text(live ? L"Return to Live SSH to resume monitoring."
-                  : L"Check SSH and your login shell in Settings.",
-             a, y + 166, w - 56, 26, 14, purple);
     } else {
         bool server = overlay == RemoveServer;
         text(server ? fleet().get(selected)->name : groupDraft.name, a, y + 69, w - 56, 26, 16, white, 600);
@@ -486,7 +478,7 @@ inline void App::dialog() {
     }
     if (!problem.empty())
         text(problem, a, bottom - (host ? 101 : 103), w - 56, 31, 13.5f, pink, 500);
-    float width = host ? 176.f : mode ? 169.f : 137.f;
+    float width = host ? 176.f : 137.f;
     action(end - width - 109, bottom - 61, 99, L"Cancel", None, back);
     if (verifying) {
         fill(at(end - width, bottom - 61, width, 38), 0x302c48, 7);
@@ -496,21 +488,17 @@ inline void App::dialog() {
             end - width, bottom - 61, width,
             host   ? (detailsOnly ? L"Save changes" : L"Test SSH & save")
             : grp  ? L"Save group"
-            : mode ? (live ? L"Use demo data" : L"Use live SSH")
                    : L"Remove",
             host   ? (detailsOnly ? Check : Terminal)
             : grp  ? Check
-            : mode ? Pulse
                    : Trash,
             [this] {
                 if (overlay == ServerForm)
                     saveHost();
                 else if (overlay == GroupForm)
                     saveGroup();
-                else if (overlay == Workspace)
-                    changeMode();
                 else if (overlay == RemoveServer) {
-                    if (live && jobHost == selected)
+                    if (live && jobProfile == profiles.current.id && jobHost == selected)
                         abandon();
                     std::erase_if(fleet().hosts, [this](auto &h) { return h.id == selected; });
                     persist();
@@ -523,7 +511,7 @@ inline void App::dialog() {
                     toast(L"Group removed.");
                 }
             },
-            host || grp || mode ? 1 : 2);
+            host || grp ? 1 : 2);
 }
 inline void App::render() {
     hits.clear();
@@ -553,6 +541,10 @@ inline void App::render() {
         fill(at(0, 0, W, H), 0x04050c, 0, .69f);
         if (overlay == Inspector)
             inspector();
+        else if (overlay == Workspace || overlay == ProfileForm || overlay == RemoveProfile)
+            profilePanel();
+        else if (overlay == SecurityDetails)
+            securityDetails();
         else if (overlay == TrayOptions)
             trayOptions();
         else if (overlay == InventoryTransfer)

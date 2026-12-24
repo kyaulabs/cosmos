@@ -31,13 +31,65 @@ inline wstring directory() {
 }
 
 #endif
+// IDs survive renaming and switching, and are never reused after deletion.
+// The selected fleet lives in App::real. Only inactive fleets are stored here.
+struct Profiles {
+    struct Label {
+        int id = 1;
+        wstring name = L"Default";
+        bool background = false;
+    };
+    struct Saved {
+        Label label;
+        Fleet servers;
+    };
+    static constexpr int limit = 32;
+    int next = 2;
+    Label current;
+    vector<Saved> others;
+
+    Label *label(int id) {
+        if (id == current.id)
+            return &current;
+        for (auto &p : others)
+            if (p.label.id == id)
+                return &p.label;
+        return nullptr;
+    }
+    Fleet *find(int id, Fleet &real) {
+        if (id == current.id)
+            return &real;
+        for (auto &p : others)
+            if (p.label.id == id)
+                return &p.servers;
+        return nullptr;
+    }
+    bool available(const wstring &name, int except = 0) const {
+        auto key = lower(name);
+        auto duplicate = [&](const Label &l) { return l.id != except && lower(l.name) == key; };
+        return !name.empty() && name == trim(name) && name.size() <= 32 && key != L"demo" &&
+               !duplicate(current) && std::none_of(others.begin(), others.end(),
+                   [&](const Saved &p) { return duplicate(p.label); });
+    }
+    bool select(int id, Fleet &real) {
+        for (auto &p : others)
+            if (p.label.id == id) {
+                std::swap(current, p.label);
+                std::swap(real, p.servers);
+                return true;
+            }
+        return false;
+    }
+};
+
 struct Options {
     Prefs prefs;
     bool live = false, compact = false, plain = false, alerts = true, updates = true;
+    Profiles profiles{};
 };
 
 // Version 2 adds a WireGuard IP after each address. Version 3 adds the interval and AUR overrides.
-// Version 4 adds a separate extended security interval.
+// Version 4 adds a separate extended security interval. Version 5 stores named server sets and exceptions.
 // Use the oldest compatible format so the default cadence works with earlier profiles.
 // Only explicitly listed configuration fields cross the persistence boundary.
 // Portable inventories use UTF-8. Local profiles retain the native wchar_t representation.
@@ -74,7 +126,7 @@ struct Writer {
         auto p = reinterpret_cast<const uint8_t *>(s.data());
         bytes.insert(bytes.end(), p, p + s.size() * sizeof(wchar_t));
     }
-    void fleet(const Fleet &f, bool routes, bool custom) {
+    void fleet(const Fleet &f, bool routes, bool custom, bool local = false) {
         number(f.nextGroup);
         number(f.nextHost);
         number(uint32_t(f.groups.size()));
@@ -102,6 +154,9 @@ struct Writer {
             number(uint32_t(h.watch.size()));
             for (auto &unit : h.watch)
                 string(unit);
+            if (local)
+                for (int value : h.accepted)
+                    number(value + 1);
         }
     }
     void encode(const Options &o, const Fleet &demo, const Fleet &real) {
@@ -111,10 +166,16 @@ struct Writer {
         auto hasHelper = [](const Fleet &f) {
             return std::any_of(f.hosts.begin(), f.hosts.end(), [](auto &h) { return !h.aurHelper.empty(); });
         };
-        bool extended = o.prefs.securityHours != Prefs{}.securityHours;
+        auto exceptions = [](const Fleet &f) {
+            return std::any_of(f.hosts.begin(), f.hosts.end(), [](auto &h) { return h.accepted != Protection::missing; });
+        };
+        const auto &sets = o.profiles;
+        bool multi = sets.next != 2 || sets.current.name != L"Default" || sets.current.background ||
+                     exceptions(demo) || exceptions(real);
+        bool extended = multi || o.prefs.securityHours != Prefs{}.securityHours;
         bool custom = extended || o.prefs.updateHours != Prefs{}.updateHours || hasHelper(demo) || hasHelper(real);
         bool routes = custom || hasRoute(demo) || hasRoute(real);
-        number(extended ? 4 : custom ? 3 : routes ? 2 : 1);
+        number(multi ? 5 : extended ? 4 : custom ? 3 : routes ? 2 : 1);
         string(o.prefs.root);
         number(o.prefs.fish);
         number(o.prefs.seconds);
@@ -127,8 +188,22 @@ struct Writer {
         number(o.plain);
         number(o.alerts);
         number(o.updates);
-        fleet(demo, routes, custom);
-        fleet(real, routes, custom);
+        fleet(demo, routes, custom, multi);
+        fleet(real, routes, custom, multi);
+        if (multi) {
+            auto label = [&](const Profiles::Label &l) {
+                number(l.id);
+                string(l.name);
+                number(l.background);
+            };
+            number(sets.next);
+            label(sets.current);
+            number(uint32_t(sets.others.size()));
+            for (auto &other : sets.others) {
+                label(other.label);
+                fleet(other.servers, true, true, true);
+            }
+        }
     }
 };
 
@@ -209,6 +284,9 @@ struct Reader {
             }
             for (int j = number(24); j; --j)
                 h.watch.push_back(string(80));
+            if (version >= 5)
+                for (auto &value : h.accepted)
+                    value = number(1000000) - 1;
             if (f.get(h.id) || trim(h.name).empty() || !validate(h, f).empty())
                 throw Invalid{};
             f.hosts.push_back(std::move(h));
@@ -217,7 +295,7 @@ struct Reader {
     }
     bool decode(Options &options, Fleet &demo, Fleet &real) {
         try {
-            int version = number(4, 1);
+            int version = number(5, 1);
             Options o;
             o.prefs.root = string(32767);
 #ifndef _WIN32
@@ -249,6 +327,19 @@ struct Reader {
             o.alerts = flag();
             o.updates = flag();
             Fleet samples = fleet(version), servers = fleet(version);
+            if (version >= 5) {
+                auto &sets = o.profiles;
+                sets.next = number(maxId, 2);
+                sets.current = {number(sets.next - 1, 1), string(32), flag()};
+                if (!sets.available(sets.current.name, sets.current.id))
+                    throw Invalid{};
+                for (int n = number(Profiles::limit - 1); n; --n) {
+                    Profiles::Label label{number(sets.next - 1, 1), string(32), flag()};
+                    if (sets.label(label.id) || !sets.available(label.name))
+                        throw Invalid{};
+                    sets.others.push_back({std::move(label), fleet(version)});
+                }
+            }
             if (!bytes.empty())
                 throw Invalid{};
             // Recreate illustrative observations only in the demo workspace.
@@ -263,6 +354,7 @@ struct Reader {
                             if (u.name == unit.name)
                                 u = unit;
                     h.protection = sample->protection;
+                    h.compareKernel();
                     h.state = sample->state;
                     h.reason = sample->reason;
                     h.history = sample->history;
@@ -315,14 +407,14 @@ struct Store {
                   (plain.cbData && !Reader{{plain.pbData, plain.cbData}}.decode(options, demo, real));
         return !blocked;
     }
-    bool loadCache(Fleet &real) const {
+    bool loadCache(Fleet &real, Profiles &profiles) const {
         Blob plain;
         return !blocked && readProtected(folder + L"\\observations.cosmos", plain) && plain.cbData &&
-               restoreObservations({plain.pbData, plain.cbData}, real, wallNow());
+               restoreProfiles({plain.pbData, plain.cbData}, real, profiles, wallNow());
     }
-    bool saveCache(const Fleet &real) const {
+    bool saveCache(const Fleet &real, const Profiles &profiles = {}) const {
         Writer writer;
-        bool ok = observations(writer, real, wallNow()) &&
+        bool ok = saveProfiles(writer, real, profiles, wallNow()) &&
                   writeProtected(folder + L"\\observations.cosmos", writer.bytes);
         SecureZeroMemory(writer.bytes.data(), writer.bytes.size());
         return ok;

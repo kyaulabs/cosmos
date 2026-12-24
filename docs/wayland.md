@@ -28,7 +28,7 @@ For a standalone build only, to show the COSMOS icon on the executable in Dolphi
 
 The same action is available as `./cosmos --install-desktop`. It uses `update-mime-database` from `shared-mime-info` to register only binaries with the COSMOS ELF marker. The launcher, icon and file type live under `$XDG_DATA_HOME` or `~/.local/share`. Run it again after moving the executable to update the launcher. Use `./cosmos --remove-desktop` to remove the integration and keep your profile.
 
-In **Settings**, set **SSH executable** to the absolute path of an OpenSSH-compatible client. The default is `/bin/ssh`. Choose fish or bash, select **Check tools**, then **Save settings**. Checking verifies the files are executable. Authentication happens in **Live SSH** when you [add a server](../prototypes/native/README.md#monitor-a-real-machine). Leave the user and port empty to use the SSH alias defaults. Verify unfamiliar host keys independently. A hardware key may require a touch for each check.
+In **Settings**, set **SSH executable** to the absolute path of an OpenSSH-compatible client. The default is `/bin/ssh`. Choose fish or bash, select **Check tools**, then **Save settings**. Checking verifies the files are executable. Turn off **Demo mode** under **Monitoring**. COSMOS checks authentication when you [add a server](../prototypes/native/README.md#monitor-a-real-machine). Leave the user and port empty to use the SSH alias defaults. Verify unfamiliar host keys independently. A hardware key may require a touch for each check.
 
 COSMOS respects the SSH agent chosen by your login shell and the `IdentityAgent` setting in OpenSSH. When the shell leaves `SSH_AUTH_SOCK` unset, COSMOS asks `gpgconf` for an existing GnuPG SSH socket. This lets a Plasma launch use a YubiKey even when only an interactive terminal sets up the agent. COSMOS never starts an agent or saves the socket path.
 
@@ -38,7 +38,7 @@ A red dot means a server is unreachable. Yellow means a check needs attention. C
 
 ## Local profile
 
-COSMOS stores both inventories and preferences in `$XDG_CONFIG_HOME/cosmos/profile.cosmos` or `~/.config/cosmos/profile.cosmos`. The directory uses mode `0700` and the file uses `0600`. SSH keys, PINs, check responses and history stay out of the file.
+COSMOS stores your server profiles, Demo inventory and preferences in `$XDG_CONFIG_HOME/cosmos/profile.cosmos` or `~/.config/cosmos/profile.cosmos`. The directory uses mode `0700` and the file uses `0600`. SSH keys, PINs, check responses and history stay out of the file.
 
 The Linux build uses libsystemd to reach the local [systemd credentials service](https://man.archlinux.org/man/systemd-creds.1.en). User-scoped encryption binds the file to the current account and installation. Keep it private. Processes running as you or with sufficient privileges can still access the data. A copy of the file alone may be unusable after a reinstall.
 
