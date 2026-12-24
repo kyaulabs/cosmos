@@ -355,6 +355,25 @@ struct Canvas : Drawing {
             l({{5, 5}, {19, 19}});
             l({{5, 19}, {19, 5}});
             break;
+        case Padlock:
+            box(4, 10, 16, 11, 2);
+            l({{7, 10}, {7, 6}, {9, 3}, {12, 2}, {15, 3}, {17, 6}, {17, 10}});
+            l({{12, 14}, {12, 17}});
+            break;
+        case Quantum:
+            o(12, 12, 10.6f);
+            for (int n = 0; n < 3; ++n) {
+                vector<Pt> orbit;
+                float angle = n * 1.047198f;
+                for (int j = 0; j <= 32; ++j) {
+                    float u = 7.6f * sinf(j * .19635f), v = 3.1f * cosf(j * .19635f);
+                    orbit.push_back({12 + u * cosf(angle) - v * sinf(angle),
+                                     12 + u * sinf(angle) + v * cosf(angle)});
+                }
+                path(orbit, col, 1.05f);
+            }
+            circle(12, 12, 1.6f, 0xadffcf);
+            break;
         case CheckCircle:
             o(12, 12, 10);
             l({{7.5, 12}, {10.5, 15}, {16.5, 9}});

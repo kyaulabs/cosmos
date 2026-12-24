@@ -116,7 +116,9 @@ enum Icon {
     Arrow,
     Pause,
     Play,
-    Eye
+    Eye,
+    Quantum,
+    Padlock
 };
 constexpr Icon groupIcons[] = {Home, Globe, Cube, Chip, Database, Cloud, Layers, FolderIcon};
 constexpr Color groupColors[] = {cyan, purple, 0x69debe, 0xf4b67a, 0xff92bb, 0x81a2ff, 0xe597ff, 0xc8c988};
@@ -208,7 +210,36 @@ struct Protection {
     }
     int unknown() const { return int(std::count(values.begin(), values.end(), -1)); }
 };
+struct SecurityPolicy {
+    wstring endpoint, service;
+    bool boot = false, disk = false, noexec = false, complain = false, protect = false, strictDns = false;
+    std::map<wstring, wstring> exceptions;
+    std::map<wstring, bool> required;
+    bool operator==(const SecurityPolicy &) const = default;
+};
+struct Workload {
+    // Names identify expectations across repeat samples and container replacements.
+    bool vm = false;
+    wstring name, state, health, restart, image, user, privileged, caps, memory, socket, cpus, autostart;
+    wstring key() const { return (vm ? L"vm/" : L"docker/") + name; }
+    bool required(const SecurityPolicy &policy) const {
+        auto it = policy.required.find(key());
+        if (it != policy.required.end())
+            return it->second;
+        return vm ? autostart == L"yes" : restart != L"no";
+    }
+};
+struct Evidence {
+    std::map<wstring, wstring> facts;
+    vector<Workload> items;
+    wstring get(const wstring &key) const {
+        auto it = facts.find(key);
+        return it == facts.end() ? L"" : it->second;
+    }
+};
 struct Host {
+    SecurityPolicy policy;
+    Evidence evidence;
     int id = 0, art = 0;
     wstring name, address, user, port, wireguard, aurHelper;
     std::set<int> groups;
@@ -429,6 +460,27 @@ inline wstring ipKey(const wstring &s) {
     return join(words, L":");
 }
 
+// Only a DNS origin, with an optional port. No credentials, paths, options or shell syntax.
+inline bool httpsOrigin(const wstring &url, wstring &name, wstring &port) {
+    if (!url.starts_with(L"https://") || url.size() > 268)
+        return false;
+    auto rest = url.substr(8);
+    if (rest.ends_with(L"/"))
+        rest.pop_back();
+    auto sep = rest.find(L':');
+    name = rest.substr(0, sep);
+    port = sep == wstring::npos ? L"443" : rest.substr(sep + 1);
+    if (name.empty() || name.size() > 253 || name.starts_with(L".") || name.ends_with(L".") ||
+        name.find(L"..") != wstring::npos || !token(name, L".-") ||
+        name.find_first_not_of(L"0123456789.") == wstring::npos ||
+        port.empty() || port.size() > 5 || port.find_first_not_of(L"0123456789") != wstring::npos ||
+        std::stoi(port) < 1 || std::stoi(port) > 65535)
+        return false;
+    for (auto &part : split(name, L'.'))
+        if (part.size() > 63 || part.front() == L'-' || part.back() == L'-')
+            return false;
+    return true;
+}
 inline wstring validate(Host &h, const Fleet &f) {
     if (h.name.empty() || h.name.size() > 40)
         return L"Use a server name of 1–40 characters.";
@@ -531,6 +583,33 @@ inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
     if (h.id == 3)
         h.protection.observed[1] = 1;
     h.compareKernel();
+    h.evidence.facts = {{L"ssh", h.id == 3 ? L"curve25519-sha256" : L"mlkem768x25519-sha256"},
+        {L"offer", L"mlkem768x25519-sha256"}, {L"sshPolicy", L"Preferred"}, {L"fallback", L"Yes"},
+        {L"hostKey", L"ssh-ed25519"}, {L"userKey", L"sk-ssh-ed25519@openssh.com"},
+        {L"tmp", L"nodev,nosuid"}, {L"aa", h.id == 3 ? L"complain" : L"enforce"},
+        {L"unit", L"yes,no"}, {L"service", h.policy.service.empty() ? L"sshd" : h.policy.service},
+        {L"dns", L"default"}, {L"kernel", h.id == 3 ? L"6.12.5-arch1-1" : h.kernel}};
+    if (!h.policy.endpoint.empty()) {
+        h.evidence.facts[L"origin"] = h.policy.endpoint;
+        h.evidence.facts[L"tls"] = L"X25519MLKEM768";
+        h.evidence.facts[L"tlsOffer"] = L"X25519MLKEM768";
+    }
+    h.evidence.items.clear();
+    if (h.id == 3) {
+        h.evidence.facts.insert({{L"aide", L"active"}, {L"pools", L"2,2"}, {L"docker", L"ok"}, {L"vm", L"ok"}});
+        h.evidence.items = {
+            {false, L"gateway", L"running", L"healthy", L"always", L"nginx:stable", L"nginx", L"false", L"0", L"536870912", L"no"},
+            {false, L"metrics", L"running", L"healthy", L"unless-stopped", L"metrics:1.4", L"metrics", L"false", L"0", L"268435456", L"yes"},
+            {false, L"worker", L"running", L"none", L"on-failure", L"worker:1.4", L"worker", L"false", L"0", L"0", L"no"},
+            {false, L"archive-job", L"exited", L"none", L"no", L"archive:1.4", L"archive", L"false", L"0", L"0", L"no"},
+            {true, L"atlas", L"running", {}, {}, {}, {}, {}, {}, L"8388608", {}, L"4", L"yes"},
+            {true, L"cirrus", L"shut off", {}, {}, {}, {}, {}, {}, L"4194304", {}, L"2", L"yes"},
+            {true, L"sandbox", L"shut off", {}, {}, {}, {}, {}, {}, L"2097152", {}, L"2", L"no"}};
+    }
+    if (h.id != 3) {
+        h.evidence.facts[L"vm"] = L"absent";
+        h.evidence.facts[L"docker"] = L"absent";
+    }
     h.detectedHelper = L"paru";
     if (count > 2 && !h.helper().empty())
         h.packages[2] = {L"brave-bin", L"1.74.48-1", L"1.74.49-1", true};
@@ -549,6 +628,8 @@ inline Fleet examples() {
         h.groups = {a, b};
         h.watch = split(services, L',');
         h.kernel = kernel;
+        if (h.id == 3)
+            h.policy.endpoint = L"https://nebula.example";
         mockCheck(h, packages, issue);
         h.history.assign(36, 1);
         if (h.id == 2)

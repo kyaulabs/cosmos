@@ -2,6 +2,60 @@
 #include <cassert>
 #include <cstdio>
 using namespace monitor;
+static void checkQuantum() {
+    Host h;
+    h.policy.endpoint = L"https://service.example:8443";
+    auto cmd = sshArguments(h, Task::Poll).back();
+    assert(cmd.size() < 24000);
+    assert(cmd.find(L"SecureBoot-") == wstring::npos && cmd.find(L"lsblk") == wstring::npos);
+    auto out = L"COSMOS_START\nLinux\n6.12\nCOSMOS_FACT=tls=X25519MLKEM768\nCOSMOS_FACT=docker=ok\n"
+               L"COSMOS_BOX|/sample|running|healthy|always|\"nginx\"|\"\"|false|0|0|no+yes\n"
+               L"COSMOS_VM|guest|shut off|yes|2|4194304\nCOSMOS_FACT=vm=ok\n";
+    auto trace = L"debug2: local client KEXINIT proposal\r\ndebug2: KEX algorithms: mlkem768x25519-sha256,curve25519-sha256,ext-info-c\r\n"
+                 L"debug2: peer server KEXINIT proposal\r\ndebug2: KEX algorithms: curve25519-sha256\r\n"
+                 L"debug1: kex: algorithm: mlkem768x25519-sha256\r\ndebug1: kex: host key algorithm: ssh-ed25519\r\n"
+                 L"debug3: sign_and_send_pubkey: signing using sk-ssh-ed25519@openssh.com SHA256:example\r\n"
+                 L"Authenticated to host.example using \"publickey\".\r\ndebug1: kex: algorithm: unexpected\n";
+    assert(parse(h, Task::Poll, {0, out, trace}));
+    auto good = [&]() { return quantumBadge(h, Prefs{}, wallNow()); };
+    assert(good() && h.evidence.get(L"hostKey") == L"ssh-ed25519");
+    assert(h.evidence.get(L"userKey") == L"sk-ssh-ed25519@openssh.com");
+    assert(h.evidence.get(L"sshPolicy") == L"Preferred" && h.evidence.get(L"fallback") == L"Yes");
+    assert(h.evidence.items.size() == 2 && h.evidence.items[0].socket == L"yes");
+    assert(h.evidence.items[1].required(h.policy) && h.evidence.items[1].cpus == L"2");
+    assert(!quantumBadge(h, Prefs{}, h.lastGood + 300000));
+    h.paused = true;
+    assert(!good());
+    h.paused = false;
+    h.policy.endpoint = L"https://new.example";
+    assert(!good());
+    h.policy.endpoint = L"https://service.example:8443";
+    h.evidence.facts[L"tls"] = L"X25519";
+    assert(!good());
+    assert(parse(h, Task::Poll, {0, L"COSMOS_START\nLinux\n6.12\n", trace}));
+    assert(!good() && h.evidence.items.empty());
+    h.policy.endpoint.clear();
+    assert(good() && sshArguments(h, Task::Poll).back().find(L"s_client") == wstring::npos);
+    for (auto value : {L"curve25519-sha256", L"", L"mlkem768x25519-sha256-extra"}) {
+        h.evidence.facts[L"ssh"] = value;
+        assert(!good());
+    }
+    h.evidence.facts[L"ssh"] = L"sntrup761x25519-sha512@openssh.com";
+    assert(good());
+    assert(parse(h, Task::Routine, {0, out, L""}) && !good());
+    h.policy.boot = h.policy.disk = true;
+    assert(sshArguments(h, Task::Extended).back().find(L"SecureBoot-") != wstring::npos);
+    assert(cmd.find(L"openssl s_client") != wstring::npos);
+    assert(cmd.find(L"-verify_hostname") != wstring::npos);
+    assert(cmd.find(L"sudo") == wstring::npos);
+    assert(cmd.find(L"virsh") != wstring::npos && cmd.find(L"--readonly") != wstring::npos);
+    for (auto bad : {L"http://host", L"https://host;id", L"https://-help", L"https://host:65536",
+                     L"https://user@host", L"https://host/path", L"https://host\nid"}) {
+        h.policy.endpoint = bad;
+        assert(sshArguments(h, Task::Poll).back().find(L"openssl s_client") == wstring::npos);
+    }
+}
+
 static void checkNftables() {
     Host h;
     h.address = L"host.example.test";
@@ -272,6 +326,33 @@ int main(int argc, char **argv) {
         fputs("Missing failed unit names, full pending paths and per-key values.\n", stderr);
         return 1;
     }
+#ifdef _WIN32
+    if (argc == 3 && wstring(argv[1]) == L"--report") {
+#else
+    if (argc == 3 && std::string(argv[1]) == "--report") {
+#endif
+        Host target;
+#ifdef _WIN32
+        target.address = argv[2];
+#else
+        target.address = wide(argv[2]);
+#endif
+        target.name = L"Integration";
+        target.watch = {L"sshd"};
+        Prefs settings;
+        for (bool fish : {true, false}) {
+            settings.fish = fish;
+            auto response = run(settings, target, Task::Poll, nullptr);
+            if (!parse(target, Task::Poll, response)) {
+                puts("Read-only poll failed.");
+                return 1;
+            }
+            for (auto key : {L"ssh", L"hostKey", L"userKey", L"sshPolicy", L"tmp", L"kernel", L"docker", L"vm"})
+                printf("%ls %s\n", key, target.evidence.get(key).empty() ? "unavailable" : "parsed");
+        }
+        return 0;
+    }
+    checkQuantum();
     checkDetails();
     checkSecuritySchedule();
     checkNftables();
@@ -354,7 +435,7 @@ int main(int argc, char **argv) {
                     r.code, r.ms, h.os.c_str(), h.kernel.c_str(), h.units.size(), h.healthy(),
                     h.packages.size());
             if (!success) {
-                wprintf(L"%ls %ls %.200ls\n", h.reason.c_str(), h.packageNote.c_str(), r.error.c_str());
+                wprintf(L"%ls %ls\n", h.reason.c_str(), h.packageNote.c_str());
                 return 1;
             }
         }

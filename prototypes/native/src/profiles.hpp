@@ -14,7 +14,7 @@ inline void App::chooseProfile(int id) {
     notifyUntil = 0;
     persist();
     tray.sync(traySummary());
-    go(Dashboard);
+    go(page == Security ? Security : Dashboard);
     if (!live)
         toast(L"Profile selected. Turn off Demo in Settings to connect.");
 }

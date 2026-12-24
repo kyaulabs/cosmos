@@ -1,0 +1,399 @@
+#pragma once
+#include "report_panels.hpp"
+
+inline void App::securityReport(const Host &h) {
+    using namespace security;
+    auto data = assess(h, prefs, wallNow());
+    auto &e = h.evidence;
+    float x = railW + margin, right = W - margin, w = right - x;
+    bool shortView = H < 800, narrow = w < 1000;
+    float y = shortView ? 106.f : 122.f, bottom = H - 48;
+    float banner = shortView ? 84.f : 104.f;
+    float cy = y + banner / 2;
+    card(*this, at(x, y, w, banner));
+    auto back = at(x + 10, cy - 23, 38, 46);
+    icon(Left, x + 28, cy, 22, hot(back) ? white : purple, 2);
+    hit(back, [this] { showReport(0); });
+    avatar(h.art, x + 85, cy, 56);
+    hit(at(x + 50, y + 4, 76, banner - 8), [this, id = h.id] { showHost(id, 3); });
+    int nstats = data.totals[Accepted] ? 4 : 3;
+    float col = std::clamp(w * .39f / nstats, 94.f, 151.f), start = right - nstats * col;
+    float left = x + 130, available = start - left - 8;
+    float nameWidth = min(available - 28, float(measure(h.name, 24, 600)) + 5);
+    text(h.name, left, cy - 34, nameWidth, 34, 24, white, 600);
+    icon(Down, left + nameWidth + 12, cy - 15, 17, purple);
+    hit(at(left, cy - 36, available, 37), [this] {
+        detailScroll = 0;
+        setOverlay(ReportPicker);
+    });
+    vector<IconLabel> labelsLine{{None, h.tint(), h.status()}, osLabel(h.os)};
+    auto extra = inspectorGroups(fleet(), h);
+    labelsLine.insert(labelsLine.end(), extra.begin(), extra.end());
+    float pos = left, ty = cy + 13;
+    for (size_t i = 0; i < labelsLine.size(); ++i) {
+        auto &item = labelsLine[i];
+        float span = measure(item.name, 13) + 35.f;
+        if (pos + span > start && pos > left) {
+            if (ty > cy + 14 || (shortView && ty + 31 > y + banner)) {
+                text(L"+" + to_wstring(labelsLine.size() - i), start - 33, ty - 10, 32, 20, 12, purple, 600);
+                break;
+            }
+            pos = left;
+            ty += 20;
+        }
+        if (!i)
+            circle(pos + 6, ty, 4, h.tint());
+        else
+            icon(item.glyph == None ? Server : item.glyph, pos + 7, ty, 15, item.tint ? item.tint : cyan);
+        text(item.name, pos + 19, ty - 11, min(span - 25, start - pos - 24), 22, 13, i ? body : h.tint());
+        pos += span;
+    }
+    hit(at(left, cy + 1, available, banner / 2 - 3), [this, id = h.id] { showHost(id, 3); });
+    int stats[] = {Passed, Review, Unknown, Accepted};
+    for (int i = 0; i < nstats; ++i) {
+        int k = stats[i];
+        float atX = start + col * i, pad = col < 118 ? 12.f : 21.f;
+        Color c = h.online() ? colors[k] : muted;
+        auto cell = at(atX, cy - 34, col, 68);
+        if (hot(cell))
+            fill(cell, hover, 7);
+        line(atX, cy - 28, atX, cy + 28, border);
+        icon(i == 0 ? CheckCircle : i == 1 ? Warning : i == 2 ? Find : Shield, atX + pad + 2, cy, 18, c);
+        text(h.online() ? to_wstring(data.totals[k]) : L"—", atX + pad + 16, cy - 34, col - pad - 16, 36, 23, white, 600);
+        text(labels[k], atX + pad + 16, cy + 2, col - pad - 16, 24, 13, c, 600);
+        hit(cell, [this, k] { openTab(0, k); });
+    }
+    y += banner + 6;
+    if ((reportTab == 3 && !data.boxes && e.get(L"docker") == L"absent") ||
+        (reportTab == 4 && !data.guests && e.get(L"vm") == L"absent"))
+        openTab(0);
+    wstring tabNames[] = {L"Overview", L"Post-quantum", L"Host checks",
+        L"Containers · " + to_wstring(data.boxes), L"Virtual machines · " + to_wstring(data.guests), L"SSH activity"};
+    Icon symbols[] = {Overview, Padlock, Shield, Box, Server, Terminal};
+    float tabHeight = shortView ? 45.f : 54.f;
+    line(x, y + tabHeight, right, y + tabHeight, border);
+    pos = x;
+    for (int i = 0; i < 6; ++i) {
+        if ((i == 3 && e.get(L"docker") == L"absent") || (i == 4 && e.get(L"vm") == L"absent"))
+            continue;
+        int size = narrow ? 13 : 14;
+        float span = measure(tabNames[i], size, 600) + (narrow ? 33.f : 44.f);
+        auto tab = at(pos, y, span, tabHeight);
+        Color c = reportTab == i ? purple : hot(tab) ? white : muted;
+        icon(symbols[i], pos + 10, y + tabHeight / 2, 17, c);
+        text(tabNames[i], pos + 25, y, span - 24, tabHeight, float(size), c, 600);
+        if (reportTab == i)
+            fill(at(pos, y + tabHeight - 2, span - 9, 3), purple, 2);
+        hit(tab, [this, i] { openTab(i); });
+        pos += span;
+    }
+    action(right - (narrow ? 36 : 138), y + (tabHeight - 34) / 2, narrow ? 36.f : 138.f,
+           narrow ? L"" : L"Customize", Filter, [this] { customize(); }, 0, 34);
+    y += tabHeight + (shortView ? 10 : 16);
+    text(L"Routine   " + age(h.lastGood) + L"      ·      Extended   " + age(h.securityAttempt) +
+         L"      ·      Packages   " + age(h.lastPackages), x + 2, bottom + 5, w - 210, 36, 13, muted);
+    text(h.online() ? L"Back to fleet" : L"Last known results", right - 194, bottom + 5, 190, 36, 13,
+         h.online() ? purple : gold, 600, End);
+    hit(at(right - 194, bottom + 5, 194, 36), [this] { showReport(0); });
+    auto facts = [&](bool tls) {
+        auto k = tls ? L"tls" : L"ssh";
+        auto r = data.find(k);
+        wstring alg = e.get(k), offer = e.get(tls ? L"tlsOffer" : L"offer");
+        bool known = r && r->status != Unknown;
+        bool offered = !offer.empty();
+        wstring config = tls ? offered ? L"Preferred" : L"" : e.get(L"sshPolicy");
+        wstring fallback = tls ? offered ? L"Yes" : L"" : e.get(L"fallback");
+        return std::array<wstring, 4>{offered ? offer : L"Unverified",
+            config.empty() ? L"Unverified" : config,
+            fallback.empty() ? L"Unverified" : fallback == L"Yes" ? L"No" : L"Yes",
+            !known ? L"Unverified" : alg};
+    };
+    auto open = [this, id = h.id](const Finding &r) {
+        if (r.original >= 0 && r.original <= P::Baseline)
+            showDetails(id, r.original);
+        else
+            openFinding(r.key);
+    };
+    auto slots = [&](int total, float head, float height) {
+        int capacity = max(1, int((bottom - head) / height));
+        limit = max(0, total - capacity);
+        scroll = std::clamp(scroll, 0, limit);
+        if (limit) {
+            float len = max(12.f, (bottom - head - 8) * capacity / total);
+            fill(at(right - 7, head + scroll * (bottom - head - len - 8) / limit, 4, len), 0x535972, 2);
+        }
+        return min(total, capacity + scroll);
+    };
+    if (reportTab == 0) {
+        float height = std::clamp((H - 720) * .23f + 166, 166.f, 222.f), main = floorf(w * .61f);
+        card(*this, at(x, y, main, height));
+        icon(Padlock, x + 27, y + 23, 18, purple);
+        text(L"Post-quantum readiness", x + 45, y + 3, main - 149, 39, 17, white, 600);
+        text(L"Details", x + main - 108, y + 3, 68, 39, 13, purple, 600, End);
+        icon(Right, x + main - 24, y + 23, 15, purple);
+        hit(at(x, y, main, 40), [this] { openTab(1); });
+        float dx = narrow ? 90.f : 116.f, step = (main - dx - 16) / 4;
+        const wchar_t *head[] = {L"Client support", L"Configured", L"Required", L"Negotiated"};
+        for (int i = 0; i < 4; ++i)
+            text(head[i], x + dx + i * step, y + 41, step, 20, 12, muted);
+        float rh = (height - 96) / 2;
+        for (int j = 0; j < 2; ++j) {
+            float t = y + 62 + j * rh;
+            auto r = data.find(j ? L"tls" : L"ssh");
+            auto area = at(x + 1, t, main - 2, rh);
+            if (hot(area))
+                fill(area, hover);
+            line(x + 1, t, x + main - 1, t, border);
+            icon(j ? Globe : Terminal, x + 25, t + rh / 2, 16, body);
+            text(j ? L"HTTPS" : L"SSH", x + 40, t, 55, rh, 13, white, 600);
+            if (!r) {
+                text(L"Off · Set an endpoint to enable", x + dx, t, main - dx - 18, rh, 13, muted);
+                hit(area, [this] { customize(); });
+                continue;
+            }
+            auto evidence = facts(j != 0);
+            for (int i = 0; i < 4; ++i) {
+                float tx = x + dx + step * i;
+                auto value = evidence[i];
+                if (i == 0 && value != L"Unverified")
+                    value = L"Hybrid";
+                if (i == 3 && r->status != Unknown)
+                    value = r->status == Review ? L"Classical" : L"Hybrid";
+                auto c = !h.online() || value == L"Unverified" || i == 2 ? muted :
+                         i == 3 && r->status == Review ? gold :
+                         i == 1 && value != L"Preferred" ? body : mint;
+                icon(c == gold ? Warning : c == mint ? CheckCircle : i == 2 ? Down : Find, tx + 7, t + rh / 2, 15, c);
+                text(value, tx + 19, t, step - 19, rh, 13, c, 500);
+            }
+            hit(area, [this, key = r->key] { openFinding(key); });
+        }
+        line(x + 1, y + height - 34, x + main - 1, y + height - 34, border);
+        icon(Shield, x + 25, y + height - 17, 15, muted);
+        text(L"Hybrid preferred. Observed classical exchanges trigger review.", x + 40, y + height - 34,
+             main - 50, 34, 12.5f, muted);
+        activityChart(h, at(x + main + 16, y, w - main - 16, height));
+        y += height + (shortView ? 10 : 16);
+    }
+    if (reportTab == 0 || reportTab == 2) {
+        vector<const Finding *> rows;
+        std::array<int, 5> total{};
+        auto term = lower(inputs[0].value);
+        for (auto &r : data.rows) {
+            if (reportTab == 2 && (r.item >= 0 || r.key == L"ssh" || r.key == L"tls"))
+                continue;
+            ++total[All];
+            ++total[r.status];
+            if ((!reportFilter || reportFilter == r.status) && (term.empty() ||
+                lower(r.title + L" " + r.observation + L" " + r.expected + L" " + r.source).find(term) != wstring::npos))
+                rows.push_back(&r);
+        }
+        card(*this, at(x, y, w, bottom - y));
+        text(L"Protection checks", x + 18, y, 175, 54, 17, white, 600);
+        float search = narrow ? 178.f : 213.f;
+        input(0, right - search - 14, y + 9, search, L"Search checks…", true);
+        float tx = right - search - 22;
+        for (int i = Passed; i >= 0; --i) {
+            if ((i == Accepted && !total[Accepted] && reportFilter != Accepted) || (i == Passed && reportFilter != Passed))
+                continue;
+            wstring caption = wstring(labels[i]) + L" · " + to_wstring(total[i]);
+            float span = measure(caption, 13, 500) + 18.f;
+            tx -= span + 4;
+            auto area = at(tx, y + 11, span, 32);
+            if (reportFilter == i || hot(area))
+                fill(area, reportFilter == i ? 0x302949 : hover, 6);
+            text(caption, tx, y + 11, span, 32, 13, reportFilter == i ? purple : muted, 500, Center);
+            hit(area, [this, i] { reportFilter = i; scroll = 0; });
+        }
+        y += 54;
+        float obs = x + w * .293f, stamp = right - w * .29f, status = right - 142;
+        fill(at(x + 1, y, w - 2, 34), 0x1a1d2c);
+        text(L"CHECK", x + 20, y, 126, 34, 11.5f, muted, 600);
+        text(L"OBSERVATION", obs, y, 140, 34, 11.5f, muted, 600);
+        text(L"CHECKED", stamp, y, 100, 34, 11.5f, muted, 600);
+        text(L"STATUS", status, y, 108, 34, 11.5f, muted, 600);
+        y += 34;
+        float rh = shortView ? 38.f : 44.f;
+        int end = slots(int(rows.size()), y, rh);
+        for (int n = scroll; n < end; ++n) {
+            auto &r = *rows[n];
+            auto area = at(x + 1, y, w - 2, rh);
+            if (hot(area))
+                fill(area, hover, 4);
+            line(x + 1, y, right - 1, y, border);
+            icon(r.symbol, x + 27, y + rh / 2, 17, muted);
+            text(r.title, x + 46, y, obs - x - 56, rh, 14, white, 500);
+            text(r.observation, obs, y, stamp - obs - 12, rh, 13.5f, body);
+            text(age(r.stamp), stamp, y, status - stamp - 6, rh, 13, muted);
+            auto c = h.online() ? colors[r.status] : muted;
+            circle(status + 4, y + rh / 2, 7, c, 0, .14f);
+            circle(status + 4, y + rh / 2, 3.5f, c);
+            text(h.online() ? labels[r.status] : L"Stale", status + 17, y, 102, rh, 13.5f, c, 600);
+            icon(Right, right - 22, y + rh / 2, 15, purple);
+            hit(area, [open, r] { open(r); });
+            y += rh;
+        }
+        if (rows.empty()) {
+            text(L"No matching checks", x + 20, y + 12, 232, 35, 14, body);
+            action(x + 211, y + 12, 132, L"Clear filters", None, [this] { openTab(reportTab); }, 3, 34);
+        }
+        return;
+    }
+    if (reportTab == 1) {
+        limit = scroll = 0;
+        int protocols = h.policy.endpoint.empty() ? 1 : 2;
+        float step = min(39.f, (bottom - y - (protocols + 1) * 49 - 32) / (protocols * 4 + 2));
+        float widths[] = {0, .22f, .54f, .83f, 1};
+        auto fact = [&](wstring a, wstring b, wstring c, wstring d, Color color) {
+            wstring parts[] = {a, b, c, d};
+            line(x + 1, y, right - 1, y, border);
+            for (int i = 0; i < 4; ++i)
+                text(parts[i], x + w * widths[i] + 18, y, w * (widths[i + 1] - widths[i]) - 22, step,
+                     13, i == 3 ? color : i == 0 ? white : body, i == 0 || i == 3 ? 600 : 400);
+            y += step;
+        };
+        for (int i = 0; i < protocols; ++i) {
+            auto r = data.find(i ? L"tls" : L"ssh");
+            auto items = facts(i != 0);
+            card(*this, at(x, y, w, 39 + 4 * step));
+            icon(i ? Globe : Terminal, x + 25, y + 19, 18, purple);
+            text(i ? L"HTTPS · " + h.policy.endpoint : L"SSH · " + h.name, x + 44, y, w - 235, 39, 16, white, 600);
+            text(L"Session details", right - 183, y, 139, 39, 13, purple, 600, End);
+            icon(Right, right - 23, y + 19, 15, purple);
+            hit(at(x, y, w, 39 + 4 * step), [this, key = r->key] { openFinding(key); });
+            y += 39;
+            const wchar_t *names[] = {L"Client support", L"Configured", L"Required", L"Negotiated"};
+            const wchar_t *sources[] = {i ? L"Remote OpenSSL" : L"OpenSSH client offer", L"Effective client offer",
+                                         L"Client fallback policy", i ? L"Verified TLS handshake" : L"SSH handshake"};
+            for (int j = 0; j < 4; ++j) {
+                bool known = items[j] != L"Unverified";
+                bool pass = j == 0 || (j == 1 && items[j] == L"Preferred");
+                fact(names[j], items[j], sources[j], !h.online() ? L"Stale" : !known ? L"Unverified" :
+                     j == 3 ? labels[r->status] : pass ? L"Passed" : j == 2 && items[j] == L"No" ?
+                     L"Allowed" : L"Observed", !known || !h.online() ? muted : j == 3 ? colors[r->status] : pass ? mint : purple);
+            }
+            y += 10;
+        }
+        card(*this, at(x, y, w, 39 + 2 * step));
+        icon(Padlock, x + 25, y + 19, 18, purple);
+        text(L"SSH authentication", x + 44, y, w - 350, 39, 16, white, 600);
+        text(L"Separate from key exchange", right - 315, y, 292, 39, 13, muted, 400, End);
+        y += 39;
+        for (bool user : {false, true}) {
+            auto k = e.get(user ? L"userKey" : L"hostKey");
+            fact(user ? L"User signature" : L"Host signature", k.empty() ? L"Unavailable" : k,
+                 user ? L"Accepted SSH signature" : L"Server authentication",
+                 k.empty() ? L"Unverified" : k.starts_with(L"sk-") ? L"Security key" : L"Observed", muted);
+        }
+        text(L"Key types cannot identify the hardware vendor. COSMOS stores no key material.", x + 6, y + 5, w - 12, 31, 13, muted);
+        return;
+    }
+    if (reportTab == 5) {
+        float height = shortView ? 148.f : 209.f;
+        activityChart(h, at(x, y, w, height));
+        y += height + 12;
+        card(*this, at(x, y, w, bottom - y));
+        text(L"Hourly activity", x + 18, y, 260, 46, 17, white, 600);
+        text(L"View events", right - 181, y, 154, 46, 14, purple, 600, End);
+        hit(at(right - 181, y, 162, 46), [this, id = h.id] { showHost(id, 2); });
+        y += 46;
+        std::map<int, int> bins;
+        auto current = wallNow();
+        for (auto &event : h.sshEvents)
+            if (!event.expired(current))
+                ++bins[live ? int((current - event.occurred) / 3600000) : 23 - std::stoi(event.time.substr(0, 2))];
+        int end = slots(int(bins.size()), y, 38);
+        int index = 0;
+        for (auto &[hour, count] : bins) {
+            if (index++ < scroll || index > end)
+                continue;
+            line(x + 1, y, right - 1, y, border);
+            text(hour ? to_wstring(hour) + L"h ago" : L"Last hour", x + 20, y, 173, 38, 14, body);
+            text(L"Failed authentication", x + w * .33f, y, w * .42f, 38, 14, white);
+            text(to_wstring(count), right - 124, y, 96, 38, 14, gold, 600, End);
+            y += 38;
+        }
+        if (bins.empty())
+            text(h.journalAvailable ? L"No events recorded" : L"Journal unavailable", x + 18, y, w - 36, 36, 14, muted);
+        return;
+    }
+    bool vm = reportTab == 4;
+    auto source = e.get(vm ? L"vm" : L"docker");
+    icon(vm ? Server : Box, x + 14, y + 14, 18, purple);
+    text(vm ? L"Configured resources include stopped guests. Live usage and exclusive reservations are separate." :
+         L"Read-only inventory from the local Docker socket. No logs, environment variables or commands are collected.",
+         x + 34, y, w - 43, 28, 13, body);
+    y += 39;
+    vector<const Workload *> items;
+    int running = 0;
+    for (auto &item : e.items)
+        if (item.vm == vm) {
+            items.push_back(&item);
+            running += item.state == L"running";
+        }
+    float tableHeight = 149.f + max(1.f, float(items.size())) * 50;
+    if (bottom - y >= tableHeight + 131) {
+        float dx = (w - 16) / 2, t = y + tableHeight + 16;
+        for (int i = 0; i < 2; ++i) {
+            float tx = x + (dx + 16) * i;
+            card(*this, at(tx, t, dx, 114));
+            icon(i ? Padlock : Warning, tx + 25, t + 25, 17, i ? purple : gold);
+            text(i ? L"Read-only access" : L"What triggers review", tx + 44, t + 7, dx - 63, 36, 16, white, 600);
+            text(i ? vm ? L"COSMOS uses a read-only libvirt connection." : L"COSMOS inspects selected metadata only."
+                   : vm ? L"A required guest is not running." : L"Unexpected stops, failed health checks or a mounted",
+                 tx + 18, t + 47, dx - 36, 25, 14, body);
+            text(i ? vm ? L"Guest disks stay untouched." : L"No container commands or configuration changes."
+                   : vm ? L"On-demand guests can stay off." : L"Docker management socket trigger review.",
+                 tx + 18, t + 72, dx - 36, 25, 14, body);
+        }
+        bottom = y + tableHeight;
+    }
+    card(*this, at(x, y, w, bottom - y));
+    text(vm ? L"Virtual machines" : L"Containers", x + 18, y, 217, 52, 18, white, 600);
+    text((source != L"ok" ? L"Incomplete   ·   " : wstring()) + to_wstring(running) + L" running   ·   " +
+         to_wstring(items.size() - running) + L" stopped", right - 357, y, 338, 52, 13, muted, 500, End);
+    y += 52;
+    auto cells = [&](vector<wstring> values, const Finding *r, float rh) {
+        constexpr float guests[] = {0, .18f, .30f, .38f, .48f, .59f, .72f, 1};
+        constexpr float boxes[] = {0, .19f, .31f, .43f, .58f, .71f, 1};
+        auto atCol = vm ? guests : boxes;
+        auto area = at(x + 1, y, w - 2, rh);
+        if (!r || hot(area))
+            fill(area, r ? hover : 0x1a1d2c);
+        line(x + 1, y, right - 1, y, border);
+        if (r) {
+            icon(vm ? Server : Box, x + 21, y + rh / 2, 16, purple);
+            icon(Right, right - 22, y + rh / 2, 15, purple);
+            hit(area, [this, key = r->key] { openFinding(key); });
+        }
+        for (size_t i = 0; i < values.size(); ++i) {
+            float pad = !i && r ? 36.f : 13.f;
+            bool last = i + 1 == values.size();
+            Color c = !r ? muted : !i ? white : i == 1 && values[i] == L"running" ? mint :
+                      last && r->status != Passed ? colors[r->status] : body;
+            text(values[i].empty() ? L"—" : values[i], x + pad + atCol[i] * w, y,
+                 w * (atCol[i + 1] - atCol[i]) - pad - (last ? 34 : 2), rh, r ? 13.5f : 11.5f, c, !r || !i ? 600 : 400);
+        }
+        y += rh;
+    };
+    if (vm)
+        cells({L"GUEST", L"STATE", L"vCPUs", L"RAM", L"AUTOSTART", L"EXPECTED", L"ASSESSMENT"}, nullptr, 36);
+    else
+        cells({L"CONTAINER", L"STATE", L"HEALTH", L"RESTART", L"EXPECTED", L"ASSESSMENT"}, nullptr, 36);
+    bottom -= 57;
+    int end = slots(int(items.size()), y, 50);
+    for (int i = scroll; i < end; ++i) {
+        auto &item = *items[i];
+        auto r = data.find(item.key());
+        auto expectation = item.required(h.policy) ? L"Required" : L"On demand";
+        if (vm)
+            cells({item.name, item.state, item.cpus, memory(item), item.autostart, expectation, r->observation}, r, 50);
+        else
+            cells({item.name, item.state, item.health, item.restart, expectation, r->observation}, r, 50);
+    }
+    if (items.empty())
+        text(source == L"ok" ? L"No workloads found" : L"Inventory unavailable to this account", x + 16, y + 10, w - 32, 40, 15, muted);
+    icon(Eye, x + 27, bottom + 28, 18, purple);
+    text(vm ? L"Choose a guest to inspect the observation and change its expected state." :
+         L"Select a container to inspect its health, management socket mounts and expected state.", x + 46,
+         bottom, w - 67, 55, 14, body);
+}
