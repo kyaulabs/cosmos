@@ -254,6 +254,7 @@ struct Reader {
                         for (auto &unit : sample->units)
                             if (u.name == unit.name)
                                 u = unit;
+                    h.protection = sample->protection;
                     h.state = sample->state;
                     h.reason = sample->reason;
                     h.history = sample->history;

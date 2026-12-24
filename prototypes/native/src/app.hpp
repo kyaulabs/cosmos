@@ -21,7 +21,7 @@ struct Hit {
     int edit = -1;
 #endif
 };
-enum Page { Dashboard, Inventory, Services, Updates, Preferences };
+enum Page { Dashboard, Inventory, Services, Updates, Preferences, Security };
 enum Overlay {
     Closed,
     Inspector,
@@ -134,6 +134,27 @@ struct App : Canvas {
         repaint();
     }
     Page page = Dashboard;
+    int reportId = 0;
+    void showReport(int id) {
+        if (page != Security)
+            go(Security);
+        else
+            close();
+        reportId = id;
+    }
+    void checkSecurity() {
+        if (!live) {
+            refresh(reportId);
+            return;
+        }
+        bool queued = false;
+        for (auto &h : real.hosts)
+            if ((!reportId || h.id == reportId) && !h.busy && !h.paused) {
+                h.checked = 0;
+                queued = true;
+            }
+        toast(queued ? L"Security checks queued" : L"No available servers to check");
+    }
     Overlay overlay = Closed;
     int selected = 0, groupId = 0, filter = 0, scroll = 0, limit = 0, detailScroll = 0, detailLimit = 0,
         section = 0;
@@ -243,6 +264,7 @@ struct App : Canvas {
     }
     void go(Page p, int g = 0) {
         page = p;
+        reportId = 0;
         groupId = g;
         scroll = 0;
         sort = -1;
@@ -709,6 +731,10 @@ struct App : Canvas {
     void list(float top);
     void settings();
     void inspector();
+    void securityPanel(const Host &h, float y);
+    void securityFleet();
+    void securityReport(const Host &h);
+    void activityChart(const Host &h, RegionF area);
     void trayOptions();
     void transferPanel();
     void dialog();

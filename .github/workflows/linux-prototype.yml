@@ -1,4 +1,4 @@
-name: Linux prototype
+name: linux
 
 on:
   workflow_call:
@@ -52,16 +52,29 @@ jobs:
             test -S "$socket"
           fi
           make -j2 all test preview
-          bash tests/desktop.sh
           test "$(ls -A dist)" = cosmos
           test -x dist/cosmos
-          for name in overview server settings tray tray-card; do
+          for name in overview server security security-panel security-report settings tray tray-card; do
             test -s "build/wayland/preview/$name.png"
           done
           expected=$(awk -F'"' '/^#define COSMOS_VERSION /{print $2}' src/version.h)
           test "$(dist/cosmos --version)" = "COSMOS $expected"
           readelf -d dist/cosmos > build/dependencies.txt
           if grep -Ei 'NEEDED.*lib(Qt|gtk)' build/dependencies.txt; then exit 1; fi
+
+          python -B ../../.github/scripts/release.py --linux dist/cosmos
+          python -B ../../.github/scripts/packer.py linux build
+          build/upx --best --lzma dist/cosmos
+          build/upx -t dist/cosmos
+          bash tests/desktop.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cosmos-preview-wayland
+          path: prototypes/native/build/wayland/preview/*.png
+          retention-days: 2
+          overwrite: true
+          if-no-files-found: error
 
       - name: Test frame delivery in Weston and desktop integration in KWin
         run: |

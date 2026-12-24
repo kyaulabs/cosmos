@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.0.9
+
+The new [Security view](https://github.com/kyaulabs/cosmos/blob/v0.0.9/prototypes/native/preview/security.png) shows which servers need a closer look. COSMOS remembers recent results across restarts and ships smaller executables on Windows and Linux.
+
+- Select a server to open its [full report](https://github.com/kyaulabs/cosmos/blob/v0.0.9/prototypes/native/preview/security-report.png). The [Security tab](https://github.com/kyaulabs/cosmos/blob/v0.0.9/prototypes/native/preview/security-panel.png) shows eight read-only checks and a 24-hour SSH activity chart. Select the chart to review the events.
+- Service and update schedules resume from their own timestamps. The encrypted local cache keeps up to 200 SSH events from the last 24 hours. Server exports exclude these results.
+- The server list groups Remote before Local and Bare metal before Virtual machines, then sorts by name. Click a column to override that order.
+- SSH activity recognizes journal timestamps with colon-separated UTC offsets. Technical text can use locally installed Operator Mono italics.
+- Release builds use UPX compression. The Windows ZIP still contains one executable and each Linux package includes the launcher and icon.
+
+Quit COSMOS from the tray before upgrading. Existing profiles carry over. The first service check populates the new report. Missing permissions can leave checks unverified. COSMOS never requests elevated SSH access. To discard saved results, quit COSMOS and remove only `observations.cosmos` from the local configuration directory.
+
+### 0.0.9 commits
+
+- 🛡️ **Security** — Add fleet and individual protection reports ([4b3ab28](https://github.com/kyaulabs/cosmos/commit/4b3ab2879e93a8766deecf74e321c4aba52745db))
+- 📦 **Packaging** — Compress Windows and Linux executables ([e977266](https://github.com/kyaulabs/cosmos/commit/e97726613ed7409880379e99b62a614f7a5bf70a))
+- 🕒 **Monitoring** — Resume checks after restart and group server rows ([0bb76b9](https://github.com/kyaulabs/cosmos/commit/0bb76b9151db01a8c1d7e7430d8585dfb2ce86fc))
+- 🔎 **SSH activity** — Read colon-separated UTC offsets ([5a56e9b](https://github.com/kyaulabs/cosmos/commit/5a56e9b27fac44f2df3c331ccdd74507fa3c5fe6))
+- ✍️ **Fonts** — Use locally installed Operator Mono italics ([0e01723](https://github.com/kyaulabs/cosmos/commit/0e0172345df2ab972d45965410153d4c4c3794b3))
+
 ## 0.0.8
 
 COSMOS now ships as a portable Windows ZIP and native packages for Arch Linux, Ubuntu 26.04 and Fedora 43 and 44. Take your server list between computers without moving desktop settings.

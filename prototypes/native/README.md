@@ -91,6 +91,17 @@ Use **Ctrl+F** to search, **Ctrl+N** to add a server, **F5** to request checks, 
 
 [Server details](preview/server.png) · [Services](preview/services.png) · [Packages](preview/updates.png) · [Live mode](preview/live.png) · [Smaller window](preview/compact.png)
 
+## Security
+
+Open [Security](preview/security.png) to compare servers. Filter by **Needs review** or **Incomplete**, then select a row to see its [report](preview/security-report.png). The [Security tab](preview/security-panel.png) in the server panel opens the same report. Select the chart to review SSH activity. Totals use the available results from online servers. Missing access shows **Unverified**. Offline and paused reports label their last results as stale.
+
+The eight checks run over the same connection as service checks, every 5 minutes by default. **Check now** on Security refreshes the fleet or the selected report without resetting the package schedule. All checks use the regular SSH account.
+
+- Review failed systemd units and readable `.pacnew` files under `/etc`. The file count can be a lower bound when directories are inaccessible. A failed search with no matches stays unverified.
+- The kernel comparison checks `kernel.dmesg_restrict=1`, `kernel.kptr_restrict=2`, `fs.protected_regular=2`, `fs.protected_fifos=2`, `fs.suid_dumpable=0`, `kernel.unprivileged_bpf_disabled=1` and `net.ipv4.tcp_syncookies=1`. A mismatch calls for review against the host’s intended policy.
+- Check AppArmor kernel enablement and service state, auditd activity and system clock synchronization. Review the filesystem holding `/var/log` at 90% usage or higher.
+- The firewall check reports the nftables loader result. It cannot verify current rules or packet filtering.
+
 ## Build and test
 
 For Linux, see [Build and test on Arch](../../docs/wayland.md#build-and-test). For Windows, use Visual Studio 2022 C++ Build Tools with the x64 toolchain and a Windows SDK. From PowerShell in this folder, run the following commands.

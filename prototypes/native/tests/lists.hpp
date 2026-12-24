@@ -33,6 +33,27 @@ static void checkLists(App &app, auto render) {
     click(x, y + 46);
     assert(app.sort == 0 && app.selected == 1);
     app.close();
+    app.go(Dashboard);
+    render();
+    click(78, app.H < 800 ? 275.f : 309.f);
+    assert(app.page == Security && !app.reportId);
+    click(app.railW + app.margin + 64, app.H < 800 ? 335.f : 378.f);
+    assert(app.reportId == 1 && app.overlay == Closed);
+    click(app.railW + app.margin + 88, app.H < 800 ? 150.f : 174.f);
+    assert(app.overlay == Inspector && app.section == 3 && app.selected == app.reportId);
+    click(app.W - 105, app.H - 45);
+    assert(app.page == Security && app.reportId == 1 && app.overlay == Closed);
+    click(app.railW + app.margin + 28, app.H < 800 ? 150.f : 174.f);
+    assert(!app.reportId);
+    app.go(Inventory);
+    app.showHost(1);
+    render();
+    for (int i : {1, 2, 3, 0}) {
+        float lefts[] = {46, 156, 286, 427};
+        click(app.W - 508 + lefts[i], app.section == 3 ? 165.f : 413.f);
+        assert(app.section == i);
+    }
+    app.close();
     const float columns[] = {.1f, .35f, .55f, .75f, .91f};
     const int first[][5] = {{2, 1, 2, 2, 2}, {2, 1, 2, 1, 1}};
     for (auto page : {Services, Updates}) {
