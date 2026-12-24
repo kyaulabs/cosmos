@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.13
+
+Open [Security](https://github.com/kyaulabs/cosmos/blob/v0.0.13/prototypes/native/preview/wayland/security.png) on Windows or Plasma to review a server's connections, host policy and workloads. The green atom appears only when recent checks observed hybrid key exchange on SSH and any configured HTTPS endpoint.
+
+- Compare [client preferences and negotiated exchanges](https://github.com/kyaulabs/cosmos/blob/v0.0.13/prototypes/native/preview/exchange.png). Check SSH signatures separately. Classical fallback prompts review.
+- [Customize each server](https://github.com/kyaulabs/cosmos/blob/v0.0.13/prototypes/native/preview/customize.png). Set an HTTPS origin, choose mount flags and service isolation, or opt in to Secure Boot and root volume checks.
+- Search findings, review hourly SSH activity and accept specific policy differences. Check package freshness, kernel changes, AIDE timers and visible PHP-FPM pool owners.
+- Inspect [Docker health and socket mounts](https://github.com/kyaulabs/cosmos/blob/v0.0.13/prototypes/native/preview/containers.png) and [libvirt guest resources](https://github.com/kyaulabs/cosmos/blob/v0.0.13/prototypes/native/preview/wayland/guests.png). Mark workloads required or on demand.
+
+Quit COSMOS from the tray before upgrading. Existing profiles and cached results carry over. Earlier versions cannot open profiles saved with new security settings. Report policies and observations stay local when you export servers.
+
+### 0.0.13 commits
+
+- 🛡️ **Security** — Add exchange evidence, policy checks and workload inventories ([ee660af](https://github.com/kyaulabs/cosmos/commit/ee660afabcce1715180527d02f1aa30ea0d04ba0))
+- 📝 **Documentation** — Match the README and release logos to the GitHub theme ([4f3dcec](https://github.com/kyaulabs/cosmos/commit/4f3dcec), [176a5d8](https://github.com/kyaulabs/cosmos/commit/176a5d8))
+
 ## 0.0.12
 
 Click the COSMOS tray icon to show the window. Click again to hide it. Monitoring continues on Windows and Plasma.

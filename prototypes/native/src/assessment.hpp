@@ -1,0 +1,183 @@
+#pragma once
+namespace security {
+enum Verdict { All, Review, Unknown, Accepted, Passed };
+constexpr const wchar_t *labels[] = {L"All", L"Review", L"Unverified", L"Accepted", L"Passed"};
+constexpr Color colors[] = {body, gold, muted, purple, mint};
+struct Finding {
+    wstring key, title, observation, expected, source, note;
+    Verdict status;
+    Tick stamp;
+    Icon symbol;
+    int original = -1, item = -1;
+    bool policy = false;
+};
+struct Assessment {
+    vector<Finding> rows;
+    std::array<int, 5> totals{};
+    int boxes = 0, guests = 0;
+    const Finding *find(const wstring &key) const {
+        for (auto &r : rows)
+            if (r.key == key)
+                return &r;
+        return nullptr;
+    }
+};
+inline wstring memory(const Workload &item) {
+    if (!monitor::digits(item.memory))
+        return L"Unknown";
+    auto n = std::stoull(item.memory);
+    auto kib = item.vm ? n : n / 1024;
+    if (!n)
+        return item.vm ? L"Unknown" : L"Unset";
+    if (kib && !(kib % 1048576))
+        return to_wstring(kib / 1048576) + L" GiB";
+    return to_wstring(kib / 1024) + L" MiB";
+}
+inline Verdict verdict(bool known, bool good) {
+    return !known ? Unknown : good ? Passed : Review;
+}
+inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
+    Assessment a;
+    auto &p = h.policy;
+    auto &e = h.evidence;
+    auto get = [&](const wstring &key) { return e.get(key); };
+    auto add = [&](Finding r) {
+        if (r.policy && r.status == Review) {
+            auto it = p.exceptions.find(r.key);
+            if (it != p.exceptions.end() && it->second == r.observation)
+                r.status = Accepted;
+        }
+        ++a.totals[r.status];
+        ++a.totals[All];
+        a.rows.push_back(std::move(r));
+    };
+    for (bool tls : {false, true}) {
+        if (tls && p.endpoint.empty())
+            continue;
+        auto key = tls ? L"tls" : L"ssh";
+        auto alg = get(key);
+        bool known = !alg.empty() && (!tls || get(L"origin") == p.endpoint);
+        bool pass = monitor::hybrid(alg, tls);
+        bool classical = tls ? alg == L"X25519" || alg == L"X448" || alg.starts_with(L"secp") ||
+                               alg.starts_with(L"P-") || alg.starts_with(L"ffdhe") || alg == L"DH"
+                             : alg.starts_with(L"curve25519-") || alg.starts_with(L"ecdh-sha2-") ||
+                               alg.starts_with(L"diffie-hellman-");
+        auto v = verdict(known && (pass || classical), pass);
+        add({key, tls ? L"HTTPS key exchange" : L"SSH key exchange",
+             known ? (pass ? L"Hybrid · " : classical ? L"Classical · " : L"Unknown · ") + alg : L"Awaiting a handshake",
+             L"Prefer hybrid exchange. Allow classical fallback.",
+             tls ? p.endpoint : L"OpenSSH · monitoring session",
+             tls ? L"TLS is checked from this host. A proxy or load balancer may terminate the connection."
+                 : L"Negotiation describes the session key exchange. Authentication is shown separately.",
+             v, tls ? h.securityAttempt : h.lastGood, tls ? Globe : Terminal});
+    }
+    static constexpr Icon icons[] = {Pulse, FolderIcon, Chip, Shield, Server, Clock, Database, Shield};
+    static constexpr const wchar_t *expected[] = {L"No failed units", L"No pending files", L"Saved kernel expectations",
+        L"Kernel support and active service", L"Active audit daemon", L"Synchronized time", L"Less than 90% used",
+        L"Successful nftables loader result"};
+    static constexpr const wchar_t *sources[] = {L"systemd", L"Readable paths in /etc", L"sysctl", L"Kernel and systemd",
+        L"auditd.service", L"timedatectl", L"Filesystem containing /var/log", L"nftables.service"};
+    for (int i = 0; i < P::Count; ++i) {
+        auto &q = h.protection;
+        add({L"base" + to_wstring(i), titles[i], result(q, i, true), expected[i], sources[i],
+             i == P::Loader ? L"The loader result cannot verify live rules." :
+             i == P::Audit ? L"Service state does not verify audit rule coverage or loss counters." :
+             L"Only observations available to the monitoring account are included.",
+             verdict(q[i] >= 0, !q.review(i)), i == P::Failed || i >= P::Synced ? h.lastGood : h.securityAttempt,
+             icons[i], i});
+    }
+    auto timer = get(L"aide");
+    if (!timer.empty()) {
+        auto last = get(L"aideResult");
+        add({L"aide", L"AIDE timer", timer + L" · last result " + (last.empty() ? L"unavailable" : last),
+             L"Active timer and no observed failure", get(L"timer").empty() ? L"systemd timers" : get(L"timer"),
+             L"A scheduled timer alone cannot confirm a successful integrity check.",
+             verdict(timer == L"active" || timer == L"inactive" || timer == L"failed",
+                     timer == L"active" && (last.empty() || last == L"success")), h.securityAttempt, Clock});
+    }
+    bool fresh = !prefs.updatesDue(h.lastPackages, current) && h.packageNote.empty() && h.aurWarning.empty();
+    add({L"packages", L"Package freshness", !h.lastPackages ? L"No successful check" :
+         !h.packageNote.empty() ? L"Last check failed" : !h.aurWarning.empty() ? L"AUR unavailable" :
+         fresh ? L"Update check current" : L"Update check overdue", L"Successful check within " +
+         to_wstring(prefs.updateHours) + L"h", L"Saved package results",
+         L"Pending updates appear on the Updates page.", verdict(h.lastPackages != 0, fresh), h.lastPackages, Box});
+    auto installed = get(L"kernel");
+    add({L"reboot", L"Pending reboot", installed.empty() ? L"Installed kernel unmatched" :
+         installed == h.kernel ? L"Running kernel matches the installed release" : L"Installed · " + installed,
+         L"Running · " + h.kernel, L"uname and matched Arch kernel package",
+         L"A difference can also mean that a different kernel was selected at boot.",
+         verdict(!installed.empty() && !h.kernel.empty(), installed == h.kernel), h.securityAttempt, Chip});
+    auto policy = [&](wstring k, wstring title, wstring obs, wstring want, wstring src, Verdict v, Icon icon,
+                      wstring note = L"Accept only the exact observation on this server. No host settings change.") {
+        add({k, title, obs.empty() ? L"Evidence unavailable" : obs, want, src, note, v,
+             h.securityAttempt, icon, -1, -1, true});
+    };
+    auto flags = split(get(L"tmp"), L',');
+    auto has = [&](const wchar_t *v) { return std::find(flags.begin(), flags.end(), v) != flags.end(); };
+    policy(L"tmp", L"Temporary storage", join(flags), p.noexec ? L"nodev, nosuid, noexec" : L"nodev, nosuid",
+           L"findmnt · /tmp", verdict(!flags.empty(), has(L"nodev") && has(L"nosuid") &&
+           (!p.noexec || has(L"noexec"))), FolderIcon);
+    auto service = p.service.empty() ? L"sshd" : p.service;
+    bool match = get(L"service") == service;
+    auto mode = match ? get(L"aa") : L"";
+    auto want = p.complain ? L"complain" : L"enforce";
+    policy(L"aa", L"AppArmor coverage", mode.empty() ? L"" : service + L" · " + mode, want,
+           L"Main process · AppArmor label", verdict(!mode.empty(), mode == want), Shield);
+    auto unit = split(get(L"unit"), L',');
+    bool valid = match && unit.size() == 2;
+    policy(L"unit", L"Service isolation", valid ? service + L" · PrivateTmp " + unit[0] +
+           L" · ProtectSystem " + unit[1] : L"", p.protect ? L"PrivateTmp + ProtectSystem" : L"PrivateTmp",
+           L"systemd · " + service + L".service", verdict(valid, valid &&
+           (unit[0] == L"yes" || unit[0] == L"disconnected") &&
+           (!p.protect || unit[1] == L"yes" || unit[1] == L"full" || unit[1] == L"strict")), Server);
+    auto dns = p.strictDns ? get(L"links") : get(L"dns");
+    policy(L"dns", L"DNS policy", dns.empty() ? L"" : p.strictDns ? L"Per-link DNS over TLS · " + dns :
+           L"System resolver configured", p.strictDns ? L"DNS over TLS on all links" : L"System default",
+           p.strictDns ? L"resolvectl · per-link policy" : L"/etc/resolv.conf",
+           verdict(!dns.empty(), !p.strictDns || dns == L"strict"), Globe,
+           L"Resolver configuration alone cannot prove which upstream served a request.");
+    auto pools = split(get(L"pools"), L',');
+    if (!pools.empty()) {
+        bool ok = pools.size() == 2 && monitor::digits(pools[0]) && monitor::digits(pools[1]);
+        policy(L"pools", L"PHP-FPM pool users", ok ? pools[0] + L" visible pools · " + pools[1] + L" users" : L"",
+               L"Distinct owners for visible pools", L"PHP-FPM worker metadata",
+               verdict(ok, ok && pools[0] == pools[1]), Server, L"Only counts are retained. Hidden workers are excluded.");
+    }
+    for (bool disk : {false, true}) {
+        if (!(disk ? p.disk : p.boot))
+            continue;
+        auto k = disk ? L"disk" : L"boot";
+        auto v = get(k);
+        policy(k, disk ? L"Root volume encryption" : L"Secure Boot", v == L"1" ? L"Enabled" : v == L"0" ?
+               L"Not detected" : L"", L"Enabled", disk ? L"Root device chain" : L"UEFI SecureBoot variable",
+               verdict(v == L"0" || v == L"1", v == L"1"), Padlock, disk ?
+               L"Only local block devices are visible. Provider storage is outside this check." :
+               L"Firmware state alone cannot verify the entire boot chain.");
+    }
+    for (bool vm : {false, true}) {
+        auto k = vm ? L"vm" : L"docker";
+        if (get(k).empty())
+            add({k, vm ? L"Libvirt inventory" : L"Docker inventory", L"Inventory incomplete or unavailable",
+                 L"Readable local inventory", vm ? L"virsh · read-only" : L"Docker · local socket",
+                 L"The query may have timed out or the SSH account may lack access.", Unknown, h.lastGood, vm ? Server : Box});
+    }
+    int index = 0;
+    for (auto &w : e.items) {
+        ++(w.vm ? a.guests : a.boxes);
+        bool required = w.required(p), running = w.state == L"running";
+        bool socket = !w.vm && w.socket == L"yes", failed = !w.vm && w.health == L"unhealthy";
+        bool issue = (required && !running) || socket || failed;
+        bool known = w.vm ? !w.cpus.empty() && !w.memory.empty() : !w.socket.empty();
+        wstring obs = socket ? L"Docker socket mounted" : failed ? L"Health check failed" :
+                      required && !running ? L"Stopped · expected to run" : !known ? L"Metadata incomplete" :
+                      running ? L"Running" : L"Stopped as expected";
+        add({w.key(), (w.vm ? L"VM · " : L"Container · ") + w.name, obs, required ? L"Required" : L"On demand",
+             w.vm ? L"libvirt · qemu:///system" : L"Docker · selected metadata",
+             w.vm ? L"CPU and RAM show configured resources, including stopped guests." :
+                    L"Review management socket mounts, health failures and unexpected stops.",
+             issue ? Review : known ? Passed : Unknown, h.lastGood, w.vm ? Server : Box, -1, index++});
+    }
+    std::stable_sort(a.rows.begin(), a.rows.end(), [](auto &l, auto &r) { return l.status < r.status; });
+    return a;
+}
+} // namespace security

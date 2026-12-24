@@ -139,6 +139,28 @@ static void checkRemoteQueries(const std::string &dir) {
     stub("journalctl", R"(echo '2026-01-01T08:31:22+00:00 sshd-session[10]: Failed password for example from 192.0.2.5 port 22 ssh2'
 echo '2026-01-01T08:20:01+0000 sshd[11]: Invalid user sample from 2001:db8::1 port 2222'
 )");
+    stub("openssl", R"(case "$1" in
+    list) echo 'X25519MLKEM768:X25519' ;;
+    s_client) printf 'Verification: OK\nNegotiated TLS1.3 group: X25519MLKEM768\n' >&2 ;;
+esac
+)");
+    stub("virsh", R"(test "$1" = --readonly || exit 1
+case "$4" in
+    list) echo domain ;;
+    dominfo) printf 'Name:       sample guest\nState:          shut off\nAutostart:      yes\n' ;;
+    vcpucount) echo 4 ;;
+    dumpxml) echo "<currentMemory unit='KiB'>4194304</currentMemory>" ;;
+esac
+)");
+    stub("docker", R"(test "$2" = unix:///var/run/docker.sock || exit 1
+case "$3" in
+    ps) echo sample ;;
+    inspect) echo 'COSMOS_BOX|/worker|running|healthy|always|"worker"|"service"|false|0|536870912|no+yes' ;;
+esac
+)");
+    stub("findmnt", "echo rw,nosuid,nodev\n");
+    stub("pacman", "exit 1\n");
+    stub("resolvectl", "echo 'Link 1 (net): yes'\n");
     stub("checkupdates", "exit 2\n");
     stub("find", "printf '/etc/one file.pacnew\\0/etc/two.pacnew\\0'\n");
     stub("sysctl", "echo 1\n");
@@ -155,6 +177,7 @@ esac
     stub("paru", "test \"$1\" = -Qua || exit 42\necho 'example-bin 1 -> 2'\n");
     for (auto shell : {"fish", "bash"}) {
         Host h;
+        h.policy.endpoint = L"https://service.example";
         auto run = [&](wstring cmd) {
             return monitor::execute({"/usr/bin/env", "PATH=" + dir + ":/usr/bin", shell,
                                      shell == std::string("fish") ? "--no-config" : "--norc", "-c", utf8(cmd)},
@@ -168,6 +191,11 @@ esac
             auto command = monitor::sshArguments(h, task).back();
             auto response = run(command);
             assert(monitor::parse(h, task, response));
+            assert(h.evidence.items.size() == 2);
+            assert(h.evidence.items[0].socket == L"yes" && h.evidence.items[1].cpus == L"4");
+            assert(h.evidence.items[1].memory == L"4194304");
+            assert(h.evidence.get(L"tls") == L"X25519MLKEM768" && h.evidence.get(L"tmp") == L"nodev,nosuid");
+            assert(h.evidence.get(L"links") == L"strict");
             auto &p = h.protection;
             assert(p[Protection::Failed] == 2 && p[Protection::Loader] == 1 && p[Protection::Synced] == 1);
             assert(p.failedUnits.size() == 2 && p.failedUnits[0] == L"backup.timer" && p.failedUnits[1] == L"nginx.service");
@@ -183,7 +211,7 @@ esac
         assert(monitor::parse(h, monitor::Task::Packages, result));
         assert(h.packages.size() == 1 && h.packages[0].aur);
     }
-    for (auto file : {"journalctl", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "systemctl"})
+    for (auto file : {"virsh", "docker", "openssl", "findmnt", "pacman", "resolvectl", "journalctl", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "systemctl"})
         assert(!unlink((dir + "/" + file).c_str()));
 }
 

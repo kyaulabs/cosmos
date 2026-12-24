@@ -13,7 +13,7 @@
 
 COSMOS monitors Arch Linux servers from the Windows or KDE Plasma system tray. It uses your SSH agent to check reachability, services, package updates and [security](prototypes/native/README.md#security).
 
-[**Download v0.0.12 prerelease**](https://github.com/kyaulabs/cosmos/releases/tag/v0.0.12) · Windows x64 ZIP · Arch Linux · Ubuntu 26.04 · Fedora 43 / 44 · Source
+[**Download v0.0.13 prerelease**](https://github.com/kyaulabs/cosmos/releases/tag/v0.0.13) · Windows x64 ZIP · Arch Linux · Ubuntu 26.04 · Fedora 43 / 44 · Source
 
 ![COSMOS overview with eight demo servers](prototypes/native/preview/overview.png)
 
@@ -29,7 +29,7 @@ COSMOS checks services and routine security every 5 minutes, extended security h
 
 | Fleet security · Plasma | Server report · Windows |
 | --- | --- |
-| ![Security checks across the fleet](prototypes/native/preview/wayland/security.png) | ![Eight checks and 24 hours of SSH activity](prototypes/native/preview/security-report.png) |
+| ![Security checks across the fleet](prototypes/native/preview/wayland/security.png) | ![Post-quantum exchanges, host checks and 24 hours of SSH activity](prototypes/native/preview/security-report.png) |
 | **Package updates · Windows** | **SSH activity · Plasma** |
 | ![Repository and AUR updates](prototypes/native/preview/updates.png) | ![Recent SSH authentication failures](prototypes/native/preview/wayland/ssh-activity.png) |
 

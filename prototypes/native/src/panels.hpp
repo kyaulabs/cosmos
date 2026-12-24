@@ -238,16 +238,6 @@ inline void App::trayOptions() {
     });
     action(x + 436, y + 455, 110, L"Done", Check, [this] { close(); }, 1);
 }
-inline vector<IconLabel> inspectorGroups(const Fleet &fleet, const Host &host) {
-    vector<IconLabel> groups;
-    for (auto &g : fleet.groups)
-        if (host.groups.contains(g.id))
-            groups.push_back(groupLabel(g));
-    if (host.inGroup(wireguardGroup))
-        groups.push_back({SpiralGate, wireguardColor, L"WireGuard"});
-    return groups;
-}
-
 // Keep each glyph next to its name. Reserve space for every group in at most
 // three rows, including the optional tunnel, even at the smallest window size.
 inline float drawInspectorGroups(Canvas &canvas, const vector<IconLabel> &groups, float right, float y) {
@@ -582,13 +572,16 @@ inline void App::render() {
     }
     if (overlay != Closed) {
         blocking = false;
-        fill(at(0, 0, W, H), 0x04050c, 0, .69f);
+        if (overlay != ReportPicker)
+            fill(at(0, 0, W, H), 0x04050c, 0, .69f);
         if (overlay == Inspector)
             inspector();
         else if (overlay == Workspace || overlay == ProfileForm || overlay == RemoveProfile)
             profilePanel();
         else if (overlay == SecurityDetails)
             securityDetails();
+        else if (overlay == ReportFinding || overlay == ReportPolicy || overlay == ReportPicker || overlay == ReportScope)
+            reportOverlay();
         else if (overlay == TrayOptions)
             trayOptions();
         else if (overlay == InventoryTransfer)

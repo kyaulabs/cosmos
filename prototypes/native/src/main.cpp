@@ -122,12 +122,15 @@ void App::key(WPARAM code) {
                 saveGroup();
             else if (overlay == ProfileForm)
                 saveProfile();
+            else if (overlay == ReportPolicy)
+                applyPolicy();
             else if (overlay == InventoryTransfer)
                 transferServers();
             else if (overlay == Closed && page == Preferences)
                 checkPath(true);
         }
-    } else if (overlay == Closed && code == 'F' && GetKeyState(VK_CONTROL) < 0 && page != Preferences && page != Security) {
+    } else if (overlay == Closed && code == 'F' && GetKeyState(VK_CONTROL) < 0 && page != Preferences &&
+        (page != Security || (reportId && (reportTab == 0 || reportTab == 2)))) {
         auto hwnd = inputs[0].h;
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         SetFocus(hwnd);

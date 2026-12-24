@@ -101,10 +101,20 @@ Use **Ctrl+F** to search, **Ctrl+N** to add a server, **F5** to request checks, 
 
 Open [Security](preview/security.png) to compare servers. Filter by **Needs review** or **Incomplete**, then select a row to see its [report](preview/security-report.png). The [Security tab](preview/security-panel.png) in the server panel opens the same report. Select the chart to review SSH activity. Totals use the available results from online servers. Missing access shows **Unverified**. Offline and paused reports label their last results as stale.
 
+Select a group to filter the fleet. Click a server name in the report to switch servers. The back arrow returns to the filtered table. Search checks by name, evidence or expected value.
+
+The green atom appears when the latest routine SSH check and every configured HTTPS check negotiated a recognized hybrid key exchange. It stays hidden during checks and when evidence is stale, incomplete or classical. The [Post-quantum tab](preview/exchange.png) separates client preferences, fallback and negotiation from authentication. COSMOS reads the [OpenSSH exchange](https://www.openssh.org/pq.html) from the monitoring connection and discards the diagnostic output.
+
+Use [Customize](preview/customize.png) to set a server's policy. HTTPS accepts a DNS origin such as `https://service.example:8443`. The monitored host uses [OpenSSL](https://docs.openssl.org/3.5/man1/openssl-s_client/) to verify the certificate and hostname without an HTTP request. Leave the field empty to skip HTTPS. Secure Boot and root device encryption are off by default.
+
+Choose required `/tmp` flags, a watched service for AppArmor and systemd isolation, and a DNS policy. Strict DNS checks per-link DNS over TLS. Accept a specific observed difference or undo it later. These settings and workload expectations stay in the local encrypted profile. Earlier versions cannot read profiles saved with the new settings.
+
 In **Settings → Monitoring**, choose an interval for **Extended security checks** and select **Save settings**. The default is 1h. Other options are 3h, 6h, 12h, Daily and Weekly. Both the [Windows](preview/settings.png) and [Plasma](preview/wayland/settings.png) settings apply to all servers on that desktop.
 
 - **Routine** runs with SSH and service checks. It covers failed units, the nftables loader, time sync, log space and SSH activity.
-- **Extended** checks for pending configuration files, kernel settings, AppArmor and auditd. A routine poll preserves these results and their timestamp.
+- **Extended** checks for pending configuration files, kernel settings, AppArmor and auditd. It also checks the selected policy, AIDE when installed, visible PHP-FPM pool owners and the installed kernel. Package freshness follows the last update check. Unmatched kernels stay unverified.
+
+The routine inventory uses existing access to the local [Docker socket](https://docs.docker.com/engine/install/linux-postinstall/) and a [read-only libvirt connection](https://www.libvirt.org/manpages/virsh.html). The [Containers tab](preview/containers.png) flags unhealthy containers and management socket mounts. [Virtual machines](preview/guests.png) shows configured vCPUs and RAM, including stopped guests. Select a workload to mark it required or on demand. Required workloads trigger review when stopped. COSMOS never changes their state.
 
 The two schedules share one SSH connection when both are due. If only the extended checks are due, COSMOS skips the service and journal queries. The report shows when each set last ran. **Check now** in Security refreshes both sets for the fleet or selected server without resetting the package schedule. Paused servers stay paused.
 

@@ -6,6 +6,7 @@ static void checkTransfer() {
     source.hosts[0].name = L"Étoile Δ";
     source.hosts[0].wireguard = L"2001:db8::90";
     source.hosts[0].aurHelper = L"yay";
+    source.hosts[0].policy.endpoint = L"https://service.example";
     source.hosts[0].accepted[1] = 1;
     source.hosts[0].groups = {5};
     source.groups.push_back({5, L"Edge", 3});
@@ -23,6 +24,7 @@ static void checkTransfer() {
     const auto &h = decoded.hosts.front();
     assert(h.name == source.hosts.front().name && h.aurHelper == L"yay" && h.wireguard == L"2001:db8::90");
     assert(h.packages.empty() && h.sshEvents.empty() && !h.checked && h.history.empty());
+    assert(h.policy == SecurityPolicy{} && h.evidence.facts.empty() && h.evidence.items.empty());
     assert(h.accepted == Protection::missing && h.protection.pendingFiles.empty());
     assert(!decoded.group(6));
     destination.hosts.push_back(source.hosts.back());

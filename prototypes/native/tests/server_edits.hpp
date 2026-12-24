@@ -38,6 +38,13 @@ static void checkCachedResults() {
     assert(prefs.securityDue(r.securityAttempt, reopened + 2 * hour));
     // The previous cache stored the eight values but no separate timestamp.
     auto previous = saved.bytes;
+    profile::Writer trailer;
+    trailer.portable = true;
+    for (auto &[k,v] : h.evidence.facts) {
+        trailer.string(k);
+        trailer.string(v);
+    }
+    previous.resize(previous.size() - trailer.bytes.size() - 2 * sizeof(uint32_t));
     // This fixture has no failed units or pending files.
     assert(h.protection.failedUnits.empty() && h.protection.pendingFiles.empty());
     previous.resize(previous.size() - (Protection::keys.size() + 3) * sizeof(uint32_t));
@@ -91,6 +98,9 @@ static void checkNamedProfiles() {
     auto &first = app.real.hosts[0];
     first.kernel = L"separate";
     auto &special = app.real.hosts[2];
+    special.policy.required[L"vm/cirrus"] = false;
+    special.policy.noexec = true;
+    special.policy.exceptions[L"aa"] = L"complain";
     special.accepted[1] = 1;
     special.compareKernel();
     assert(app.traySummary().total == 6);
@@ -112,6 +122,8 @@ static void checkNamedProfiles() {
     assert(real.hosts[0].kernel != L"separate" && work.hosts[0].kernel == L"separate");
     assert(real.hosts[2].protection[Protection::Baseline] == 6 && work.hosts[2].protection[Protection::Baseline] == 7);
     assert(work.hosts[2].protection.pendingFiles.size() == 3 && work.hosts[2].protection.failedUnits.size() == 1);
+    assert(work.hosts[2].policy == special.policy);
+    assert(work.hosts[2].evidence.items.size() == 7 && work.hosts[2].evidence.get(L"ssh") == L"curve25519-sha256");
     cache.bytes.pop_back();
     assert(!profile::restoreProfiles(cache.bytes, real, sets, current));
     app.toggleBackground(2);

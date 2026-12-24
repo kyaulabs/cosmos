@@ -13,6 +13,16 @@ inline IconLabel groupLabel(const Group &group) {
     return {groupIcons[group.icon], groupColors[group.icon], group.name};
 }
 
+inline vector<IconLabel> inspectorGroups(const Fleet &fleet, const Host &host) {
+    vector<IconLabel> groups;
+    for (auto &g : fleet.groups)
+        if (host.groups.contains(g.id))
+            groups.push_back(groupLabel(g));
+    if (host.inGroup(wireguardGroup))
+        groups.push_back({SpiralGate, wireguardColor, L"WireGuard"});
+    return groups;
+}
+
 inline IconLabel osLabel(const wstring &os) {
     if (os == L"Arch Linux")
         return {Arch, 0x42b6ed, os};
@@ -167,15 +177,15 @@ inline void App::sidebar() {
         for (auto &h : fleet().hosts)
             n += h.groups.contains(g.id);
         nav(
-            gy, groupIcons[g.icon], g.name, g.id == groupId, groupColors[g.icon],
-            [this, id = g.id] { go(Inventory, id); }, n);
+            gy, groupIcons[g.icon], g.name, g.id == (page == Security && !reportId ? securityGroup : groupId), groupColors[g.icon],
+            [this, id = g.id] { chooseGroup(id); }, n);
         gy += gstep;
     }
     int routes = 0;
     for (auto &h : fleet().hosts)
         routes += h.inGroup(wireguardGroup);
-    nav(gy, SpiralGate, L"WireGuard", groupId == wireguardGroup, wireguardColor,
-        [this] { go(Inventory, wireguardGroup); }, routes);
+    nav(gy, SpiralGate, L"WireGuard", (page == Security && !reportId ? securityGroup : groupId) == wireguardGroup, wireguardColor,
+        [this] { chooseGroup(wireguardGroup); }, routes);
     line(20, H - 72.5f, railW - 20, H - 72.5f, border);
     nav(H - 57, Settings, L"Settings", page == Preferences, muted, [this] { go(Preferences); });
     text(L"v" COSMOS_WIDE(COSMOS_VERSION), railW - 100, H - 58, 70, 42, 12, faint, 400, End);
@@ -230,7 +240,7 @@ inline void App::header() {
     Tick last = 0;
     bool checking = false;
     for (auto &h : fleet().hosts) {
-        if (reportId && reportId != h.id)
+        if (reportId ? reportId != h.id : securityGroup && !h.inGroup(securityGroup))
             continue;
         last = max(last, h.checked);
         checking |= h.busy;
