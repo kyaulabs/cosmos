@@ -92,6 +92,8 @@ void App::key(WPARAM code) {
             menu = false;
         else if (overlay != Closed)
             close();
+        else if (reportId)
+            showReport(0);
         else if (!inputs[0].value.empty())
             setInput(0, L"");
         else
@@ -123,7 +125,7 @@ void App::key(WPARAM code) {
             else if (overlay == Closed && page == Preferences)
                 checkPath(true);
         }
-    } else if (overlay == Closed && code == 'F' && GetKeyState(VK_CONTROL) < 0 && page != Preferences) {
+    } else if (overlay == Closed && code == 'F' && GetKeyState(VK_CONTROL) < 0 && page != Preferences && page != Security) {
         auto hwnd = inputs[0].h;
         ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         SetFocus(hwnd);
@@ -131,7 +133,7 @@ void App::key(WPARAM code) {
     } else if (overlay == Closed && code == 'N' && GetKeyState(VK_CONTROL) < 0)
         hostForm();
     else if (overlay == Closed && code == VK_F5)
-        refresh();
+        page == Security ? checkSecurity() : refresh();
     else if (code == VK_DOWN || code == VK_UP || code == VK_NEXT || code == VK_PRIOR || code == VK_HOME ||
              code == VK_END) {
         int &pos = overlay == Inspector ? detailScroll : scroll;

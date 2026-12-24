@@ -14,6 +14,7 @@ struct ScratchProfile {
     }
     ~ScratchProfile() {
         DeleteFileW((dir + L"\\profile.cosmos").c_str());
+        DeleteFileW((dir + L"\\observations.cosmos").c_str());
         assert(RemoveDirectoryW(dir.c_str()));
     }
 };
@@ -31,6 +32,30 @@ inline vector<BYTE> contents(const wstring &file) {
 
 inline void checkProfiles() {
     ScratchProfile scratch;
+    {
+        ScratchProfile session;
+        Tick last;
+        {
+            App live;
+            assert(live.openProfile(session.dir));
+            live.changeMode();
+            auto server = examples().hosts.front();
+            server.id = 0;
+            live.commit(server);
+            auto sample = live.real.hosts.front();
+            last = sample.lastPackages;
+            std::promise<Host> poll;
+            live.pending = poll.get_future();
+            poll.set_value(sample);
+            live.update();
+        }
+        App restart;
+        assert(restart.openProfile(session.dir));
+        auto &restored = restart.real.hosts.front();
+        assert(restored.lastPackages == last && restored.online() && restored.packages.size() == 8);
+        restart.update();
+        assert(!restart.pending.valid());
+    }
     App original;
     assert(original.openProfile(scratch.dir));
     wstring path = original.storage.file;

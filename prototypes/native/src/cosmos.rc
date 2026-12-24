@@ -1,6 +1,10 @@
 #include <windows.h>
 #include "version.h"
+#ifdef COMPACT_ICON
+1 ICON "build\\compact.ico"
+#else
 1 ICON "art\\blackhole-color.ico"
+#endif
 2 RCDATA "art\\wordmark.png"
 3 RCDATA "art\\fonts\\selawk.woff2"
 4 RCDATA "art\\fonts\\selawksb.woff2"

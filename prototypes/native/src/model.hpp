@@ -29,6 +29,11 @@ inline Tick now() {
     using namespace std::chrono;
     return duration_cast<milliseconds>(steady_clock::now().time_since_epoch()).count();
 }
+// Monitoring times survive process restarts and reboots. UI and SSH timeouts use now().
+inline Tick wallNow() {
+    using namespace std::chrono;
+    return duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count();
+}
 inline wstring trim(const wstring &s) {
     auto a = s.find_first_not_of(L" \t\n\r");
     return a == wstring::npos ? L"" : s.substr(a, s.find_last_not_of(L" \t\n\r") - a + 1);
@@ -74,6 +79,7 @@ enum Icon {
     Overview,
     Server,
     Pulse,
+    Shield,
     Box,
     Home,
     Globe,
@@ -161,6 +167,36 @@ constexpr int wireguardGroup = -1;
 constexpr Color wireguardColor = 0xbaa2ff, unreachableAddress = 0x787c89;
 struct SshEvent {
     wstring time, kind, address;
+    Tick occurred = 0;
+    bool expired(Tick current) const {
+        return occurred && (occurred > current || current - occurred >= 86400000ULL);
+    }
+};
+// Only bounded, aggregate observations enter the local cache. -1 means unavailable.
+struct Protection {
+    enum Key { Failed, Pacnew, Baseline, Armor, Audit, Synced, Logs, Loader, Count };
+    std::array<int, Count> values{-1, -1, -1, -1, -1, -1, -1, -1};
+    static constexpr std::array<int, Count> maxValue{1000000, 1000000, 7, 1, 1, 1, 100, 1};
+    int operator[](int i) const { return values[i]; }
+    bool review(int i) const {
+        int n = values[i];
+        if (n < 0)
+            return false;
+        if (i == Failed || i == Pacnew)
+            return n > 0;
+        if (i == Baseline)
+            return n < 7;
+        if (i == Logs)
+            return n >= 90;
+        return n == 0;
+    }
+    int attention() const {
+        int count = 0;
+        for (int i = 0; i < Count; ++i)
+            count += review(i);
+        return count;
+    }
+    int unknown() const { return int(std::count(values.begin(), values.end(), -1)); }
 };
 struct Host {
     int id = 0, art = 0;
@@ -175,12 +211,19 @@ struct Host {
     }
     vector<Unit> units;
     vector<Package> packages;
+    Protection protection;
     vector<SshEvent> sshEvents;
     bool journalAvailable = false, journalLimited = false;
     Tick checked = 0, lastGood = 0, lastPackages = 0, packageAttempt = 0;
     vector<int> history;
     int elapsed = 0;
     bool busy = false, paused = false, viaWireguard = false;
+    bool expireEvents(Tick current) {
+        auto removed = std::erase_if(sshEvents, [&](auto &event) { return event.expired(current); });
+        if (removed)
+            journalLimited = false;
+        return removed != 0;
+    }
     bool inGroup(int group) const {
         return group == wireguardGroup ? !wireguard.empty() : groups.contains(group);
     }
@@ -271,8 +314,11 @@ struct Prefs {
     bool fish = true;
     int seconds = serviceIntervals.front();
     int updateHours = 6;
+    bool servicesDue(Tick checked, Tick current) const {
+        return !checked || current < checked || current - checked >= 1000ULL * seconds;
+    }
     bool updatesDue(Tick lastAttempt, Tick current) const {
-        return !lastAttempt || current - lastAttempt >= 3600000ULL * updateHours;
+        return !lastAttempt || current < lastAttempt || current - lastAttempt >= 3600000ULL * updateHours;
     }
 };
 #ifdef _WIN32
@@ -403,7 +449,7 @@ inline wstring validate(Host &h, const Fleet &f) {
     return L"";
 }
 inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
-    h.checked = h.lastGood = h.lastPackages = h.packageAttempt = now();
+    h.checked = h.lastGood = h.lastPackages = h.packageAttempt = wallNow();
     h.state = State::Online;
     bool unreachable = h.address.ends_with(L".invalid");
     h.viaWireguard = unreachable && !h.wireguard.empty();
@@ -435,9 +481,17 @@ inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
                                        {L"tar", L"1.34-1", L"1.35-1"}};
     h.packages.assign(examples, examples + count);
     h.journalAvailable = true;
-    h.sshEvents = {{L"18:12:34", L"Failed login", L"203.0.113.17"},
-                   {L"18:12:32", L"Invalid user", L"203.0.113.17"},
-                   {L"14:05:12", L"Attempt limit", L"2001:db8::4"}};
+    constexpr int sizes[] = {9, 2, 24, 3, 3, 0, 0, 0};
+    constexpr int hours[] = {23, 22, 22, 22, 21, 20, 19, 19, 15, 15, 15, 14, 12, 12, 12, 12, 12, 10, 8, 6, 5, 3, 3, 1};
+    h.sshEvents.clear();
+    for (int i = 0; i < sizes[(h.id > 0 ? h.id - 1 : 0) % 8]; ++i) {
+        auto hour = to_wstring(100 + hours[i]).substr(1);
+        h.sshEvents.push_back({hour + L":" + to_wstring(59 - i) + L":12",
+                               i % 3 ? L"Failed login" : L"Invalid user",
+                               i % 4 ? L"203.0.113.17" : L"2001:db8::4"});
+    }
+    h.protection.values = {issue.empty() ? 0 : 1, h.id == 3 ? 3 : h.id == 5 ? 2 : 0,
+                           7, 1, 1, 1, 18, h.id == 5 ? -1 : 1};
     h.detectedHelper = L"paru";
     if (count > 2 && !h.helper().empty())
         h.packages[2] = {L"brave-bin", L"1.74.48-1", L"1.74.49-1", true};
@@ -478,7 +532,7 @@ inline Fleet examples() {
     add(L"titan", L"192.0.2.15", 1, 4, L"sshd,nftables,unbound,docker", 3);
     add(L"vega", L"198.51.100.8", 2, 3, L"sshd,nftables,nginx", 0, L"", L"6.6.42-1-lts");
     add(L"umbra", L"192.0.2.20", 1, 3, L"sshd,nftables,docker", 0);
-    add(L"helios", L"203.0.113.42", 2, 4, L"sshd,nftables,nginx,mariadb,unbound,docker", 10, L"mariadb");
+    add(L"solstice", L"203.0.113.42", 2, 4, L"sshd,nftables,nginx,mariadb,unbound,docker", 10, L"mariadb");
     add(L"luna", L"192.0.2.22", 1, 3, L"sshd,nftables,postgresql", 0);
     return f;
 }

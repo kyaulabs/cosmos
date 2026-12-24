@@ -1,4 +1,4 @@
-name: Repository policy
+name: policy
 
 on:
   workflow_call:

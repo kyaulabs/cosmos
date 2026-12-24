@@ -40,7 +40,16 @@ static void checkNftables() {
     assert(command.find(L"ExecMainStartTimestampMonotonic") != wstring::npos);
     assert(command.find(L"sudo") == wstring::npos && command.find(L"nft ") == wstring::npos);
     h.watch = {L"sshd"};
-    assert(sshArguments(h, Task::Poll).back().find(L"ExecMain") == wstring::npos);
+    auto p = parseProtection({L"COSMOS_PROTECTION 2 3 7 1 1 1 12"}, loaded);
+    assert(p.attention() == 2 && p.unknown() == 0 && p[Protection::Loader] == 1);
+    p = parseProtection({L"COSMOS_PROTECTION -1 -1 4 9 broken 0 90"}, Unit{});
+    assert(p.attention() == 3 && p.unknown() == 5);
+    assert(parseProtection({}, Unit{}).unknown() == Protection::Count);
+    auto security = sshArguments(h, Task::Poll).back();
+    assert(security.find(L"COSMOS_PROTECTION") != wstring::npos);
+    assert(security.find(L"sudo") == wstring::npos);
+    assert(sshArguments(h, Task::Verify).back().find(L"COSMOS_PROTECTION") == wstring::npos);
+    assert(sshArguments(h, Task::Packages).back().find(L"COSMOS_PROTECTION") == wstring::npos);
 }
 
 static void checkJournal() {
@@ -57,6 +66,12 @@ static void checkJournal() {
          L"2026-01-01T08:20:01+0000 2 2001:db8::1\nCOSMOS_JOURNAL_END=0\n");
     assert(h.journalAvailable && h.sshEvents.size() == 2 && h.sshEvents[0].time == L"08:31:22");
     assert(h.sshEvents[1].address == L"2001:db8::1" && h.sshEvents[1].kind == L"Invalid user");
+    // journalctl short-iso uses both +0000 and +00:00 across systemd versions.
+    poll(L"COSMOS_JOURNAL\n2026-01-01T08:31:22+00:00 1 192.0.2.5\n"
+         L"2026-01-01T08:20:01+00:00 2 2001:db8::1\nCOSMOS_JOURNAL_END=0\n");
+    assert(h.journalAvailable && h.sshEvents.size() == 2 && h.sshEvents[0].time == L"08:31:22");
+    poll(L"COSMOS_JOURNAL\n2026-01-01T08:31:22+00000 1 192.0.2.5\nCOSMOS_JOURNAL_END=0\n");
+    assert(!h.journalAvailable && h.sshEvents.empty());
     poll(L"COSMOS_JOURNAL\n2026-01-01T08:31:22+0000 1 bad\nCOSMOS_JOURNAL_END=0\n");
     assert(!h.journalAvailable && h.sshEvents.empty());
     poll(L"COSMOS_JOURNAL\nCOSMOS_JOURNAL_END=124\n");

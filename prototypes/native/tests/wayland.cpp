@@ -93,7 +93,23 @@ static void checkEncryption(const wstring &dir) {
         assert(app.openProfile(dir) && app.live && app.real.hosts.front().paused);
         assert(app.real.hosts.front().address == real.hosts.front().address);
         assert(readProfile(path) == encrypted);
+        assert(app.storage.saveCache(real));
     }
+    const auto cache = dir + L"/observations.cosmos";
+    auto stored = readProfile(cache);
+    assert(stored.starts_with(credentials::header) && stored.find("192.0.2.") == std::string::npos);
+    {
+        App app;
+        assert(app.openProfile(dir));
+        auto &host = app.real.hosts.front();
+        assert(host.paused && host.checked && host.history.size() == 36 && host.packages.size() == 8);
+    }
+    assert(!truncate(utf8(cache).c_str(), 7));
+    {
+        App app;
+        assert(app.openProfile(dir) && !app.real.hosts.front().checked && !app.storage.blocked);
+    }
+    assert(unlink(utf8(cache).c_str()) == 0);
     encrypted.back() ^= 1;
     write(encrypted);
     refused(encrypted);
@@ -120,7 +136,7 @@ static void checkRemoteQueries(const std::string &dir) {
         fputs(body, f);
         assert(!fclose(f) && !chmod(path.c_str(), 0700));
     };
-    stub("journalctl", R"(echo '2026-01-01T08:31:22+0000 sshd-session[10]: Failed password for example from 192.0.2.5 port 22 ssh2'
+    stub("journalctl", R"(echo '2026-01-01T08:31:22+00:00 sshd-session[10]: Failed password for example from 192.0.2.5 port 22 ssh2'
 echo '2026-01-01T08:20:01+0000 sshd[11]: Invalid user sample from 2001:db8::1 port 2222'
 )");
     stub("checkupdates", "exit 2\n");
@@ -342,14 +358,20 @@ int main() {
         auto image = surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, 1440, 920));
         auto render = [&] { paintFrame(app, image.get(), 1440, 920, 1); };
         render();
-        for (int weight : {400, 600, 0}) {
-            app.layoutText(L"Overview 123", 14, weight ? weight : 400, !weight);
+        for (int weight : {400, 600, -400, -600, 400}) {
+            bool mono = weight < 0;
+            bool custom = mono && app.typefaces->customMono;
+            app.layoutText(L"office flight 123", 14, abs(weight), mono);
+            assert((pango_layout_get_attributes(app.layout) != nullptr) == custom);
             auto iter = pango_layout_get_iter(app.layout);
             auto run = pango_layout_iter_get_run(iter);
             assert(run);
             auto desc = pango_font_describe(run->item->analysis.font);
-            assert(!strcmp(pango_font_description_get_family(desc), weight ? "Selawik" : "DM Mono"));
-            assert(pango_font_description_get_weight(desc) == (weight ? weight : 400));
+            auto expected = custom ? "Operator Mono" : mono ? "DM Mono" : "Selawik";
+            assert(!strcmp(pango_font_description_get_family(desc), expected));
+            assert(pango_font_description_get_style(desc) == (custom ? PANGO_STYLE_ITALIC : PANGO_STYLE_NORMAL));
+            assert(pango_font_description_get_weight(desc) ==
+                   (custom ? app.typefaces->weights[weight == -600] : faceWeight(abs(weight), mono)));
             pango_font_description_free(desc);
             pango_layout_iter_free(iter);
         }

@@ -35,6 +35,8 @@ inline void App::key(uint32_t key, bool control, bool shift, const wstring &char
             menu = false;
         else if (overlay != Closed)
             close();
+        else if (reportId)
+            showReport(0);
         else {
             editing = -1;
             setInput(0, L"");
@@ -68,7 +70,7 @@ inline void App::key(uint32_t key, bool control, bool shift, const wstring &char
             checkPath(true);
         return;
     }
-    if (control && key == XKB_KEY_f && overlay == Closed && page != Preferences) {
+    if (control && key == XKB_KEY_f && overlay == Closed && page != Preferences && page != Security) {
         edit(0);
         return;
     }
@@ -77,7 +79,7 @@ inline void App::key(uint32_t key, bool control, bool shift, const wstring &char
         return;
     }
     if (key == XKB_KEY_F5 && overlay == Closed) {
-        refresh();
+        page == Security ? checkSecurity() : refresh();
         return;
     }
     if (editing < 0) {

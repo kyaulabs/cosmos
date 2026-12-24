@@ -110,11 +110,15 @@ struct Drawing {
               int weight = 400, Align align = Start, bool mono = false) {
         if (s.empty() || w <= 0 || h <= 0)
             return;
+        bool custom = mono && typefaces.customMono;
         auto &f = fonts[int(size * 10) * 10000 + weight * 10 + mono];
         if (!f) {
-            require(dw->CreateTextFormat(mono ? monoFamily : uiFamily, typefaces.collection.Get(),
-                                         DWRITE_FONT_WEIGHT(faceWeight(weight, mono)),
-                                         DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size,
+            auto &cut = typefaces.cut[weight >= 600];
+            require(dw->CreateTextFormat(custom ? cut.family.c_str() : mono ? monoFamily : uiFamily,
+                                         custom ? cut.collection.Get() : typefaces.collection.Get(),
+                                         custom ? cut.weight : DWRITE_FONT_WEIGHT(faceWeight(weight, mono)),
+                                         custom ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
+                                         DWRITE_FONT_STRETCH_NORMAL, size,
                                          L"en-us", &f));
             f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             f->SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
@@ -124,6 +128,13 @@ struct Drawing {
                 f->SetTrimming(&tr, ellipsis.Get());
         }
         f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT(align));
+        if (custom) {
+            ComPtr<IDWriteTextLayout> layout;
+            require(dw->CreateTextLayout(s.c_str(), UINT32(s.size()), f.Get(), w, h, &layout));
+            require(layout->SetTypography(typefaces.typography.Get(), {0, UINT32(s.size())}));
+            rt->DrawTextLayout(Point2F(x, y), layout.Get(), ink(col), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            return;
+        }
         rt->DrawText(s.c_str(), UINT(s.size()), f.Get(), at(x, y, w, h), ink(col),
                      D2D1_DRAW_TEXT_OPTIONS_CLIP);
     }
@@ -207,6 +218,10 @@ struct Canvas : Drawing {
                 dot(6, t + 3.5f);
                 line(14, t + 3.5f, 18, t + 3.5f, col, weight);
             }
+            break;
+        case Shield:
+            l({{3, 5}, {12, 2}, {21, 5}, {21, 13}, {19, 17}, {12, 22}, {5, 17}, {3, 13}, {3, 5}});
+            l({{8, 12}, {11, 15}, {16, 9}});
             break;
         case Pulse:
             l({{1, 12}, {6, 12}, {10, 3}, {14, 21}, {18, 12}, {23, 12}});

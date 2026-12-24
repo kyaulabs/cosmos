@@ -35,6 +35,8 @@ constexpr auto journalQuery =
     L"for (i=NF-2;i>=4;i--) if ($i~/^from$/ && $(i+1)~/^[a-fA-F0-9:.]+$/) break; "
     L"if (k && i>=4 && $1~/^[0-9T:+-]+$/) print $1,k,$(i+1); else print 0}'";
 
+#include "protection.hpp"
+
 // Construct the same argument vector on both systems. No user field is shell source.
 inline vector<wstring> sshArguments(const Host &h, Task task) {
     vector<wstring> args{L"-nT"};
@@ -70,16 +72,15 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
         cmd += L"; sh -c 'if command -v paru >/dev/null; then echo COSMOS_HELPER=paru; "
                L"elif command -v yay >/dev/null; then echo COSMOS_HELPER=yay; "
                L"else echo COSMOS_HELPER=none; fi'";
-        if (task == Task::Poll && !h.watch.empty()) {
-            cmd +=
-                L"; env LC_ALL=C systemctl show --no-pager -p Id -p LoadState -p ActiveState -p SubState";
-            if (std::find(h.watch.begin(), h.watch.end(), L"nftables") != h.watch.end())
-                cmd += L" -p Type -p RemainAfterExit -p Result -p ExecMainCode -p ExecMainStatus"
-                       L" -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic";
-            for (auto &s : h.watch)
-                cmd += L" " + s + L".service";
-        }
         if (task == Task::Poll) {
+            cmd += L"; env LC_ALL=C systemctl show --no-pager -p Id -p LoadState -p ActiveState -p SubState"
+                   L" -p Type -p RemainAfterExit -p Result -p ExecMainCode -p ExecMainStatus"
+                   L" -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic nftables.service";
+            for (auto &s : h.watch)
+                if (s != L"nftables")
+                    cmd += L" " + s + L".service";
+            cmd += L"; ";
+            cmd += protectionQuery;
             cmd += L"; ";
             cmd += journalQuery;
         }
@@ -247,6 +248,22 @@ inline Unit::Completion nftablesCompletion(std::map<wstring, wstring> &fields) {
     // CLD_EXITED is 1 on Linux. Signal termination is never a successful load.
     return code == 1 && status == 0 ? C::Loaded : C::Failed;
 }
+// journalctl --utc -o short-iso can print the UTC offset with or without a colon.
+inline Tick journalTimestamp(const wstring &s) {
+    if (!(s.size() == 24 && s.ends_with(L"+0000")) && !(s.size() == 25 && s.ends_with(L"+00:00")))
+        return 0;
+    constexpr auto pattern = L"0000-00-00T00:00:00";
+    for (size_t i = 0; pattern[i]; ++i)
+        if (pattern[i] == L'0' ? (s[i] < L'0' || s[i] > L'9') : s[i] != pattern[i])
+            return 0;
+    using namespace std::chrono;
+    auto part = [&](size_t i) { return int(s[i] - L'0') * 10 + int(s[i + 1] - L'0'); };
+    year_month_day date{year{100 * part(0) + part(2)}, month{unsigned(part(5))}, day{unsigned(part(8))}};
+    if (!date.ok() || date.year() < year{1970} || part(11) > 23 || part(14) > 59 || part(17) > 59)
+        return 0;
+    auto utc = sys_days{date} + hours{part(11)} + minutes{part(14)} + seconds{part(17)};
+    return duration_cast<milliseconds>(utc.time_since_epoch()).count();
+}
 inline void parseJournal(Host &h, const vector<wstring> &lines) {
     h.journalAvailable = h.journalLimited = false;
     h.sshEvents.clear();
@@ -261,8 +278,8 @@ inline void parseJournal(Host &h, const vector<wstring> &lines) {
             return;
         }
         auto fields = split(*it, L' ');
-        if (fields.size() != 3 || fields[0].size() != 24 || fields[0][10] != L'T' ||
-            fields[0].find_first_not_of(L"0123456789T:+-") != wstring::npos || ipKey(fields[2]).empty() ||
+        Tick stamp = fields.size() == 3 ? journalTimestamp(fields[0]) : 0;
+        if (!stamp || ipKey(fields[2]).empty() ||
             (fields[1] != L"1" && fields[1] != L"2" && fields[1] != L"3"))
             return;
         if (events.size() == 200) {
@@ -270,7 +287,7 @@ inline void parseJournal(Host &h, const vector<wstring> &lines) {
             continue;
         }
         auto kind = fields[1] == L"1" ? L"Failed login" : fields[1] == L"2" ? L"Invalid user" : L"Attempt limit";
-        events.push_back({fields[0].substr(11, 8), kind, fields[2]});
+        events.push_back({fields[0].substr(11, 8), kind, fields[2], stamp});
     }
 }
 inline bool parse(Host &h, Task task, const Result &r) {
@@ -280,7 +297,7 @@ inline bool parse(Host &h, Task task, const Result &r) {
     if (ready)
         lines.erase(lines.begin(), mark + 1);
     if (task == Task::Packages) {
-        h.packageAttempt = now();
+        h.packageAttempt = wallNow();
         auto divider = std::find(lines.begin(), lines.end(), L"COSMOS_AUR");
         bool combined = divider != lines.end();
         if (!ready || r.code == 255 || r.code == 254 ||
@@ -317,10 +334,10 @@ inline bool parse(Host &h, Task task, const Result &r) {
         }
         h.packages = std::move(found);
         h.packageNote.clear();
-        h.lastPackages = now();
+        h.lastPackages = h.packageAttempt;
         return true;
     }
-    h.checked = now();
+    h.checked = wallNow();
     h.elapsed = r.ms;
     if (!ready || r.code == 255 || lines.size() < 2 || lines[0] != L"Linux") {
         h.reason = diagnose(r, h.state);
@@ -368,12 +385,14 @@ inline bool parse(Host &h, Task task, const Result &r) {
     }
     if (task == Task::Poll) {
         parseJournal(h, lines);
+        auto &firewall = byName[L"nftables"];
+        if (firewall.load == L"loaded" && firewall.active == L"inactive")
+            firewall.completion = nftablesCompletion(nftables);
+        h.protection = parseProtection(lines, firewall);
         h.units.clear();
         for (auto &n : h.watch) {
             auto &v = byName[n];
             v.name = n;
-            if (n == L"nftables" && v.load == L"loaded" && v.active == L"inactive")
-                v.completion = nftablesCompletion(nftables);
             h.units.push_back(v);
         }
         if (!h.watch.empty() && byName[h.watch.front()].load.empty())

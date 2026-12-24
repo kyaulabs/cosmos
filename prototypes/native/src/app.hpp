@@ -21,7 +21,7 @@ struct Hit {
     int edit = -1;
 #endif
 };
-enum Page { Dashboard, Inventory, Services, Updates, Preferences };
+enum Page { Dashboard, Inventory, Services, Updates, Preferences, Security };
 enum Overlay {
     Closed,
     Inspector,
@@ -72,10 +72,33 @@ struct App : Canvas {
     Fleet &fleet() { return live ? real : demo; }
     Prefs prefs, proposed;
     profile::Store storage;
+    std::future<bool> savingCache;
+    bool cacheDirty = false, cacheFailed = false, haveCache = false;
+    Tick nextSave = 0;
+    void flushCache(bool exiting = false) {
+        if (savingCache.valid()) {
+            if (!exiting && savingCache.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return;
+            cacheFailed = !savingCache.get();
+        }
+        if (!cacheDirty || (!exiting && now() < nextSave) || capture || storage.blocked || storage.file.empty())
+            return;
+        cacheDirty = false;
+        nextSave = now() + 5000;
+        if (exiting)
+            cacheFailed = !storage.saveCache(real);
+        else
+            savingCache = std::async(std::launch::async, [this, snapshot = real] {
+                return storage.saveCache(snapshot);
+            });
+    }
     bool openProfile(const wstring &dir) {
         profile::Options o;
         if (!storage.open(dir, o, demo, real))
             return false;
+        haveCache = !real.hosts.empty() && storage.loadCache(real);
+        if (haveCache)
+            cacheDirty = true; // Rewrite only the matching hosts and unexpired events.
         proposed = prefs = o.prefs;
         live = o.live;
         compact = o.compact;
@@ -100,6 +123,8 @@ struct App : Canvas {
 #else
         storage.unsaved = !storage.save(options, demo, real);
 #endif
+        if (haveCache && !storage.unsaved)
+            cacheDirty = true;
         repaint();
     }
     void toggleAlerts() {
@@ -109,6 +134,27 @@ struct App : Canvas {
         repaint();
     }
     Page page = Dashboard;
+    int reportId = 0;
+    void showReport(int id) {
+        if (page != Security)
+            go(Security);
+        else
+            close();
+        reportId = id;
+    }
+    void checkSecurity() {
+        if (!live) {
+            refresh(reportId);
+            return;
+        }
+        bool queued = false;
+        for (auto &h : real.hosts)
+            if ((!reportId || h.id == reportId) && !h.busy && !h.paused) {
+                h.checked = 0;
+                queued = true;
+            }
+        toast(queued ? L"Security checks queued" : L"No available servers to check");
+    }
     Overlay overlay = Closed;
     int selected = 0, groupId = 0, filter = 0, scroll = 0, limit = 0, detailScroll = 0, detailLimit = 0,
         section = 0;
@@ -142,6 +188,7 @@ struct App : Canvas {
     bool verifying = false, discard = false;
     Tick tick = 0;
     ~App() {
+        flushCache(true);
         if (cancel)
             *cancel = true;
 #ifdef _WIN32
@@ -217,6 +264,7 @@ struct App : Canvas {
     }
     void go(Page p, int g = 0) {
         page = p;
+        reportId = 0;
         groupId = g;
         scroll = 0;
         sort = -1;
@@ -468,6 +516,10 @@ struct App : Canvas {
     void update() {
         Tick t = now();
         if (t / 1000 != tick / 1000) {
+            Tick current = wallNow();
+            for (auto &h : real.hosts)
+                if (h.expireEvents(current))
+                    cacheDirty = true;
             tray.sync(fleet());
 #ifdef _WIN32
             if (window && IsWindowVisible(window))
@@ -475,11 +527,12 @@ struct App : Canvas {
                 repaint();
         }
         tick = t;
+        flushCache();
         if (refreshAt && t >= refreshAt) {
             refreshAt = 0;
             for (auto &h : demo.hosts)
                 if (h.busy) {
-                    h.checked = t;
+                    h.checked = wallNow();
                     h.sample();
                     h.busy = false;
                 }
@@ -516,6 +569,8 @@ struct App : Canvas {
                     h.name = target->name;
                     h.groups = target->groups;
                     *target = h;
+                    haveCache = cacheDirty = true;
+                    flushCache();
                     tray.sync(real);
                     if (tray.enabled && !message.empty())
                         tray.balloon(L"COSMOS · " + h.name, message);
@@ -530,16 +585,17 @@ struct App : Canvas {
             runJob(draft, monitor::Task::Verify);
             return;
         }
+        Tick current = wallNow();
         for (auto which : {monitor::Task::Poll, monitor::Task::Packages})
             for (auto &h : real.hosts) {
                 if (h.paused || h.busy)
                     continue;
                 if (which == monitor::Task::Poll) {
-                    if (h.checked && t - h.checked < 1000ULL * prefs.seconds)
+                    if (!prefs.servicesDue(h.checked, current))
                         continue;
                     if (h.state == State::Access && h.checked)
                         continue;
-                } else if (!h.online() || !prefs.updatesDue(h.packageAttempt, t))
+                } else if (!h.online() || !prefs.updatesDue(h.packageAttempt, current))
                     continue;
                 h.busy = true;
                 runJob(h, which);
@@ -675,6 +731,10 @@ struct App : Canvas {
     void list(float top);
     void settings();
     void inspector();
+    void securityPanel(const Host &h, float y);
+    void securityFleet();
+    void securityReport(const Host &h);
+    void activityChart(const Host &h, RegionF area);
     void trayOptions();
     void transferPanel();
     void dialog();

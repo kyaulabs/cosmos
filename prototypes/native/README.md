@@ -28,7 +28,8 @@ On Windows, COSMOS saves both inventories separately in `%LOCALAPPDATA%\COSMOS\p
 
 - Click **Save settings** to apply the MSYS2 folder, shell and check interval. Appearance, workspace and alert changes save as you make them.
 - Server edits, service lists, group assignments, group icons and pauses persist. Switching to Demo stops live checks. Leaving **Live SSH** selected resumes checks for unpaused servers at the next launch.
-- COSMOS keeps check results and history in memory. It leaves credentials, private keys and trust decisions with your SSH environment.
+- COSMOS saves the last service states, package results, recent check history and their timestamps in an encrypted file named `observations.cosmos` beside the profile. Treat both files as private. Credentials, keys and trust decisions stay with SSH.
+- The service and update schedules resume independently from each server’s last check. Time spent closed counts toward each interval. Missing or unreadable results trigger new checks for unpaused servers in Live SSH. To discard cached results, exit COSMOS from the tray and remove only `observations.cosmos`.
 
 On Windows, if saving fails, retry after checking disk space and folder permissions. Cancel leaves the latest changes in memory. If COSMOS cannot read the profile, it warns you, opens Demo and preserves the file. To start over, exit from the tray and move the file to a private backup location before reopening COSMOS. Version 0.0.1 had no profile to migrate.
 
@@ -42,9 +43,11 @@ On Windows, if saving fails, retry after checking disk space and folder permissi
 
 Install `pacman-contrib` on each Arch server. `checkupdates` uses a separate pacman database. COSMOS detects `paru`, then `yay`, on the server. The **AUR helper** field shows the detected name. Enter either name to override it, `none` to skip AUR checks or clear it to detect again. The helper queries the AUR from the server and can disclose installed foreign package names to that service. Results carry an **AUR** tag. If the helper fails, the server panel shows a warning and retains valid official updates. COSMOS never installs updates.
 
-Open [SSH activity](preview/ssh-activity.png) on a server to see up to 200 recent failed login, invalid user and attempt limit events. Each row shows UTC time, event type and source IP. One connection can produce several events. These entries alone cannot establish a break-in. COSMOS queries the last 24 hours of the system journal during service checks. The SSH account needs journal access, for example through `systemd-journal`. No usernames or full messages are returned. Summaries stay in memory.
+Open [SSH activity](preview/ssh-activity.png) on a server to see up to 200 recent failed login, invalid user and attempt limit events. Each row shows UTC time, event type and source IP. One connection can produce several events. These entries alone cannot establish a break-in. COSMOS queries the last 24 hours of the system journal during service checks. The SSH account needs journal access, for example through `systemd-journal`. No usernames or full messages are returned. COSMOS encrypts these summaries locally and removes events older than 24 hours when running or next opened. Server exports exclude them.
 
 When editing a server, **Save changes** keeps its history and pause state. User, port, WireGuard IP and service changes apply on the next check. Only changing **Hostname, IP or SSH alias** switches the button back to **Test SSH & save**. A failed test leaves the saved server unchanged.
+
+Overview and Servers list Remote before Local, then Bare metal before Virtual machines within each location. Each set sorts A–Z by display name. Servers missing a group in either category sort last in that category. Click a column heading to override this order. Leaving the view resets the sort.
 
 Click a column heading in [Services](preview/services.png) or [Updates](preview/updates.png) to sort. Click again to reverse the order. **Checked** starts with the most recent result. Version numbers sort by numeric parts, so 1.9 comes before 1.10.
 
@@ -88,6 +91,17 @@ Use **Ctrl+F** to search, **Ctrl+N** to add a server, **F5** to request checks, 
 
 [Server details](preview/server.png) · [Services](preview/services.png) · [Packages](preview/updates.png) · [Live mode](preview/live.png) · [Smaller window](preview/compact.png)
 
+## Security
+
+Open [Security](preview/security.png) to compare servers. Filter by **Needs review** or **Incomplete**, then select a row to see its [report](preview/security-report.png). The [Security tab](preview/security-panel.png) in the server panel opens the same report. Select the chart to review SSH activity. Totals use the available results from online servers. Missing access shows **Unverified**. Offline and paused reports label their last results as stale.
+
+The eight checks run over the same connection as service checks, every 5 minutes by default. **Check now** on Security refreshes the fleet or the selected report without resetting the package schedule. All checks use the regular SSH account.
+
+- Review failed systemd units and readable `.pacnew` files under `/etc`. The file count can be a lower bound when directories are inaccessible. A failed search with no matches stays unverified.
+- The kernel comparison checks `kernel.dmesg_restrict=1`, `kernel.kptr_restrict=2`, `fs.protected_regular=2`, `fs.protected_fifos=2`, `fs.suid_dumpable=0`, `kernel.unprivileged_bpf_disabled=1` and `net.ipv4.tcp_syncookies=1`. A mismatch calls for review against the host’s intended policy.
+- Check AppArmor kernel enablement and service state, auditd activity and system clock synchronization. Review the filesystem holding `/var/log` at 90% usage or higher.
+- The firewall check reports the nftables loader result. It cannot verify current rules or packet filtering.
+
 ## Build and test
 
 For Linux, see [Build and test on Arch](../../docs/wayland.md#build-and-test). For Windows, use Visual Studio 2022 C++ Build Tools with the x64 toolchain and a Windows SDK. From PowerShell in this folder, run the following commands.
@@ -103,5 +117,7 @@ The release build uses C++20 and [MSVC static linking with /MT](https://learn.mi
 The normal tests use synthetic fixtures, temporary profiles and a hidden Win32 window. Two extra tests are opt-in. Run `.\build\ui.exe --tray` to briefly register the icon with Explorer and request a Windows test notification. Run `.\build\checks.exe <trusted-ssh-alias>` with a real alias to perform a fish-based SSH test, a systemd query and an Arch repository check. The latter uses the default MSYS2 root.
 
 Both executables include [Selawik 1.01](https://github.com/microsoft/Selawik/releases/tag/1.01) Regular and Semibold and [DM Mono](https://fonts.google.com/specimen/DM+Mono) Regular ([Latin WOFF2](https://fonts.gstatic.com/s/dmmono/v16/aFTU7PB1QTsUX8KYthqQBA.woff2)). These three files total 44,348 bytes. DirectWrite and FreeType unpack them in memory. Keep the embedded [Selawik](art/fonts/selawik-LICENSE.txt) and [DM Mono](art/fonts/dmmono-OFL.txt) licenses with the fonts.
+
+If you have Operator Mono, put `OperatorMono-MediumItalic.otf` and `OperatorMono-BoldItalic.otf` in `%LOCALAPPDATA%\COSMOS\fonts` on Windows or `$XDG_CONFIG_HOME/cosmos/fonts` on Linux (default `~/.config/cosmos/fonts`). Restart COSMOS. Medium Italic displays technical values. Bold Italic highlights the connected address and available package versions. Both use standard ligatures and contextual alternates. COSMOS falls back to embedded DM Mono if either face is missing. Personal font files stay on the desktop.
 
 The original project artwork is unchanged. `art/wordmark.png` is a build-time rasterization of `art/COSMOS.svg` with `rsvg-convert --width 900 --output art/wordmark.png art/COSMOS.svg`. The Windows resource compiler embeds it and `art/blackhole-color.ico`.

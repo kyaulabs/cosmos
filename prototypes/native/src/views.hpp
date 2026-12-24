@@ -120,7 +120,7 @@ inline void App::sidebar() {
     };
     float step = H < 800 ? 43.f : 47.f;
     float start = H < 800 ? 82.f : 100.f;
-    float gy = start + step * 4 + 70;
+    float gy = start + step * 5 + 70;
     int groupCount = int(fleet().groups.size()) + 1;
     float gstep = min(44.f, (H - gy - 85) / groupCount);
     float bottom = gy + gstep * groupCount;
@@ -138,6 +138,7 @@ inline void App::sidebar() {
     nav(start + step, Server, L"Servers", page == Inventory && !groupId, muted, [this] { go(Inventory); });
     nav(start + step * 2, Pulse, L"Services", page == Services, muted, [this] { go(Services); });
     nav(start + step * 3, Box, L"Updates", page == Updates, muted, [this] { go(Updates); }, packageCount);
+    nav(start + step * 4, Shield, L"Security", page == Security, muted, [this] { go(Security); });
     line(22, gy - 52.5f, railW - 22, gy - 52.5f, border);
     text(L"SERVER GROUPS", 26, gy - 40, 146, 30, 11.5f, faint, 600);
     auto r = at(railW - 53, gy - 40, 32, 30);
@@ -166,7 +167,8 @@ inline void App::sidebar() {
 inline wstring age(Tick t) {
     if (!t)
         return L"Pending";
-    auto sec = (now() - t) / 1000;
+    Tick current = wallNow();
+    auto sec = current > t ? (current - t) / 1000 : 0;
     if (sec < 5)
         return L"Just now";
     if (sec < 60)
@@ -177,7 +179,7 @@ inline wstring age(Tick t) {
 }
 inline void App::header() {
     float x = railW + margin, end = W - margin;
-    wstring title[] = {L"Overview", L"Servers", L"Services", L"Updates", L"Settings"};
+    wstring title[] = {L"Overview", L"Servers", L"Services", L"Updates", L"Settings", L"Security"};
     if (groupId)
         title[Inventory] = groupId == wireguardGroup ? L"WireGuard" : fleet().group(groupId)->name;
     float y = H < 800 ? 48.f : 58.f;
@@ -200,12 +202,18 @@ inline void App::header() {
         action(end - 128, y, 128, L"Edit group", Edit, [this] { groupForm(true); }, 0, 40);
         end -= 140;
     }
-    action(end - 40, y, 40, L"", Refresh, [this] { refresh(); }, 0, 40);
+    if (page == Security) {
+        action(end - 150, y, 150, L"Check now", Refresh, [this] { checkSecurity(); }, 1, 40);
+        end -= 160;
+    } else
+        action(end - 40, y, 40, L"", Refresh, [this] { refresh(); }, 0, 40);
     if (groupId || end - badgeX < 360)
         return;
     Tick last = 0;
     bool checking = false;
     for (auto &h : fleet().hosts) {
+        if (reportId && reportId != h.id)
+            continue;
         last = max(last, h.checked);
         checking |= h.busy;
     }
@@ -347,7 +355,30 @@ inline void App::list(float top) {
                     rows.push_back({&h, i});
             }
     }
-    if (sort >= 0)
+    if (hosts && sort < 0) {
+        // Resolve by name so recreated groups work even when their numeric IDs change.
+        int remote = 0, local = 0, metal = 0, vm = 0;
+        for (auto &group : fleet().groups) {
+            auto name = lower(group.name);
+            if (name == L"remote")
+                remote = group.id;
+            else if (name == L"local")
+                local = group.id;
+            else if (name == L"bare metal" || name == L"baremetal")
+                metal = group.id;
+            else if (name == L"virtual machines" || name == L"vm")
+                vm = group.id;
+        }
+        auto rank = [&](const Host &h) {
+            int location = h.inGroup(remote) ? 0 : h.inGroup(local) ? 1 : 2;
+            int hardware = h.inGroup(metal) ? 0 : h.inGroup(vm) ? 1 : 2;
+            return location * 3 + hardware;
+        };
+        std::stable_sort(rows.begin(), rows.end(), [&](Row a, Row b) {
+            int left = rank(*a.h), right = rank(*b.h);
+            return left != right ? left < right : lower(a.h->name) < lower(b.h->name);
+        });
+    } else if (sort >= 0)
         std::stable_sort(rows.begin(), rows.end(), [&](Row a, Row b) {
             if (reverse)
                 std::swap(a, b);
@@ -484,9 +515,9 @@ inline void App::list(float top) {
             float tx = col(0) + 46, tw = .211f * u - 51;
             text(h.name, tx, m - (dual ? 29 : 21), tw, 22, 15, white, 600);
             text(h.address, tx, m + (dual ? -8 : 1), tw, 19, 12.3f,
-                 h.addressTint(false), 400, Start, true);
+                 h.addressTint(false), h.online() && !h.onWireguard() ? 600 : 400, Start, true);
             if (dual)
-                text(h.wireguard, tx, m + 10, tw, 18, 12, h.addressTint(true), 400, Start, true);
+                text(h.wireguard, tx, m + 10, tw, 18, 12, h.addressTint(true), h.onWireguard() ? 600 : 400, Start, true);
             float a = col(.211f);
             Color c = h.tint();
             if (h.onWireguard() && !h.busy)
@@ -569,7 +600,7 @@ inline void App::list(float top) {
                 icon(Box, col(0) + 9, m, 17, purple);
                 packageLabel(p, col(0) + 27, m, .258f * u - 32);
                 text(p.from, col(.47f), m - 13, .197f * u - 6, 26, 13, muted, 400, Start, true);
-                text(p.to, col(.667f), m - 13, .193f * u - 6, 26, 13, mint, 400, Start, true);
+                text(p.to, col(.667f), m - 13, .193f * u - 6, 26, 13, mint, 600, Start, true);
             }
             text(age(page == Services ? h.lastGood : h.lastPackages), col(.86f), m - 13, .14f * u - 23, 26,
                  13, muted);
