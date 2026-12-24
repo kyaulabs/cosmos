@@ -30,7 +30,7 @@ The [default view](../prototypes/native/preview/overview.png) gives each server 
 | --- | --- | --- |
 | Overview | Can I leave the fleet alone? | Compare counts, status, service ratios and the last 36 checks. Select an issue count to narrow the list. |
 | Servers | Which machines belong together? | Filter by a group, search by host or unit, sort and inspect. |
-| [Details](../prototypes/native/preview/server.png) | Is the machine unreachable, or did a unit fail? | Compare SSH state, last success, running kernel, services and package versions in one drawer. |
+| [Details](../prototypes/native/preview/server.png) | Is the machine unreachable, or did a unit fail? | Show the same group and operating system icons as the list. Compare SSH state, last success, running kernel, services and package versions in one drawer. |
 | [Security](../prototypes/native/preview/security.png) | What needs review across the fleet? | Select a server to open its report. Compare protection checks and inspect recent SSH activity. |
 | [Services](../prototypes/native/preview/services.png) | Where is a specific unit unhealthy? | Search for nginx, then filter by issues. Verify that uninstalled optional units stay separate. |
 | [Updates](../prototypes/native/preview/updates.png) | Which installed versions have upgrades? | Search for a package across machines and inspect the destination version. |
@@ -100,7 +100,7 @@ Use the original icon with a dark-edged disc in the lower-right corner. Select a
 2. **Yellow** covers access and collector problems, inactive or failed services, or pending package updates if enabled.
 3. **Clear** keeps the original icon when no alerts are active. The tooltip distinguishes zero servers, paused servers and an online fleet.
 
-On Windows, click the icon or a notification to open COSMOS. Right-click for Open, Check now, Notifications, Test notification or Exit. Close and Minimize hide the window while monitoring continues. Opening a second copy restores the first window. Restore the tray registration after Explorer restarts. If Windows cannot register an icon, leave the ordinary window controls usable.
+On Windows and Plasma, click the tray icon to show or hide the window. Windows notification clicks always open COSMOS. Right-click for Open, Check now, Notifications, Test notification or Exit. Close and Minimize hide the window while monitoring continues. Opening a second copy restores the first window. Restore the tray registration after Explorer restarts. If Windows cannot register an icon, leave the ordinary window controls usable.
 
 Live notifications compare successive observations. A server becoming unreachable, a change in access, a failed unit, recovery or a higher package count after the baseline can trigger an alert. A steady problem keeps its badge without repeated banners. Muting leaves visual indicators active. Demo data drives the badge for review without emitting incident alerts. The first hide can display a local tray reminder.
 

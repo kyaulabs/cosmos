@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.12
+
+Click the COSMOS tray icon to show the window. Click again to hide it. Monitoring continues on Windows and Plasma.
+
+- Use **Open COSMOS** from the tray menu to keep the window open. Launching COSMOS again or clicking a Windows notification also opens it.
+- See the same colored group icons and Arch Linux logo in the server list and the [server details](https://github.com/kyaulabs/cosmos/blob/v0.0.12/prototypes/native/preview/server.png). Longer group lists wrap onto extra lines.
+
+Quit COSMOS from the tray before upgrading. Your saved profiles, schedules and check history carry over from v0.0.11.
+
+### 0.0.12 commits
+
+- 🖥️ **Desktop** — Toggle the tray window and match server detail icons ([88ec706](https://github.com/kyaulabs/cosmos/commit/88ec7065dc4874e8ceb3ccdb8139948903015956))
+
 ## 0.0.11
 
 Organize servers into [profiles](https://github.com/kyaulabs/cosmos/blob/v0.0.11/prototypes/native/preview/profiles.png) on Windows and Plasma. Your Live SSH servers move to **Default**. Switch profiles beside the page title or create a new one.

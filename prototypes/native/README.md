@@ -12,7 +12,7 @@ Choose a [release](https://github.com/kyaulabs/cosmos/releases) for Windows, Arc
 
 Run `dist\COSMOS.exe` after [building the prototype](#build-and-test) on x64 Windows. The executable contains the artwork and all application code. It needs no installer, web view, .NET installation or additional VC++ redistributable. Live checks use your own MSYS2 installation.
 
-Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on the tray menu to stop it. Your saved changes survive exit. On Windows, launching a second copy restores the first window. On Linux, use the tray to reopen it.
+Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on the tray menu to stop it. Your saved changes survive exit. Click the tray icon to show or hide the window. Launching another copy opens the existing window.
 
 1. Open **nebula** to see a failed service on a reachable host. Compare **umbra** to see an offline server. Choose **Updates** in the details panel to review installed and available versions.
 2. Try the **Service issues** card, search for a service, or select a group. Use **+** beside Server groups to create an icon group. Select the group and choose **Edit group** to rename or remove it. Assign a server to multiple groups from its editor.
@@ -83,7 +83,7 @@ A purple spiral followed by **Connected** means the last check succeeded on the 
 
 Hover over the tray icon to see the [status card](preview/tray-card.png). It shows online servers out of the total, issues and available updates. The header shows offline and paused counts when present. Paused servers stay in the total but contribute no issues or updates. The card contains no server names or addresses.
 
-The bottom-right badge reflects the selected workspace. Red takes priority over yellow. Left-click to reopen COSMOS. Right-click for Check now, Notifications, Test notification and Exit. The [Windows menu](preview/tray-menu.png) uses COSMOS colors and rounded corners unless Windows high contrast is on. **Check now** is unavailable while verifying a server or when every server is paused or busy. Muting alerts leaves the badge active. Desktop notification preferences and Do Not Disturb can suppress banners.
+The bottom-right badge covers the selected profile and any profiles monitored in the background. Red takes priority over yellow. Right-click for Open COSMOS, Check now, Notifications, Test notification and Exit. **Open COSMOS** always shows the window. The [Windows menu](preview/tray-menu.png) uses COSMOS colors and rounded corners unless Windows high contrast is on. **Check now** is unavailable while verifying a server or when every server is paused or busy. Muting alerts leaves the badge active. Desktop notification preferences and Do Not Disturb can suppress banners.
 
 | Badge | Meaning |
 | --- | --- |
