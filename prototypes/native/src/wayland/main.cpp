@@ -224,7 +224,7 @@ struct Window {
                                                      [](void *p, auto *) { self(p).control(2); }};
         xdg_toplevel_add_listener(top, &callbacks, this);
         xdg_toplevel_set_title(top, "COSMOS");
-        xdg_toplevel_set_app_id(top, "org.cosmos.Monitor");
+        xdg_toplevel_set_app_id(top, desktop::appId);
         xdg_toplevel_set_min_size(top, 940, 600);
         if (icons) {
             icon.allocate(shm, 64, 64);
@@ -535,7 +535,7 @@ struct Window {
                 return 0;
             if (!app.openProfile(profile::directory()) && app.storage.inUse)
                 throw std::runtime_error("The local COSMOS profile is already open.");
-            app.tray.sync(app.fleet(), app.live, true);
+            app.tray.sync(app.fleet(), true);
         }
         show();
         auto deadline = now() + 10000;
@@ -586,6 +586,13 @@ int main(int argc, char **argv) {
         App app;
         app.init();
         std::string argument = argc == 2 ? argv[1] : "";
+        if (argument == "--install-desktop" || argument == "--remove-desktop") {
+            if (auto error = desktop::configure(argument == "--remove-desktop")) {
+                fprintf(stderr, "COSMOS: %s\n", error);
+                return 1;
+            }
+            return 0;
+        }
         if (argc > 2 ||
             (argc == 2 && argument != "--preview" && argument != "--smoke" && argument != "--version"))
             return 1;

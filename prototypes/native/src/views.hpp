@@ -34,12 +34,8 @@ inline void App::input(int i, float x, float y, float w, wstring hint, bool sear
     float ww = w - extra - (search ? 32 : 12);
 #ifdef _WIN32
     if (!blocking && window && !verifying) {
-        if (!in.h) {
-            in.h = CreateWindowExW(0, L"EDIT", in.value.c_str(), WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0,
-                                   0, 1, 1, window, (HMENU)(INT_PTR)(500 + i), GetModuleHandleW(nullptr),
-                                   nullptr);
-            SendMessageW(in.h, EM_SETLIMITTEXT, i == 5 ? 2000 : 512, 0);
-        }
+        if (!editHandle(i))
+            return;
         if (in.value.empty() && !focused) {
             ShowWindow(in.h, SW_HIDE);
         } else {
@@ -56,12 +52,7 @@ inline void App::input(int i, float x, float y, float w, wstring hint, bool sear
             ShowWindow(in.h, SW_SHOWNOACTIVATE);
         }
         in.visible = true;
-        hit(r, [this, i] {
-            auto hwnd = inputs[i].h;
-            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            SetFocus(hwnd);
-            SendMessageW(hwnd, EM_SETSEL, 0, -1);
-        });
+        hit(r, [this, i] { edit(i); });
         if (!capture)
             hits.back().edit = in.h;
     }

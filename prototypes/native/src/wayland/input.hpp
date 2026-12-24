@@ -103,13 +103,15 @@ inline void App::key(uint32_t key, bool control, bool shift, const wstring &char
             return;
     } else
         return;
-    size_t limit = editing == 5 ? 2000 : 512;
+    size_t limit = editing == 6 ? 4095 : editing == 5 ? 2000 : 512;
     if (s.size() - (last - first) + insert.size() > limit)
         return;
     s.replace(first, last - first, insert);
     caret = anchor = first + insert.size();
     if (editing == 0)
         scroll = 0;
+    if (editing == 6)
+        pathInfo.clear();
     problem.clear();
 }
 

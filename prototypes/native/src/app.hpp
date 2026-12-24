@@ -44,7 +44,7 @@ struct App : Canvas {
         repaint();
     }
     void hideToTray() {
-        tray.sync(fleet(), live, true);
+        tray.sync(fleet(), true);
         if (!tray.installed) {
             ShowWindow(window, SW_MINIMIZE);
             return;
@@ -103,7 +103,7 @@ struct App : Canvas {
     void toggleAlerts() {
         tray.enabled = !tray.enabled;
         persist();
-        tray.sync(fleet(), live);
+        tray.sync(fleet());
         repaint();
     }
     Page page = Dashboard;
@@ -236,6 +236,8 @@ struct App : Canvas {
         setInput(3, draft.user);
         setInput(4, draft.port);
         setInput(5, join(draft.watch));
+        if (!id && !capture)
+            edit(1);
     }
     void groupForm(bool edit) {
         if (!edit && (fleet().groups.size() >= 8 || fleet().nextGroup >= profile::maxId)) {
@@ -379,7 +381,7 @@ struct App : Canvas {
     void update() {
         Tick t = now();
         if (t / 1000 != tick / 1000) {
-            tray.sync(fleet(), live);
+            tray.sync(fleet());
 #ifdef _WIN32
             if (window && IsWindowVisible(window))
 #endif
@@ -446,7 +448,7 @@ struct App : Canvas {
                     // A group can be deleted while a sample is in flight.
                     h.groups = target->groups;
                     *target = h;
-                    tray.sync(real, true);
+                    tray.sync(real);
                     if (tray.enabled && !message.empty())
                         tray.balloon(L"COSMOS · " + h.name, message);
                 }
@@ -495,15 +497,20 @@ struct App : Canvas {
     }
 #endif
     void checkPath(bool save) {
-#ifdef _WIN32
         proposed.root = trim(inputs[6].value);
         okPath = toolsReady(proposed);
+#ifdef _WIN32
         pathInfo = okPath ? L"Found ssh.exe and the selected shell."
                           : L"Choose a local MSYS2 folder containing SSH and the selected shell.";
 #else
-        okPath = toolsReady(proposed);
-        pathInfo = okPath ? L"OpenSSH and the selected login shell are available."
-                          : L"Install openssh and the selected shell before using Live SSH.";
+        if (!localRoot(proposed.root))
+            pathInfo = L"Enter the absolute path to the SSH executable.";
+        else if (!executableFile(proposed.root))
+            pathInfo = L"Choose an existing executable file for SSH.";
+        else if (!okPath)
+            pathInfo = L"The selected login shell is unavailable.";
+        else
+            pathInfo = L"SSH executable and login shell found. Test access when adding a server.";
 #endif
         if (save && okPath) {
             if (live)
@@ -551,6 +558,25 @@ struct App : Canvas {
     void dialog();
     void render();
 #ifdef _WIN32
+    // The first keystroke can arrive before the new dialog has painted.
+    HWND editHandle(int index) {
+        auto &in = inputs[index];
+        if (!in.h && window) {
+            in.h = CreateWindowExW(0, L"EDIT", in.value.c_str(), WS_CHILD | ES_AUTOHSCROLL | WS_TABSTOP, 0,
+                                   0, 1, 1, window, (HMENU)(INT_PTR)(500 + index),
+                                   GetModuleHandleW(nullptr), nullptr);
+            if (in.h)
+                SendMessageW(in.h, EM_SETLIMITTEXT, index == 5 ? 2000 : 512, 0);
+        }
+        return in.h;
+    }
+    void edit(int index) {
+        if (auto hwnd = editHandle(index)) {
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            SetFocus(hwnd);
+            SendMessageW(hwnd, EM_SETSEL, 0, -1);
+        }
+    }
     void paint();
     void preview(const wchar_t *filename, int width = 1440, int height = 920);
     void key(WPARAM code);

@@ -1,8 +1,21 @@
 #pragma once
 #include "panels.hpp"
+#ifdef _WIN32
+static void previewTrayCard(const TraySummary &summary);
+#endif
 
 // Always start with a fresh, disconnected demo. Never load a local profile.
 inline void previews(App &app) {
+    Fleet fixture;
+    Host sample;
+    sample.state = State::Online;
+    sample.units.push_back({L"nginx", L"loaded", L"failed", L"failed"});
+    sample.lastPackages = 1;
+    sample.packages.resize(144);
+    fixture.hosts.push_back(sample);
+    sample.paused = true;
+    fixture.hosts.push_back(sample);
+    previewTrayCard(TraySummary(fixture, true));
     app.preview(L"preview/overview.png");
     app.preview(L"preview/compact.png", 1140, 730);
     app.plain = app.compact = true;

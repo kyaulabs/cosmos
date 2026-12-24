@@ -42,8 +42,16 @@ int main(int argc, char **argv) {
         assert(app.page == Inventory);
         click(app.W - 58, 75);
         assert(app.overlay == ServerForm);
-        click(app.W / 2 - 218, app.H / 2 - 143);
-        type(1, L"example");
+        if (!app.inputs[1].h || GetFocus() != app.inputs[1].h) {
+            fputs("Add server did not focus Display name.\n", stderr);
+            return 1;
+        }
+        for (auto ch : wstring(L"example"))
+            SendMessageW(GetFocus(), WM_CHAR, ch, 0);
+        assert(app.inputs[1].value == L"example");
+        app.key(VK_TAB);
+        render();
+        assert(GetFocus() == app.inputs[2].h);
         type(2, L"example.invalid");
         type(5, L"sshd, docker.service");
         click(app.W / 2 - 240, app.H / 2 + 37);
@@ -161,7 +169,37 @@ int main(int argc, char **argv) {
         assert(app.overlay == Workspace);
         click(app.W / 2 + 163, app.H / 2 + 102);
         assert(app.live && app.fleet().hosts.empty());
+        Fleet fixture;
+        Host sample;
+        sample.state = State::Online;
+        sample.units.push_back({L"nginx", L"loaded", L"failed", L"failed"});
+        sample.lastPackages = 1;
+        sample.packages.resize(144);
+        fixture.hosts.push_back(sample);
+        if (TraySummary(fixture, true).tip() != L"COSMOS\nOnline: 1/1\nIssue: 1\nUpdates: 144") {
+            fputs("Unexpected Windows tray tooltip.\n", stderr);
+            return 1;
+        }
+        sample.paused = true;
+        fixture.hosts.push_back(sample);
+        assert(TraySummary(fixture, false).tip() ==
+               L"COSMOS\nOnline: 1/2 (1 paused)\nIssue: 1\nUpdates: 144");
         auto fleet = examples();
+        SendMessageW(hwnd, Tray::event, MAKELPARAM(80, 60), NIN_POPUPOPEN);
+        auto card = app.tray.hover.window;
+        assert(card && IsWindowVisible(card) && GetForegroundWindow() != card);
+        auto styles = GetWindowLongPtrW(card, GWL_EXSTYLE);
+        assert((styles & WS_EX_NOACTIVATE) && (styles & WS_EX_TRANSPARENT) && (styles & WS_EX_LAYERED));
+        RECT bounds{};
+        assert(GetWindowRect(card, &bounds));
+        assert(bounds.right - bounds.left == MulDiv(TrayCard::width, GetDpiForWindow(card), 96));
+        SendMessageW(hwnd, Tray::event, 0, NIN_POPUPCLOSE);
+        assert(!app.tray.hover.window && !IsWindow(card));
+        RECT work{-1600, 30, 0, 1080};
+        auto point = TrayPopup::position({-24, 0, 0, 30}, work, {336, 165}, 8);
+        assert(point.x == -336 && point.y == 38);
+        point = TrayPopup::position({-1600, 1080, -1576, 1104}, work, {336, 165}, 8);
+        assert(point.x == -1600 && point.y == 907);
         assert(TraySummary(fleet, true).badge == Badge::Offline);
         auto &down = *fleet.get(6);
         auto up = down;
@@ -207,15 +245,15 @@ int main(int argc, char **argv) {
             auto &tray = app.tray;
             tray.owner = hwnd;
             tray.hinted = true;
-            tray.sync(app.demo, false, true);
+            tray.sync(app.demo, true);
             if (!tray.installed) {
                 puts("Explorer tray unavailable.");
                 return 2;
             }
             assert(tray.shown == Badge::Offline);
-            tray.sync(fleet, false);
+            tray.sync(fleet);
             assert(tray.shown == Badge::Attention);
-            tray.sync(app.real, true);
+            tray.sync(app.real);
             assert(tray.shown == Badge::Clear);
             SendMessageW(hwnd, WM_CLOSE, 0, 0);
             assert(IsWindow(hwnd) && !IsWindowVisible(hwnd) && tray.installed);

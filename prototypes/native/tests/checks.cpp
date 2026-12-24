@@ -5,7 +5,7 @@ using namespace monitor;
 #ifdef _WIN32
 int wmain(int argc, wchar_t **argv) {
 #else
-int main() {
+int main(int argc, char **argv) {
 #endif
     Host h;
     h.name = L"test";
@@ -67,6 +67,17 @@ int main() {
                 return 1;
             }
         }
+    }
+#else
+    // Optional read-only probe for a trusted SSH alias. Report no target or server data.
+    if (argc == 2) {
+        h.address = wide(argv[1]);
+        auto response = run(Prefs{}, h, Task::Verify, nullptr);
+        if (!parse(h, Task::Verify, response)) {
+            fputs("SSH verification failed.\n", stderr);
+            return 1;
+        }
+        puts("SSH verification passed.");
     }
 #endif
 }

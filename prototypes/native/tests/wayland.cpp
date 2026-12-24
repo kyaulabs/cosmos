@@ -1,6 +1,40 @@
 #define COSMOS_TEST
 #include "../src/wayland/main.cpp"
 #include <cassert>
+#include <sys/socket.h>
+#include <sys/un.h>
+
+static void checkAgent(const std::string &dir) {
+    // Simulate gpgconf and an existing socket without accessing a key or a live agent.
+    auto helper = dir + "/mock-gpgconf";
+    auto out = fopen(helper.c_str(), "wx");
+    assert(out);
+    fputs(R"(#!/bin/sh
+test "$1" = --list-dirs && test "$2" = agent-ssh-socket || exit 1
+printf '%s/agent.sock\n' "${0%/*}"
+)",
+          out);
+    assert(!fclose(out) && !chmod(helper.c_str(), 0700));
+    auto path = dir + "/agent.sock";
+    sockaddr_un addr{};
+    addr.sun_family = AF_UNIX;
+    assert(path.size() < sizeof(addr.sun_path));
+    strcpy(addr.sun_path, path.c_str());
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    assert(fd >= 0 && !bind(fd, reinterpret_cast<sockaddr *>(&addr), sizeof(addr)));
+    for (bool fish : {false, true}) {
+        auto invocation = monitor::loginCommand(Prefs{L"/bin/printenv", fish}, helper);
+        invocation.push_back("SSH_AUTH_SOCK");
+        invocation.insert(invocation.begin(), {"/usr/bin/env", "-u", "SSH_AUTH_SOCK"});
+        auto result = monitor::execute(invocation, 4000, nullptr);
+        assert(!result.code && trim(result.output).ends_with(wide(path)));
+        invocation.insert(invocation.begin() + 3, "SSH_AUTH_SOCK=existing-selection");
+        result = monitor::execute(invocation, 4000, nullptr);
+        assert(!result.code && trim(result.output).ends_with(L"existing-selection"));
+    }
+    close(fd);
+    assert(!unlink(path.c_str()) && !unlink(helper.c_str()));
+}
 
 static void checkBus() {
     // dbus-run-session supplies a private bus. Never contact a desktop notification service.
@@ -20,10 +54,16 @@ static void checkBus() {
                                          SD_BUS_VTABLE_END};
     assert(sd_bus_add_object_vtable(watch, nullptr, "/StatusNotifierWatcher", Tray::watcher, mock,
                                     nullptr) >= 0);
+    setenv("XDG_CURRENT_DESKTOP", "KDE", 1);
+    Tray plasma;
+    plasma.sync(examples());
+    assert(plasma.tooltip.starts_with("<img "));
+    assert(plasma.tooltip.find("data:image/png;base64,iVBOR") != std::string::npos);
+    setenv("XDG_CURRENT_DESKTOP", "other", 1);
     Tray tray;
     int triggered = 0;
     tray.action = [&](int id) { triggered = id; };
-    tray.sync(examples(), false, true);
+    tray.sync(examples(), true);
     assert(tray.shown == Badge::Offline && tray.connect() && tray.bus);
     auto drain = [&] {
         while (sd_bus_process(watch, nullptr) > 0) {
@@ -47,8 +87,61 @@ static void checkBus() {
     };
     std::string dest = "org.cosmos.Monitor";
     assert(request({"get-property", dest, Tray::path, Tray::item, "IconPixmap"}).starts_with(L"a(iiay) 5"));
-    assert(request({"get-property", dest, Tray::path, Tray::item, "ToolTip"}).find(L"COSMOS") !=
-           wstring::npos);
+    auto checkTip = [&](const std::string &body) {
+        assert(tray.tooltip == body);
+        auto value = request({"get-property", dest, Tray::path, Tray::item, "ToolTip"});
+        assert(value.find(L"\"COSMOS\" \"Online: ") != wstring::npos);
+        assert(value.find(L"COSMOS") == value.rfind(L"COSMOS"));
+    };
+    Fleet fleet;
+    tray.sync(fleet);
+    checkTip("Online: 0/0\nIssue: 0\nUpdates: 0");
+    Host sample;
+    sample.state = State::Online;
+    sample.units.push_back({L"nginx", L"loaded", L"failed", L"failed"});
+    sample.lastPackages = 1;
+    sample.packages.resize(144);
+    fleet.hosts.push_back(sample);
+    tray.sync(fleet);
+    checkTip("Online: 1/1\nIssue: 1\nUpdates: 144");
+    sample.paused = true;
+    fleet.hosts.push_back(sample);
+    tray.sync(fleet);
+    checkTip("Online: 1/2 (1 paused)\nIssue: 1\nUpdates: 144");
+    auto revision = tray.revision;
+    tray.enabled = false;
+    tray.sync(fleet);
+    assert(tray.revision > revision);
+    checkTip("Online: 1/2 (1 paused)\nIssue: 1\nUpdates: 144");
+    fleet.hosts.front().paused = true;
+    tray.sync(fleet);
+    checkTip("Online: 0/2 (2 paused)\nIssue: 0\nUpdates: 0");
+    fleet.hosts.front().paused = false;
+    fleet.hosts.back().paused = false;
+    fleet.hosts.back().state = State::Offline;
+    tray.sync(fleet);
+    assert(tray.shown == Badge::Offline);
+    checkTip("Online: 1/2\nIssue: 1\nUpdates: 144");
+    tray.graphical = true;
+    tray.sync(fleet, true);
+    auto graphical = request({"get-property", dest, Tray::path, Tray::item, "ToolTip"});
+    assert(graphical.find(L"data:image/png;base64,iVBOR") != wstring::npos);
+    assert(graphical.find(L"Online: 1/2 Issue: 1 Updates: 144") != wstring::npos);
+    auto offlineTip = tray.tooltip;
+    fleet.hosts.back().paused = true;
+    tray.sync(fleet);
+    assert(tray.shown == Badge::Attention && tray.tooltip != offlineTip);
+    auto pausedTip = tray.tooltip;
+    fleet.hosts.push_back(sample);
+    fleet.hosts.back().paused = false;
+    fleet.hosts.back().state = State::Offline;
+    tray.sync(fleet);
+    assert(tray.shown == Badge::Offline && tray.tooltip != pausedTip);
+    auto both = tray.tooltip;
+    fleet.hosts.back().state = State::Pending;
+    tray.sync(fleet);
+    assert(tray.shown == Badge::Attention && tray.tooltip != both);
+    assert(tray.tooltip.find("1/3 (1 paused)") != std::string::npos);
     assert(request({"call", dest, "/Menu", Tray::menu, "GetLayout", "iias", "0", "1", "0"})
                .find(L"Exit COSMOS") != wstring::npos);
     request({"call", dest, Tray::path, Tray::item, "Activate", "ii", "0", "0"});
@@ -66,6 +159,19 @@ int main() {
     char temp[] = "/tmp/cosmos-test-XXXXXX";
     assert(mkdtemp(temp));
     wstring dir = wide(temp);
+    auto client = dir + L"/ssh $sample; Ω";
+    {
+        // A 0.0.3 Linux profile stored a fixed /usr prefix. Retain the remaining fields.
+        profile::Options legacy, restored;
+        legacy.prefs.root = L"/usr";
+        legacy.prefs.seconds = 300;
+        profile::Writer writer;
+        Fleet sample = examples(), empty;
+        writer.encode(legacy, sample, empty);
+        profile::Reader reader{writer.bytes};
+        assert(reader.decode(restored, sample, empty));
+        assert(restored.prefs.root == L"/bin/ssh" && restored.prefs.seconds == 300);
+    }
     {
         App app;
         app.init();
@@ -94,10 +200,17 @@ int main() {
         click(85, 166);
         assert(app.page == Inventory);
         click(1380, 75);
-        assert(app.overlay == ServerForm);
-        app.edit(1);
+        assert(app.overlay == ServerForm && app.editing == 1);
+        app.key(0, false, false, L"first");
+        assert(app.inputs[1].value == L"first");
+        app.key(XKB_KEY_Escape, false, false, L"");
+        app.key(XKB_KEY_n, true, false, L"");
+        assert(app.editing == 1 && app.inputs[1].value.empty());
         app.key(0, false, false, L"fixture Ω");
-        app.edit(2);
+        render();
+        app.key(XKB_KEY_Tab, false, false, L"");
+        render();
+        assert(app.editing == 2);
         app.key(0, false, false, L"node.example.test");
         app.key(XKB_KEY_Return, false, false, L"");
         app.mockAt = 1;
@@ -113,9 +226,52 @@ int main() {
         assert(app.groupId == 5);
         app.go(Preferences);
         render();
+        assert(app.inputs[6].value == L"/bin/ssh");
+        click(360, 270);
+        assert(app.editing == 6);
+        auto replace = [&](const wstring &path) {
+            app.key(XKB_KEY_a, true, false, L"");
+            app.key(0, false, false, path);
+            assert(app.pathInfo.empty());
+        };
+        for (auto &path : {wstring(L"ssh"), dir, client}) {
+            replace(path);
+            app.checkPath(true);
+            assert(!app.okPath && app.prefs.root == L"/bin/ssh");
+        }
+        auto file = fopen(utf8(client).c_str(), "wx");
+        assert(file);
+        fputs(R"(#!/bin/sh
+test "$1" = "-nT" || exit 41
+while test "$#" -gt 0 && test "$1" != "--"; do shift; done
+test "$#" = 3 && test "$2" = "node.example.test" || exit 42
+case "$3" in
+  *checkupdates*) printf 'COSMOS_START\n'; exit 2 ;;
+  *uname*) printf 'COSMOS_START\nLinux\n6.12\n' ;;
+  *) exit 43 ;;
+esac
+)",
+              file);
+        assert(fclose(file) == 0);
+        app.checkPath(true);
+        assert(!app.okPath);
+        assert(chmod(utf8(client).c_str(), 0700) == 0);
+        app.checkPath(false);
+        assert(app.okPath && app.prefs.root == L"/bin/ssh");
         click(443, 382);
         click(1340, 78);
-        assert(!app.prefs.fish && app.okPath);
+        assert(!app.prefs.fish && app.okPath && app.prefs.root == client);
+        for (bool fish : {false, true}) {
+            auto prefs = app.prefs;
+            prefs.fish = fish;
+            Host h;
+            h.address = L"node.example.test";
+            h.name = L"sample";
+            for (auto task : {monitor::Task::Verify, monitor::Task::Poll, monitor::Task::Packages}) {
+                auto response = monitor::run(prefs, h, task, nullptr);
+                assert(monitor::parse(h, task, response));
+            }
+        }
         app.changeMode();
         assert(!app.storage.unsaved && app.real.hosts.empty());
         App second;
@@ -133,6 +289,9 @@ int main() {
     {
         App app;
         assert(app.openProfile(dir) && app.live && !app.prefs.fish && app.real.hosts.empty());
+        assert(app.prefs.root == client);
+        assert(unlink(utf8(client).c_str()) == 0);
+        assert(!toolsReady(app.prefs));
         assert(app.demo.hosts.front().name == L"fixture Ω" && app.demo.hosts.front().paused);
         assert(app.demo.group(5) && app.demo.group(5)->name == L"Test group");
         assert(!truncate(utf8(app.storage.file).c_str(), 8));
@@ -142,6 +301,7 @@ int main() {
         assert(!app.openProfile(dir) && app.storage.blocked && !app.live);
         assert(unlink(utf8(app.storage.file).c_str()) == 0);
     }
+    checkAgent(temp);
     assert(!rmdir(temp));
     auto result = monitor::execute({"/usr/bin/printf", "%s", "offline fixture"}, 1000, nullptr);
     assert(!result.code && result.output == L"offline fixture");
