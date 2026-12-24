@@ -380,6 +380,26 @@ int main(int argc, char **argv) {
                 DestroyIcon(icon);
             }
         puts("Tray priority, transitions, deduplication and badge pixels passed.");
+        // Exercise the native notification callback off screen without registering a real icon.
+        assert(!app.tray.owner);
+        app.tray.installed = app.tray.hinted = true;
+        SetWindowPos(hwnd, nullptr, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        SendMessageW(hwnd, Tray::event, 0, NIN_SELECT);
+        assert(IsWindowVisible(hwnd));
+        SendMessageW(hwnd, Tray::event, 0, NIN_SELECT);
+        if (IsWindowVisible(hwnd)) {
+            fputs("Second primary tray click left the window visible.\n", stderr);
+            return 1;
+        }
+        SendMessageW(hwnd, Tray::event, 0, NIN_KEYSELECT);
+        assert(IsWindowVisible(hwnd));
+        SendMessageW(hwnd, Tray::event, 0, NIN_BALLOONUSERCLICK);
+        SendMessageW(hwnd, Tray::restore, 0, 0);
+        assert(IsWindowVisible(hwnd));
+        SendMessageW(hwnd, Tray::event, 0, NIN_KEYSELECT);
+        assert(!IsWindowVisible(hwnd));
+        app.tray.installed = false;
+        puts("Primary tray activation toggles. Notifications and second launches only restore.");
         if (argc == 2 && std::string(argv[1]) == "--tray") {
             auto &tray = app.tray;
             tray.owner = hwnd;

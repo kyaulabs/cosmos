@@ -269,7 +269,6 @@ struct Window {
                         wl_callback_destroy(callback);
                         self(p).frame = nullptr;
                         self(p).presented = true;
-                        self(p).quit = true;
                     }};
                     wl_callback_add_listener(frame, &cb, this);
                 }
@@ -515,6 +514,12 @@ struct Window {
             clipboard();
         }
         app.windowAction = [this](int i) { control(i); };
+        app.tray.toggle = [this] {
+            if (view && app.tray.installed)
+                destroyView();
+            else
+                show();
+        };
         app.tray.action = [this](int id) {
             switch (id) {
             case 1:
@@ -545,10 +550,23 @@ struct Window {
         }
         show();
         auto deadline = now() + 10000;
+        bool reopened = false;
         Tick nextCheck = 0;
         while (!quit) {
             if (wl_display_dispatch_pending(display) < 0)
                 return 2;
+            if (smoke && presented) {
+                if (reopened)
+                    break;
+                // Exercise both directions on a real compositor without a desktop tray.
+                app.tray.installed = true;
+                app.tray.toggle();
+                if (view)
+                    return 3;
+                app.tray.toggle();
+                reopened = true;
+                presented = false;
+            }
             if (smoke && now() > deadline)
                 break;
             if (!smoke) {
@@ -578,10 +596,10 @@ struct Window {
             if ((fds[0].revents & POLLIN) && wl_display_dispatch(display) < 0)
                 return 2;
         }
-        if (smoke && !presented)
+        if (smoke && (!reopened || !presented))
             return 3;
         if (smoke)
-            puts("Wayland configure, shared-memory frame and compositor callback passed.");
+            puts("Wayland frame delivery, hide to tray and restored frame passed.");
         return 0;
     }
 };
