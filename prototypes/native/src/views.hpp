@@ -18,6 +18,14 @@ inline void App::action(float x, float y, float w, const wstring &label, Icon sy
     text(label, x + pad, y - 1, w - pad, h, 14, fg, 600, Center);
     hit(r, fn);
 }
+inline void App::packageLabel(const Package &p, float x, float y, float width) {
+    if (p.aur) {
+        fill(at(x + width - 48, y - 10, 39, 20), 0x302949, 5);
+        text(L"AUR", x + width - 48, y - 11, 39, 21, 11, purple, 600, Center);
+        width -= 54;
+    }
+    text(p.name, x, y - 13, width, 26, 14, white, 600);
+}
 inline void App::input(int i, float x, float y, float w, wstring hint, bool search) {
     auto &in = inputs[i];
     float height = search ? 36.f : 40.f;
@@ -403,7 +411,7 @@ inline void App::list(float top) {
     outline(at(x, top, w, bottom - top + 4), border, 12);
     text(hosts              ? L"Servers"
          : page == Services ? L"Service checks"
-                            : L"Repository updates",
+                            : L"Package updates",
          x + 21, cy - 17, 230, 34, 18, white, 600);
     float countX = x + (hosts ? 97 : page == Services ? 161 : 202);
     float countW = rows.size() > 99 ? 44.f : 30.f;
@@ -555,7 +563,7 @@ inline void App::list(float top) {
             } else {
                 auto &p = h.packages[i];
                 icon(Box, col(0) + 9, m, 17, purple);
-                text(p.name, col(0) + 27, m - 13, .258f * u - 32, 25, 14, white, 600);
+                packageLabel(p, col(0) + 27, m, .258f * u - 32);
                 text(p.from, col(.47f), m - 13, .197f * u - 6, 26, 13, muted, 400, Start, true);
                 text(p.to, col(.667f), m - 13, .193f * u - 6, 26, 13, mint, 400, Start, true);
             }

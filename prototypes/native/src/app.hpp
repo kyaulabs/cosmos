@@ -124,7 +124,7 @@ struct App : Canvas {
         wstring value;
         bool visible = false;
     };
-    std::array<Input, 8> inputs;
+    std::array<Input, 9> inputs;
 #ifdef _WIN32
     HBRUSH editBrush = CreateSolidBrush(RGB(16, 19, 31));
     HFONT font = nullptr;
@@ -237,6 +237,7 @@ struct App : Canvas {
         setInput(4, draft.port);
         setInput(5, join(draft.watch));
         setInput(7, draft.wireguard);
+        setInput(8, draft.aurHelper.empty() ? draft.detectedHelper : draft.aurHelper);
         if (!id && !capture)
             edit(1);
     }
@@ -293,7 +294,8 @@ struct App : Canvas {
     void saveDetails(Host &h) {
         // Discard only work that used superseded SSH options or services.
         bool loginChanged = h.user != draft.user || h.port != draft.port || h.wireguard != draft.wireguard;
-        if (live && h.busy && jobHost == h.id && (loginChanged || h.watch != draft.watch))
+        bool helperChanged = h.aurHelper != draft.aurHelper;
+        if (live && h.busy && jobHost == h.id && (loginChanged || h.watch != draft.watch || helperChanged))
             abandon();
         if (live && loginChanged && (h.state == State::Access ||
                                      (h.viaWireguard && h.wireguard != draft.wireguard))) {
@@ -305,6 +307,15 @@ struct App : Canvas {
         if (h.wireguard != draft.wireguard)
             h.viaWireguard = false;
         h.wireguard = draft.wireguard;
+        if (helperChanged) {
+            h.aurHelper = draft.aurHelper;
+            h.aurWarning.clear();
+            if (live) {
+                h.packageAttempt = h.lastPackages = 0;
+                h.packages.clear();
+                h.packageNote.clear();
+            }
+        }
         if (!live && h.address.ends_with(L".invalid")) {
             h.viaWireguard = !h.wireguard.empty();
             h.state = h.viaWireguard ? State::Online : State::Offline;
@@ -363,6 +374,11 @@ struct App : Canvas {
         draft.port = trim(inputs[4].value);
         draft.watch = split(inputs[5].value, L',');
         draft.wireguard = trim(inputs[7].value);
+        auto choice = lower(trim(inputs[8].value));
+        auto *current = fleet().get(draft.id);
+        if (choice == L"auto" || (current && current->aurHelper.empty() && choice == draft.detectedHelper))
+            choice.clear();
+        draft.aurHelper = choice;
         problem = validate(draft, fleet());
         if (!problem.empty())
             return;
@@ -383,6 +399,7 @@ struct App : Canvas {
         clean.art = draft.art;
         clean.address = draft.address;
         clean.wireguard = draft.wireguard;
+        clean.aurHelper = draft.aurHelper;
         clean.watch = draft.watch;
         clean.user = draft.user;
         clean.port = draft.port;
@@ -505,7 +522,7 @@ struct App : Canvas {
                         continue;
                     if (h.state == State::Access && h.checked)
                         continue;
-                } else if (!h.online() || (h.packageAttempt && t - h.packageAttempt < 3600000))
+                } else if (!h.online() || !prefs.updatesDue(h.packageAttempt, t))
                     continue;
                 h.busy = true;
                 runJob(h, which);
@@ -582,6 +599,7 @@ struct App : Canvas {
     void action(float x, float y, float w, const wstring &label, Icon symbol, Action fn, int style = 0,
                 float h = 38);
     void input(int i, float x, float y, float w, wstring hint, bool search = false);
+    void packageLabel(const Package &p, float x, float y, float width);
     void sidebar();
     void header();
     void summary(float top);

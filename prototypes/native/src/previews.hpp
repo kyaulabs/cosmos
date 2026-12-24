@@ -23,6 +23,8 @@ inline void previews(App &app) {
     app.plain = app.compact = false;
     app.showHost(3);
     app.preview(L"preview/server.png");
+    app.showHost(3, 2);
+    app.preview(L"preview/ssh-activity.png");
     app.go(Preferences);
     app.preview(L"preview/settings.png");
     app.setOverlay(TrayOptions);

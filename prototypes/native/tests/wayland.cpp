@@ -110,6 +110,40 @@ static void checkEncryption(const wstring &dir) {
     puts("Encrypted restart, v1 migration, unavailable service, corruption and multiple blocks passed.");
 }
 
+static void checkRemoteQueries(const std::string &dir) {
+    auto stub = [&](std::string name, const char *body) {
+        auto path = dir + "/" + name;
+        auto f = fopen(path.c_str(), "wx");
+        assert(f);
+        fputs("#!/bin/sh\n", f);
+        fputs(body, f);
+        assert(!fclose(f) && !chmod(path.c_str(), 0700));
+    };
+    stub("journalctl", R"(echo '2026-01-01T08:31:22+0000 sshd-session[10]: Failed password for example from 192.0.2.5 port 22 ssh2'
+echo '2026-01-01T08:20:01+0000 sshd[11]: Invalid user sample from 2001:db8::1 port 2222'
+)");
+    stub("checkupdates", "exit 2\n");
+    stub("paru", "test \"$1\" = -Qua || exit 42\necho 'example-bin 1 -> 2'\n");
+    for (auto shell : {"fish", "bash"}) {
+        Host h;
+        auto run = [&](wstring cmd) {
+            return monitor::execute({"/usr/bin/env", "PATH=" + dir + ":/usr/bin", shell,
+                                     shell == std::string("fish") ? "--no-config" : "--norc", "-c", utf8(cmd)},
+                                    5000, nullptr);
+        };
+        auto result = run(monitor::journalQuery);
+        assert(result.output.find(L"example") == wstring::npos && result.output.find(L"sample") == wstring::npos);
+        monitor::parseJournal(h, split(result.output, L'\n'));
+        assert(h.journalAvailable && h.sshEvents.size() == 2);
+        h.detectedHelper = L"paru";
+        result = run(monitor::sshArguments(h, monitor::Task::Packages).back());
+        assert(monitor::parse(h, monitor::Task::Packages, result));
+        assert(h.packages.size() == 1 && h.packages[0].aur);
+    }
+    for (auto file : {"journalctl", "checkupdates", "paru"})
+        assert(!unlink((dir + "/" + file).c_str()));
+}
+
 static void checkAgent(const std::string &dir) {
     // Simulate gpgconf and an existing socket without accessing a key or a live agent.
     auto helper = dir + "/mock-gpgconf";
@@ -286,6 +320,7 @@ int main() {
     char temp[] = "/tmp/cosmos-test-XXXXXX";
     assert(mkdtemp(temp));
     wstring dir = wide(temp);
+    checkRemoteQueries(temp);
     auto client = dir + L"/ssh $sample; Ω";
     {
         // A 0.0.3 Linux profile stored a fixed /usr prefix. Retain the remaining fields.
