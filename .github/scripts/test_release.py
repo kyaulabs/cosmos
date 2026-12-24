@@ -29,13 +29,20 @@ class Releases(unittest.TestCase):
             with self.assertRaises(ValueError):
                 metadata(changed)
 
+    def assert_release_header(self, body, version):
+        self.assertTrue(body.startswith('<h1 align="center">\n  <picture>\n'))
+        self.assertEqual(body.count("<h1"), 1)
+        self.assertNotRegex(body, r"(?m)^# ")
+        self.assertIn('media="(prefers-color-scheme: light)"', body)
+        self.assertIn('/.github/media/COSMOS-light.svg"', body)
+        self.assertIn(f'/v{version}/prototypes/native/art/COSMOS.svg" width="473" alt="COSMOS"', body)
+        self.assertIn("</picture>\n</h1>\n\n## ✨ Highlights\n", body)
+
     def test_branded_notes(self):
         for version in ("0.0.1", "0.0.2"):
             with self.subTest(version=version):
                 body = render_notes(version, True, "f" * 64, "1234")
-                self.assertTrue(body.startswith('<p align="center"><img src="https://raw.githubusercontent.com/'))
-                self.assertIn(f'/v{version}/prototypes/native/art/COSMOS.svg" width="473"', body)
-                self.assertIn(f"# 🚀 COSMOS {version}", body)
+                self.assert_release_header(body, version)
                 self.assertIn(f"/releases/download/v{version}/COSMOS.exe", body)
                 self.assertIn("/actions/runs/1234", body)
                 self.assertIn("Prerelease", body)
@@ -73,6 +80,7 @@ class Releases(unittest.TestCase):
         names = [name for _, name in downloads(version).values()]
         self.assertEqual(len(set(names)), 6)
         body = notes(version, pre, "1234")
+        self.assert_release_header(body, version)
         self.assertIn(f"cosmos-{version}-SHA256SUMS", body)
         self.assertNotIn("{{", body)
         for name in names:

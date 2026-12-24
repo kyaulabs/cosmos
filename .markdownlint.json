@@ -1,5 +1,5 @@
 {
   "MD013": false,
-  "MD033": { "allowed_elements": ["div", "img", "p"] },
+  "MD033": { "allowed_elements": ["div", "h1", "img", "p", "picture", "source"] },
   "MD041": false
 }
