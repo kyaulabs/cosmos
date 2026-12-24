@@ -27,6 +27,34 @@ static void checkLists(App &app, auto render) {
     float x = app.railW + app.margin + 46, y = app.H < 800 ? 185.f : 213.f;
     click(x, y + 46);
     assert(app.overlay == Inspector && app.selected == 2);
+    auto labels = inspectorGroups(app.demo, hosts[1]);
+    assert(labels.size() == 2 && labels[0].glyph == Globe && labels[0].tint == purple);
+    assert(labels[1].glyph == Cube && labels[1].name == L"Virtual machines");
+    auto os = osLabel(hosts[1].os);
+    assert(os.glyph == Arch && os.tint == 0x42b6ed);
+    assert(osLabel(L"Linux").glyph == None && osLabel(L"").name == L"—");
+    Host extra;
+    assert(inspectorGroups(app.demo, extra).empty());
+    extra.wireguard = L"198.51.100.4";
+    auto tunnel = inspectorGroups(app.demo, extra);
+    assert(tunnel.size() == 1 && tunnel[0].glyph == SpiralGate && tunnel[0].tint == wireguardColor);
+    auto originalGroups = app.demo.groups;
+    auto before = hosts[1];
+    for (int i = 0; i < 8; ++i) {
+        Group group{i + 1, wstring(21, L'W') + to_wstring(i), i};
+        if (i < 4)
+            app.demo.groups[i] = group;
+        else
+            app.demo.groups.push_back(group);
+        extra.groups.insert(group.id);
+    }
+    hosts[1].groups = extra.groups;
+    hosts[1].wireguard = extra.wireguard;
+    hosts[1].paused = true;
+    render();
+    assert(inspectorGroups(app.demo, hosts[1]).size() == 9);
+    app.demo.groups = originalGroups;
+    hosts[1] = before;
     app.close();
     render();
     click(x, y);

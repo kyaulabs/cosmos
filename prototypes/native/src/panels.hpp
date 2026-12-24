@@ -238,6 +238,47 @@ inline void App::trayOptions() {
     });
     action(x + 436, y + 455, 110, L"Done", Check, [this] { close(); }, 1);
 }
+inline vector<IconLabel> inspectorGroups(const Fleet &fleet, const Host &host) {
+    vector<IconLabel> groups;
+    for (auto &g : fleet.groups)
+        if (host.groups.contains(g.id))
+            groups.push_back(groupLabel(g));
+    if (host.inGroup(wireguardGroup))
+        groups.push_back({SpiralGate, wireguardColor, L"WireGuard"});
+    return groups;
+}
+
+// Keep each glyph next to its name. Reserve space for every group in at most
+// three rows, including the optional tunnel, even at the smallest window size.
+inline float drawInspectorGroups(Canvas &canvas, const vector<IconLabel> &groups, float right, float y) {
+    if (groups.empty())
+        return y;
+    constexpr int available = 378, gap = 24, inset = 21;
+    const int count = int(groups.size()), columns = (count + 2) / 3;
+    const int cap = (available + gap) / columns - gap;
+    vector<int> widths;
+    for (auto &g : groups)
+        widths.push_back(min(cap, inset + canvas.measure(g.name, 14, 500) + 1));
+    for (int first = 0; first < count;) {
+        int next = first + 1, width = widths[first];
+        while (next < count && width + gap + widths[next] <= available)
+            width += gap + widths[next++];
+        float left = right - width;
+        for (int i = first; i < next; ++i) {
+            if (i != first)
+                canvas.text(L"/", left - gap, y, gap, 32, 13, faint, 400, Center);
+            auto &g = groups[i];
+            canvas.icon(g.glyph, left + 7, y + 16, 14, g.tint, 1.8f);
+            canvas.text(g.name, left + inset, y, float(widths[i] - inset), 32, 14, white, 500, End);
+            left += widths[i] + gap;
+        }
+        first = next;
+        if (first < count)
+            y += 24;
+    }
+    return y;
+}
+
 inline void App::inspector() {
     Host *current = fleet().get(selected);
     if (!current)
@@ -299,14 +340,17 @@ inline void App::inspector() {
         text(value, a + 161, y, w - 217, 32, 14, c, 500, End);
         y += 34;
     };
-    vector<wstring> groups;
-    for (auto &g : fleet().groups)
-        if (h.groups.contains(g.id))
-            groups.push_back(g.name);
-    if (h.inGroup(wireguardGroup))
-        groups.push_back(L"WireGuard");
-    info(L"Groups", groups.empty() ? L"Ungrouped" : join(groups, L"   /   "));
-    info(L"Operating system", h.os);
+    auto groups = inspectorGroups(fleet(), h);
+    if (groups.empty())
+        info(L"Groups", L"Ungrouped");
+    else {
+        text(L"Groups", a, y, 100, 32, 14, muted);
+        y = drawInspectorGroups(*this, groups, end, y) + 34;
+    }
+    auto system = osLabel(h.os);
+    if (system.glyph != None)
+        icon(system.glyph, end - measure(system.name, 14, 500) - 14, y + 16, 17, system.tint);
+    info(L"Operating system", system.name);
     info(L"Running kernel", h.kernel);
     info(L"SSH destination",
          (h.user.empty() ? L"" : h.user + L"@") + h.address + (h.port.empty() ? L"" : L"  ·  " + h.port),
