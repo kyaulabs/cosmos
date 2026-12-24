@@ -199,8 +199,8 @@ struct Tray {
         subscribe();
         return true;
     }
-    void sync(const Fleet &fleet, bool force = false) {
-        TraySummary summary(fleet, includeUpdates);
+    void sync(const Fleet &f, bool force = false) { sync(TraySummary(f, includeUpdates), force); }
+    void sync(const TraySummary &summary, bool force = false) {
         if (force || shown != summary.badge) {
             shown = summary.badge;
             if (bus)

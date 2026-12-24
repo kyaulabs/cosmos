@@ -11,7 +11,10 @@ struct TraySummary {
     Badge badge = Badge::Clear;
     int online = 0, offline = 0, issues = 0, updates = 0, paused = 0, total = 0;
     TraySummary(const Fleet &f, bool countUpdates) {
-        total = int(f.hosts.size());
+        add(f, countUpdates);
+    }
+    void add(const Fleet &f, bool countUpdates) {
+        total += int(f.hosts.size());
         for (auto &h : f.hosts) {
             if (h.paused) {
                 ++paused;
@@ -188,10 +191,10 @@ struct Tray {
         iconHandle = large = nullptr;
     }
     ~Tray() { remove(); }
-    void sync(const Fleet &f, bool force = false) {
+    void sync(const Fleet &f, bool force = false) { sync(TraySummary(f, includeUpdates), force); }
+    void sync(const TraySummary &summary, bool force = false) {
         if (!owner || (!force && !installed && now() < retry))
             return;
-        TraySummary summary(f, includeUpdates);
         auto tip = summary.tip();
         if (!force && installed && previous == summary)
             return;

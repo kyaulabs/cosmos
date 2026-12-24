@@ -120,6 +120,8 @@ void App::key(WPARAM code) {
                 saveHost();
             else if (overlay == GroupForm)
                 saveGroup();
+            else if (overlay == ProfileForm)
+                saveProfile();
             else if (overlay == InventoryTransfer)
                 transferServers();
             else if (overlay == Closed && page == Preferences)
@@ -136,7 +138,7 @@ void App::key(WPARAM code) {
         page == Security ? checkSecurity() : refresh();
     else if (code == VK_DOWN || code == VK_UP || code == VK_NEXT || code == VK_PRIOR || code == VK_HOME ||
              code == VK_END) {
-        int &pos = overlay == Inspector ? detailScroll : scroll;
+        int &pos = detailScrolling() ? detailScroll : scroll;
         pos += code == VK_DOWN    ? 1
                : code == VK_UP    ? -1
                : code == VK_NEXT  ? 7
@@ -159,7 +161,7 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     if (msg == a.tray.recreated && msg != 0) {
         a.tray.hover.close();
         a.tray.installed = false;
-        a.tray.sync(a.fleet(), true);
+        a.tray.sync(a.traySummary(), true);
         return 0;
     }
     switch (msg) {
@@ -184,7 +186,7 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         auto action = LOWORD(lp);
         if (action == NIN_POPUPOPEN) {
             a.tray.hover.open(hwnd, {GET_X_LPARAM(wp), GET_Y_LPARAM(wp)},
-                              TraySummary(a.fleet(), a.tray.includeUpdates));
+                              a.traySummary());
             return 0;
         }
         if (action == NIN_POPUPCLOSE || action == WM_CONTEXTMENU || action == NIN_SELECT ||
@@ -349,7 +351,7 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_MOUSEWHEEL: {
         int steps = GET_WHEEL_DELTA_WPARAM(wp) / 120;
-        if (a.overlay == Inspector)
+        if (a.detailScrolling())
             a.detailScroll -= steps * 3;
         else if (a.overlay == Closed)
             a.scroll -= steps * 3;
@@ -415,7 +417,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
             if (!hwnd)
                 return 3;
             app.tray.owner = hwnd;
-            app.tray.sync(app.fleet(), true);
+            app.tray.sync(app.traySummary(), true);
             BOOL dark = TRUE;
             DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
             SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,

@@ -140,13 +140,14 @@ static void checkRemoteQueries(const std::string &dir) {
 echo '2026-01-01T08:20:01+0000 sshd[11]: Invalid user sample from 2001:db8::1 port 2222'
 )");
     stub("checkupdates", "exit 2\n");
-    stub("find", "printf xx\n");
+    stub("find", "printf '/etc/one file.pacnew\\0/etc/two.pacnew\\0'\n");
     stub("sysctl", "echo 1\n");
     stub("cat", "echo Y\n");
     stub("timedatectl", "echo yes\n");
     stub("df", "printf 'Use%%\\n32%%\\n'\n");
     stub("systemctl", R"(case "$*" in
     *NFailedUnits*) echo 2 ;;
+    list-units*) printf 'nginx.service loaded failed failed Web server\nbackup.timer loaded failed failed Backup\n' ;;
     is-active*) echo active ;;
     *) printf 'Id=nftables.service\nLoadState=loaded\nActiveState=active\n' ;;
 esac
@@ -169,9 +170,14 @@ esac
             assert(monitor::parse(h, task, response));
             auto &p = h.protection;
             assert(p[Protection::Failed] == 2 && p[Protection::Loader] == 1 && p[Protection::Synced] == 1);
+            assert(p.failedUnits.size() == 2 && p.failedUnits[0] == L"backup.timer" && p.failedUnits[1] == L"nginx.service");
+            assert(p.pendingFiles.size() == 2 && p.pendingFiles[0] == L"/etc/one file.pacnew" && !p.filesPartial);
+            assert(p.observed[1] == 1);
             assert(p[Protection::Logs] == 32 && p[Protection::Pacnew] == 2 && p[Protection::Baseline] == 3);
             assert(p[Protection::Armor] == 1 && p[Protection::Audit] == 1 && h.sshEvents.size() == 2);
         }
+        auto files = run(monitor::sshArguments(h, monitor::Task::Files).back());
+        assert(monitor::parse(h, monitor::Task::Files, files) && h.protection.pendingFiles.size() == 2);
         h.detectedHelper = L"paru";
         result = run(monitor::sshArguments(h, monitor::Task::Packages).back());
         assert(monitor::parse(h, monitor::Task::Packages, result));

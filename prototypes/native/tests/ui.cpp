@@ -301,7 +301,12 @@ int main(int argc, char **argv) {
         render();
         click(463, 76);
         assert(app.overlay == Workspace);
-        click(app.W / 2 + 163, app.H / 2 + 102);
+        assert(app.profiles.current.name == L"Default" && !app.live);
+        app.close();
+        app.go(Preferences);
+        render();
+        click(app.W - app.margin - 45, app.H < 800 ? 416.f : 490.f);
+        app.go(Dashboard);
         assert(app.live && app.fleet().hosts.empty());
         Fleet fixture;
         Host sample;

@@ -1,27 +1,35 @@
 #pragma once
-// Included in monitor. Fixed arguments only. Send counts and flags, never paths
-// or configuration contents. Limit work even when /etc or systemd is slow.
+// Fixed read-only commands. Collect unit names and filenames without descriptions or file contents.
 constexpr auto routineQuery =
     L"env LC_ALL=C timeout 3 sh -c 'set -f; "
     L"failed=$(systemctl show -p NFailedUnits --value) || failed=-1; "
+    L"if [ x$failed != x0 ]; then systemctl list-units --failed --plain --full --no-legend --no-pager | "
+    L"while read -r unit rest; do printf COSMOS_UNIT=%s $unit; echo; done; fi; "
     L"case $(timedatectl show -p NTPSynchronized --value) in yes) sync=1;; no) sync=0;; *) sync=-1;; esac; "
     L"set -- $(df --output=pcent /var/log); used=${2%\\%}; "
     L"echo COSMOS_PROTECTION ${failed:--1} $sync ${used:--1}' 2>/dev/null";
 
+// Optional wider scan. Do not walk virtual trees, automounts or network shares.
+constexpr auto filesQuery =
+    L"env LC_ALL=C sh -c 'set -f; printf COSMOS_PATHS=; { timeout 20 find / "
+    L"\\( -path /proc -o -path /sys -o -path /dev -o -path /run -o -fstype autofs "
+    L"-o -fstype nfs -o -fstype nfs4 -o -fstype cifs -o -fstype fuse.sshfs \\) -prune -o "
+    L"-type f -name \\*.pacnew -print0; echo $?; } | od -An -v -tx1 | tr -d [:space:]; echo' 2>/dev/null";
+
 constexpr auto extendedQuery =
     L"env LC_ALL=C timeout 6 sh -c 'set -f; "
-    L"files=$(timeout 2 find /etc -xdev -type f -name \\*.pacnew -readable -printf x); rc=$?; "
-    L"new=-1; if [ $rc = 0 ] || { [ $rc = 1 ] && [ ${#files} -gt 0 ]; }; then new=${#files}; fi; "
-    L"matched=0; for rule in kernel.dmesg_restrict=1 kernel.kptr_restrict=2 "
-    L"fs.protected_regular=2 fs.protected_fifos=2 fs.suid_dumpable=0 "
-    L"kernel.unprivileged_bpf_disabled=1 net.ipv4.tcp_syncookies=1; do "
-    L"value=$(sysctl -n ${rule%=*}) || { matched=-1; break; }; "
-    L"if [ x$value = x${rule#*=} ]; then matched=$((matched+1)); fi; done; "
+    // Encode NUL-delimited paths and the find exit code as a single line. A
+    // filename with spaces, quotes or newlines cannot inject collector records.
+    L"printf COSMOS_PATHS=; { timeout 3 find /etc -type f -name \\*.pacnew -print0; echo $?; } | "
+    L"od -An -v -tx1 | tr -d [:space:]; echo; "
+    L"for key in kernel.dmesg_restrict kernel.kptr_restrict fs.protected_regular fs.protected_fifos "
+    L"fs.suid_dumpable kernel.unprivileged_bpf_disabled net.ipv4.tcp_syncookies; do "
+    L"value=$(sysctl -n $key) || value=-1; echo COSMOS_SYSCTL=$key=$value; done; "
     L"active() { case $(systemctl is-active $1.service) in active) echo 1;; "
     L"failed|inactive) echo 0;; *) echo -1;; esac; }; "
     L"armor=-1; case $(cat /sys/module/apparmor/parameters/enabled) in "
     L"Y) armor=$(active apparmor);; N) armor=0;; esac; "
-    L"echo COSMOS_EXTENDED $new $matched $armor $(active auditd)' 2>/dev/null";
+    L"echo COSMOS_EXTENDED -1 -1 $armor $(active auditd)' 2>/dev/null";
 
 // Clear only the requested fields. A missing or malformed reply must not
 // turn a previous success into a new passing result.
@@ -49,14 +57,93 @@ inline bool readChecks(Protection &p, const vector<wstring> &lines, const wstrin
     return false;
 }
 
+inline bool pendingPaths(Protection &p, const wstring &hex) {
+    if (hex.empty() || hex.size() % 2)
+        return false;
+    std::string bytes;
+    bytes.reserve(hex.size() / 2);
+    auto digit = [](wchar_t c) {
+        return c >= L'0' && c <= L'9' ? int(c - L'0') : c >= L'a' && c <= L'f' ? int(c - L'a') + 10 : -1;
+    };
+    for (size_t i = 0; i < hex.size(); i += 2) {
+        int hi = digit(hex[i]), lo = digit(hex[i + 1]);
+        if (hi < 0 || lo < 0)
+            return false;
+        bytes.push_back(char(hi * 16 + lo));
+    }
+    vector<wstring> files;
+    size_t start = 0;
+    for (;;) {
+        auto end = bytes.find('\0', start);
+        if (end == std::string::npos)
+            break;
+        auto name = bytes.substr(start, end - start);
+        start = end + 1;
+        if (name.size() > 4096 || !name.starts_with("/") || !name.ends_with(".pacnew"))
+            return false;
+#ifdef _WIN32
+        int size = MultiByteToWideChar(CP_UTF8, 0, name.data(), int(name.size()), nullptr, 0);
+        wstring path(size, 0);
+        MultiByteToWideChar(CP_UTF8, 0, name.data(), int(name.size()), path.data(), size);
+#else
+        auto path = wide(name);
+#endif
+        for (auto &ch : path)
+            if (ch < 32 || ch == 127)
+                ch = L'�';
+        if (files.size() < Protection::maxDetails)
+            files.push_back(std::move(path));
+        else
+            p.filesPartial = true;
+    }
+    auto status = bytes.substr(start);
+    if (status != "0\n" && status != "1\n" && status != "124\n")
+        return false;
+    p.filesPartial |= status != "0\n";
+    std::sort(files.begin(), files.end());
+    p.pendingFiles = std::move(files);
+    p.values[Protection::Pacnew] = p.pendingFiles.empty() && p.filesPartial ? -1 : int(p.pendingFiles.size());
+    return true;
+}
+
 inline bool parseExtended(Host &h, const vector<wstring> &lines, Tick current) {
     using P = Protection;
     h.securityAttempt = current;
-    return readChecks(h.protection, lines, L"COSMOS_EXTENDED ", {P::Pacnew, P::Baseline, P::Armor, P::Audit});
+    auto &p = h.protection;
+    p.pendingFiles.clear();
+    p.filesPartial = false;
+    p.observed = P::missing;
+    if (!readChecks(p, lines, L"COSMOS_EXTENDED ", {P::Pacnew, P::Baseline, P::Armor, P::Audit}))
+        return false;
+    for (const auto &line : lines) {
+        if (line.starts_with(L"COSMOS_PATHS="))
+            pendingPaths(p, line.substr(13));
+        if (!line.starts_with(L"COSMOS_SYSCTL="))
+            continue;
+        auto fields = split(line, L'=');
+        if (fields.size() != 3 || fields[2].empty() || fields[2].size() > 6 || fields[2].find_first_not_of(L"0123456789") != wstring::npos)
+            continue;
+        for (size_t i = 0; i < P::keys.size(); ++i)
+            if (fields[1] == P::keys[i])
+                p.observed[i] = std::stoi(fields[2]);
+    }
+    if (p.observed != P::missing)
+        h.compareKernel();
+    return true;
 }
 
 inline void parseRoutine(Protection &p, const vector<wstring> &lines, const Unit &firewall) {
     using P = Protection;
     p.values[P::Loader] = firewall.good() ? 1 : firewall.issue() ? 0 : -1;
-    readChecks(p, lines, L"COSMOS_PROTECTION ", {P::Failed, P::Synced, P::Logs});
+    p.failedUnits.clear();
+    if (!readChecks(p, lines, L"COSMOS_PROTECTION ", {P::Failed, P::Synced, P::Logs}))
+        return;
+    for (const auto &line : lines) {
+        if (!line.starts_with(L"COSMOS_UNIT=") || p.failedUnits.size() >= P::maxDetails)
+            continue;
+        auto name = line.substr(12);
+        if (name.size() <= 255 && name.find(L'.') != wstring::npos && name.find_first_of(L" \t\r\n/") == wstring::npos)
+            p.failedUnits.push_back(name);
+    }
+    std::sort(p.failedUnits.begin(), p.failedUnits.end());
 }

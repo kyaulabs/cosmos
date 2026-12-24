@@ -2,7 +2,8 @@
 // Included inside profile. Observations are optional, encrypted separately from the
 // inventory and never read by the portable transfer or offline preview paths.
 constexpr uint32_t initialFormat = 0x434f5301, protectionFormat = initialFormat + 1,
-                   observationFormat = protectionFormat + 1;
+                   intervalFormat = protectionFormat + 1, observationFormat = intervalFormat + 1,
+                   catalogFormat = 0x434f5401;
 
 inline bool observations(Writer &out, const Fleet &real, Tick current) {
     out.portable = true; // Compact UTF-8 strings, including on systems with 32-bit wchar_t.
@@ -67,6 +68,14 @@ inline bool observations(Writer &out, const Fleet &real, Tick current) {
             out.number(e.kind == L"Failed login" ? 1 : e.kind == L"Invalid user" ? 2 : 3);
             out.string(e.address);
         }
+        for (int value : h.protection.observed)
+            out.number(value + 1);
+        out.number(h.protection.filesPartial);
+        for (auto list : {&h.protection.failedUnits, &h.protection.pendingFiles}) {
+            out.number(uint32_t(list->size()));
+            for (auto &item : *list)
+                out.string(item);
+        }
         if (out.bytes.size() > maxBytes)
             return false;
     }
@@ -107,7 +116,7 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
             h.lastPackages = stamp();
             h.packageAttempt = stamp();
             // In v0.0.9 every successful poll collected the extended checks.
-            h.securityAttempt = version == observationFormat ? stamp() :
+            h.securityAttempt = version >= intervalFormat ? stamp() :
                                 version == protectionFormat ? h.lastGood : 0;
             h.state = State(in.number(int(State::Error)));
             h.elapsed = in.number(86400000);
@@ -143,6 +152,17 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
                 h.sshEvents.push_back({time, kind == 1 ? L"Failed login" : kind == 2 ? L"Invalid user" : L"Attempt limit",
                                        ip, when});
             }
+            if (version >= observationFormat) {
+                for (auto &value : h.protection.observed)
+                    value = in.number(1000000) - 1;
+                if (h.protection.observed != Protection::missing)
+                    h.compareKernel();
+                h.protection.filesPartial = in.flag();
+                for (int j = in.number(Protection::maxDetails); j; --j)
+                    h.protection.failedUnits.push_back(in.string(255));
+                for (int j = in.number(Protection::maxDetails); j; --j)
+                    h.protection.pendingFiles.push_back(in.string(4096));
+            }
             if (!matches || h.checked > current || h.lastGood > current ||
                 h.securityAttempt > current || h.packageAttempt > current || h.lastPackages > current)
                 continue;
@@ -153,6 +173,59 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
         if (!in.bytes.empty())
             return false;
         real = std::move(restored);
+        return true;
+    } catch (Invalid) {
+        return false;
+    }
+}
+
+// Each profile owns a separate namespace, even for identical host IDs and aliases.
+inline bool saveProfiles(Writer &out, const Fleet &real, const Profiles &sets, Tick current) {
+    out.number(catalogFormat);
+    out.number(uint32_t(sets.others.size() + 1));
+    auto save = [&](int id, const Fleet &servers) {
+        out.number(id);
+        size_t offset = out.bytes.size();
+        out.number(0);
+        if (!observations(out, servers, current))
+            return false;
+        uint32_t size = uint32_t(out.bytes.size() - offset - sizeof(uint32_t));
+        memcpy(out.bytes.data() + offset, &size, sizeof(size));
+        return true;
+    };
+    if (!save(sets.current.id, real))
+        return false;
+    for (auto &p : sets.others)
+        if (!save(p.label.id, p.servers))
+            return false;
+    return out.bytes.size() <= maxBytes;
+}
+
+inline bool restoreProfiles(std::span<const uint8_t> bytes, Fleet &real, Profiles &sets, Tick current) {
+    Reader in{bytes};
+    try {
+        if (in.number(catalogFormat) != catalogFormat) {
+            // A pre-profile cache always belongs to the original live fleet.
+            auto *original = sets.find(1, real);
+            return original && restoreObservations(bytes, *original, current);
+        }
+        Fleet active = real;
+        Profiles copy = sets;
+        std::set<int> seen;
+        for (int n = in.number(Profiles::limit, 1); n; --n) {
+            int id = in.number(maxId, 1);
+            size_t length = in.number(maxBytes, 1);
+            if (!seen.insert(id).second || length > in.bytes.size())
+                return false;
+            auto *fleet = copy.find(id, active);
+            if (fleet && !restoreObservations(in.bytes.first(length), *fleet, current))
+                return false;
+            in.bytes = in.bytes.subspan(length);
+        }
+        if (!in.bytes.empty())
+            return false;
+        real = std::move(active);
+        sets = std::move(copy);
         return true;
     } catch (Invalid) {
         return false;
