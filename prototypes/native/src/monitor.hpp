@@ -21,6 +21,20 @@ struct Result {
 };
 using Cancel = std::shared_ptr<std::atomic_bool>;
 
+// Filter on the remote machine. Never send usernames, keys or complete log messages.
+// A probe distinguishes an empty match set from an unreadable system journal.
+constexpr auto journalQuery =
+    L"env LC_ALL=C sh -c 'if journalctl --system -qn 1 --no-pager 2>/dev/null | grep -q .; then "
+    L"echo COSMOS_JOURNAL; timeout 5 journalctl --system -q --since=-24h --utc --no-hostname "
+    L"--no-pager -n 201 -o short-iso -u sshd.service -u sshd@\\*.service -g $1 2>&1; "
+    L"echo COSMOS_JOURNAL_END=$?; fi' sh "
+    L"'^(Failed.(password|publickey|keyboard-interactive|none|hostbased)|Invalid.user.|"
+    L"error:.maximum.authentication.attempts.exceeded)' | "
+    L"awk '/^COSMOS_JOURNAL/ {print $1;next} "
+    L"{k=0; if ($3~/^Failed$/) k=1; if ($3~/^Invalid$/) k=2; if ($3~/^error:$/) k=3; "
+    L"for (i=NF-2;i>=4;i--) if ($i~/^from$/ && $(i+1)~/^[a-fA-F0-9:.]+$/) break; "
+    L"if (k && i>=4 && $1~/^[0-9T:+-]+$/) print $1,k,$(i+1); else print 0}'";
+
 // Construct the same argument vector on both systems. No user field is shell source.
 inline vector<wstring> sshArguments(const Host &h, Task task) {
     vector<wstring> args{L"-nT"};
@@ -40,10 +54,22 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
         args.insert(args.end(), {L"-o", L"HostName=" + h.wireguard});
     args.insert(args.end(), {L"--", h.address});
     wstring cmd = L"echo COSMOS_START; ";
-    if (task == Task::Packages)
-        cmd += L"env LC_ALL=C checkupdates --nocolor";
-    else {
+    if (task == Task::Packages) {
+        // checkupdates refreshes a separate pacman database. Exit 2 means no repository upgrades.
+        // The separator lets a failing helper leave the official results intact.
+        auto helper = h.helper();
+        if (helper.empty())
+            cmd += L"env LC_ALL=C checkupdates --nocolor";
+        else {
+            cmd += L"env LC_ALL=C sh -c 'checkupdates --nocolor || { rc=$?; [ $rc = 2 ] || exit $rc; }; "
+                   L"echo COSMOS_AUR; ";
+            cmd += helper == L"paru" ? L"paru -Qua --color never'" : L"yay -Qua --color never'";
+        }
+    } else {
         cmd += L"uname -s; uname -r; grep ^PRETTY_NAME= /etc/os-release";
+        cmd += L"; sh -c 'if command -v paru >/dev/null; then echo COSMOS_HELPER=paru; "
+               L"elif command -v yay >/dev/null; then echo COSMOS_HELPER=yay; "
+               L"else echo COSMOS_HELPER=none; fi'";
         if (task == Task::Poll && !h.watch.empty()) {
             cmd +=
                 L"; env LC_ALL=C systemctl show --no-pager -p Id -p LoadState -p ActiveState -p SubState";
@@ -52,6 +78,10 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
                        L" -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic";
             for (auto &s : h.watch)
                 cmd += L" " + s + L".service";
+        }
+        if (task == Task::Poll) {
+            cmd += L"; ";
+            cmd += journalQuery;
         }
     }
     args.push_back(cmd);
@@ -217,6 +247,32 @@ inline Unit::Completion nftablesCompletion(std::map<wstring, wstring> &fields) {
     // CLD_EXITED is 1 on Linux. Signal termination is never a successful load.
     return code == 1 && status == 0 ? C::Loaded : C::Failed;
 }
+inline void parseJournal(Host &h, const vector<wstring> &lines) {
+    h.journalAvailable = h.journalLimited = false;
+    h.sshEvents.clear();
+    auto start = std::find(lines.begin(), lines.end(), L"COSMOS_JOURNAL");
+    if (start == lines.end())
+        return;
+    vector<SshEvent> events;
+    for (auto it = start + 1; it != lines.end(); ++it) {
+        if (*it == L"COSMOS_JOURNAL_END=0" || (*it == L"COSMOS_JOURNAL_END=1" && events.empty())) {
+            h.journalAvailable = true;
+            h.sshEvents = std::move(events);
+            return;
+        }
+        auto fields = split(*it, L' ');
+        if (fields.size() != 3 || fields[0].size() != 24 || fields[0][10] != L'T' ||
+            fields[0].find_first_not_of(L"0123456789T:+-") != wstring::npos || ipKey(fields[2]).empty() ||
+            (fields[1] != L"1" && fields[1] != L"2" && fields[1] != L"3"))
+            return;
+        if (events.size() == 200) {
+            h.journalLimited = true;
+            continue;
+        }
+        auto kind = fields[1] == L"1" ? L"Failed login" : fields[1] == L"2" ? L"Invalid user" : L"Attempt limit";
+        events.push_back({fields[0].substr(11, 8), kind, fields[2]});
+    }
+}
 inline bool parse(Host &h, Task task, const Result &r) {
     auto lines = split(r.output, L'\n');
     auto mark = std::find(lines.begin(), lines.end(), L"COSMOS_START");
@@ -225,23 +281,39 @@ inline bool parse(Host &h, Task task, const Result &r) {
         lines.erase(lines.begin(), mark + 1);
     if (task == Task::Packages) {
         h.packageAttempt = now();
-        vector<Package> found;
-        if (!ready || (r.code != 0 && r.code != 2)) {
+        auto divider = std::find(lines.begin(), lines.end(), L"COSMOS_AUR");
+        bool combined = divider != lines.end();
+        if (!ready || r.code == 255 || r.code == 254 ||
+            (!combined && (!h.helper().empty() || (r.code != 0 && r.code != 2)))) {
             h.packageNote = r.code == 127 ? L"Install pacman-contrib for checkupdates."
                                           : L"Package check unavailable. Retry later.";
             return false;
         }
-        for (auto &line : lines) {
-            auto a = split(line, L' ');
-            if (a.size() < 4 || a[2] != L"->" || r.code != 0) {
-                h.packageNote = L"Unexpected package output.";
-                return false;
+        vector<Package> found;
+        std::set<wstring> names;
+        auto append = [&](auto first, auto end, bool aur) {
+            for (; first != end; ++first) {
+                auto a = split(*first, L' ');
+                if (a.size() < 4 || a[2] != L"->")
+                    return false;
+                if (names.insert(a[0]).second)
+                    found.push_back({a[0], a[1], a[3], aur});
             }
-            found.push_back({a[0], a[1], a[3]});
-        }
-        if (found.empty() && r.code != 2) {
-            h.packageNote = L"No package result.";
+            return true;
+        };
+        if (!append(lines.begin(), divider, false) || (!combined && (found.empty() != (r.code == 2)))) {
+            h.packageNote = L"Unexpected package output.";
             return false;
+        }
+        h.aurWarning.clear();
+        if (combined) {
+            size_t repos = found.size();
+            // Some helpers return 1 with no output when there are no upgrades.
+            bool empty = r.code == 1 && divider + 1 == lines.end() && r.error.empty();
+            if ((!empty && r.code != 0) || !append(divider + 1, lines.end(), true)) {
+                found.resize(repos);
+                h.aurWarning = L"AUR unavailable · " + h.helper();
+            }
         }
         h.packages = std::move(found);
         h.packageNote.clear();
@@ -271,6 +343,8 @@ inline bool parse(Host &h, Task task, const Result &r) {
         if (pos == wstring::npos)
             continue;
         auto key = l.substr(0, pos), v = l.substr(pos + 1);
+        if (key == L"COSMOS_HELPER")
+            h.detectedHelper = v == L"paru" || v == L"yay" ? v : L"";
         if (key == L"PRETTY_NAME") {
             if (v.size() > 1 && v.front() == L'"' && v.back() == L'"')
                 v = v.substr(1, v.size() - 2);
@@ -293,6 +367,7 @@ inline bool parse(Host &h, Task task, const Result &r) {
             nftables[key] = v;
     }
     if (task == Task::Poll) {
+        parseJournal(h, lines);
         h.units.clear();
         for (auto &n : h.watch) {
             auto &v = byName[n];

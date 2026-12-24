@@ -36,21 +36,44 @@ struct Options {
     bool live = false, compact = false, plain = false, alerts = true, updates = true;
 };
 
-// Version 2 adds a WireGuard IP after each address. Keep writing v1 when
-// neither workspace has a second route. Profiles stay local to one OS.
+// Version 2 adds a WireGuard IP after each address. Version 3 adds the interval and AUR overrides.
+// Use the oldest compatible format so the default cadence works with earlier profiles.
 // Only explicitly listed configuration fields cross the persistence boundary.
+// Portable inventories use UTF-8. Local profiles retain the native wchar_t representation.
+inline std::string encodeText(const wstring &text) {
+#ifdef _WIN32
+    if (text.empty())
+        return {};
+    int n = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), int(text.size()), nullptr, 0, nullptr, nullptr);
+    std::string bytes(n, 0);
+    if (!n || !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, text.data(), int(text.size()),
+                                   bytes.data(), n, nullptr, nullptr))
+        return {};
+    return bytes;
+#else
+    return utf8(text);
+#endif
+}
+
 struct Writer {
     vector<uint8_t> bytes;
+    bool portable = false;
     void number(uint32_t n) {
         auto p = reinterpret_cast<const uint8_t *>(&n);
         bytes.insert(bytes.end(), p, p + sizeof(n));
     }
     void string(const wstring &s) {
+        if (portable) {
+            auto encoded = encodeText(s);
+            number(uint32_t(encoded.size()));
+            bytes.insert(bytes.end(), encoded.begin(), encoded.end());
+            return;
+        }
         number(uint32_t(s.size()));
         auto p = reinterpret_cast<const uint8_t *>(s.data());
         bytes.insert(bytes.end(), p, p + s.size() * sizeof(wchar_t));
     }
-    void fleet(const Fleet &f, bool routes) {
+    void fleet(const Fleet &f, bool routes, bool custom) {
         number(f.nextGroup);
         number(f.nextHost);
         number(uint32_t(f.groups.size()));
@@ -67,6 +90,8 @@ struct Writer {
             string(h.address);
             if (routes)
                 string(h.wireguard);
+            if (custom)
+                string(h.aurHelper);
             string(h.user);
             string(h.port);
             number(h.paused);
@@ -82,24 +107,31 @@ struct Writer {
         auto hasRoute = [](const Fleet &f) {
             return std::any_of(f.hosts.begin(), f.hosts.end(), [](auto &h) { return !h.wireguard.empty(); });
         };
-        bool routes = hasRoute(demo) || hasRoute(real);
-        number(routes ? 2 : 1);
+        auto hasHelper = [](const Fleet &f) {
+            return std::any_of(f.hosts.begin(), f.hosts.end(), [](auto &h) { return !h.aurHelper.empty(); });
+        };
+        bool custom = o.prefs.updateHours != Prefs{}.updateHours || hasHelper(demo) || hasHelper(real);
+        bool routes = custom || hasRoute(demo) || hasRoute(real);
+        number(custom ? 3 : routes ? 2 : 1);
         string(o.prefs.root);
         number(o.prefs.fish);
         number(o.prefs.seconds);
+        if (custom)
+            number(o.prefs.updateHours);
         number(o.live);
         number(o.compact);
         number(o.plain);
         number(o.alerts);
         number(o.updates);
-        fleet(demo, routes);
-        fleet(real, routes);
+        fleet(demo, routes, custom);
+        fleet(real, routes, custom);
     }
 };
 
 struct Invalid {};
 struct Reader {
     std::span<const uint8_t> bytes;
+    bool portable = false;
     int number(int high, int low = 0) {
         uint32_t n;
         if (bytes.size() < sizeof(n))
@@ -112,6 +144,24 @@ struct Reader {
     }
     bool flag() { return number(1) != 0; }
     wstring string(int high) {
+        if (portable) {
+            int n = number(high * 4);
+            if (size_t(n) > bytes.size())
+                throw Invalid{};
+            std::string encoded(reinterpret_cast<const char *>(bytes.data()), n);
+            bytes = bytes.subspan(n);
+#ifdef _WIN32
+            wstring value(MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, encoded.data(), n, nullptr, 0), 0);
+            if (n && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, encoded.data(), n, value.data(), int(value.size())))
+                throw Invalid{};
+#else
+            auto value = wide(encoded);
+#endif
+            if (value.size() > size_t(high) || encodeText(value) != encoded ||
+                std::any_of(value.begin(), value.end(), [](wchar_t c) { return c < 32 || c == 127; }))
+                throw Invalid{};
+            return value;
+        }
         int length = number(high);
         size_t size = length * sizeof(wchar_t);
         if (size > bytes.size())
@@ -123,7 +173,7 @@ struct Reader {
             throw Invalid{};
         return s;
     }
-    Fleet fleet(bool routes) {
+    Fleet fleet(int version) {
         Fleet f;
         f.groups.clear();
         f.nextGroup = number(maxId, 1);
@@ -141,8 +191,10 @@ struct Reader {
             h.art = number(7);
             h.name = string(40);
             h.address = string(253);
-            if (routes)
+            if (version >= 2)
                 h.wireguard = string(45);
+            if (version >= 3)
+                h.aurHelper = string(4);
             h.user = string(64);
             h.port = string(5);
             h.paused = flag();
@@ -161,7 +213,7 @@ struct Reader {
     }
     bool decode(Options &options, Fleet &demo, Fleet &real) {
         try {
-            bool routes = number(2, 1) == 2;
+            int version = number(3, 1);
             Options o;
             o.prefs.root = string(32767);
 #ifndef _WIN32
@@ -177,12 +229,18 @@ struct Reader {
                 std::find(serviceIntervals.begin(), serviceIntervals.end(), seconds) == serviceIntervals.end())
                 throw Invalid{};
             o.prefs.seconds = seconds;
+            if (version >= 3) {
+                int hours = number(updateIntervals.back());
+                if (std::find(updateIntervals.begin(), updateIntervals.end(), hours) == updateIntervals.end())
+                    throw Invalid{};
+                o.prefs.updateHours = hours;
+            }
             o.live = flag();
             o.compact = flag();
             o.plain = flag();
             o.alerts = flag();
             o.updates = flag();
-            Fleet samples = fleet(routes), servers = fleet(routes);
+            Fleet samples = fleet(version), servers = fleet(version);
             if (!bytes.empty())
                 throw Invalid{};
             // Recreate illustrative observations only in the demo workspace.

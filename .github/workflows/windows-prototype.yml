@@ -2,10 +2,6 @@ name: Windows prototype
 
 on:
   workflow_call:
-    inputs:
-      linux_digest:
-        required: true
-        type: string
     outputs:
       tag:
         value: ${{ jobs.native.outputs.tag }}
@@ -64,8 +60,6 @@ jobs:
 
       - name: Check version, privacy and release channel
         id: package
-        env:
-          LINUX_DIGEST: ${{ inputs.linux_digest }}
         shell: pwsh
         working-directory: .
         run: |
@@ -81,12 +75,10 @@ jobs:
           if ($meta.IsPreRelease -ne ($header -match '#define COSMOS_PRERELEASE 1')) { throw 'Channel mismatch' }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: github.event_name == 'push' && github.ref_type == 'tag'
+        if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch' || github.base_ref == 'main'
         with:
-          name: cosmos-x64-${{ github.run_id }}
-          path: |
-            prototypes/native/build/package/COSMOS.exe
-            prototypes/native/build/package/notes.md
+          name: cosmos-dist-windows
+          path: prototypes/native/build/portable/*.zip
           retention-days: 2
           overwrite: true
           if-no-files-found: error

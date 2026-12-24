@@ -12,7 +12,7 @@ The prototype runs on Windows x64 and [Arch Linux with KDE Plasma on Wayland](wa
 | UI | Win32, Direct2D, DirectWrite, native text fields and folder picker | Add UI Automation, system contrast support and full keyboard navigation. |
 | Data | Per-user settings and separate Demo and Live SSH inventories | Add optional bounded history with a retention policy. |
 | SSH | MSYS2 on Windows and system OpenSSH on Linux. Fish is the default. Bash is selectable. | Keep the selector and add diagnostics for the selected shell, agent and trust failures. |
-| Monitoring | Linux identity, running kernel, systemd units, SSH availability and Arch repository packages | Improve freshness, distinguish required units and support opt-in AUR checks. |
+| Monitoring | Linux identity, running kernel, systemd units, SSH availability and Arch packages, AUR and SSH activity | Improve freshness and distinguish required units. |
 | Management | Add, edit, remove, group, pause, resume and refresh server records | Add bulk assignment, maintenance windows and configuration backup. Keep remote checks read-only. |
 | Background | Tray icon, notifications and a single running instance per session | Optional start at sign-in, event history, alert grouping and policies per host. |
 
@@ -54,7 +54,7 @@ For the design review, try one small window and one maximized window. Compare ho
 | --- | --- | --- |
 | Add or change address | 5 s connect timeout, 15 s per path | Require the SSH command marker and Linux kernel response before accepting the record. |
 | Identity and services | Every 5 min by default, also 10, 15 or 30 min, 20 s per path | Collect kernel release, OS name and systemd properties in one session. |
-| Arch repositories | Initially and hourly, 60 s per path | Compare installed and available package versions. Preserve the last good snapshot on error. |
+| Arch repositories and AUR | Initially and every 1, 3, 6 (default), 12, 24 or 168 hours, 60 s per path | Compare installed and available package versions. Preserve the last good snapshot on error. |
 | Manual refresh | Requested on demand | Queue a new health and package check. Skip paused hosts. |
 
 Each check starts with the usual address. If DNS fails or the SSH connection is unreachable, times out or is refused, retry once using the optional WireGuard IP. Never switch on a host-key or login error, a canceled check, a local process timeout or a remote command failure. Record only the final result. Both paths share one server record and one alert history.
@@ -83,7 +83,9 @@ For an inactive `nftables.service` with `Type=oneshot` and `RemainAfterExit=no`,
 
 Use [checkupdates from pacman-contrib](https://man.archlinux.org/man/extra/pacman-contrib/checkupdates.8.en) on the remote host. It refreshes a separate package database. Exit 0 carries pending versions, 2 means none available and 1 means failure. A missing binary, invalid output, timeout or mirror error must never be displayed as up to date.
 
-For release, offer a clearly labeled cached fallback with [pacman -Qu](https://man.archlinux.org/man/pacman.8.en) when fresh checks are unavailable. Show the database age where known. Avoid refreshing the live package database as a side effect of monitoring. Evaluate an opt-in AUR-only query with [paru](https://github.com/Morganamilo/paru) against the installed version. Confirm the command, output format, exit behavior and external requests before enabling it. Track AUR freshness and errors separately. Never double-count official packages or run an upgrade.
+Use the detected [paru](https://github.com/Morganamilo/paru) or [yay](https://github.com/Jguer/yay) helper for AUR-only queries. Allow per-server overrides or disabling the query. Deduplicate by package name and keep official updates visible when the helper fails.
+
+Filter SSH journal entries on the server. Limit the view to the latest 200 matching events in 24 hours. Distinguish unavailable data from an empty journal. Keep timestamps, categories and source IPs in memory only.
 
 ## 5. Tray and notification design
 
@@ -92,7 +94,7 @@ For release, offer a clearly labeled cached fallback with [pacman -Qu](https://m
 Use the original icon with a dark-edged disc in the lower-right corner. Select a badge from all monitored servers in the active workspace, independent of the selected table filter. Paused hosts do not contribute.
 
 1. **Red wins** when any SSH endpoint is offline.
-2. **Yellow** covers access and collector problems, inactive or failed services, or pending repository updates if enabled.
+2. **Yellow** covers access and collector problems, inactive or failed services, or pending package updates if enabled.
 3. **Clear** keeps the original icon when no alerts are active. The tooltip distinguishes zero servers, paused servers and an online fleet.
 
 On Windows, click the icon or a notification to open COSMOS. Right-click for Open, Check now, Notifications, Test notification or Exit. Close and Minimize hide the window while monitoring continues. Opening a second copy restores the first window. Restore the tray registration after Explorer restarts. If Windows cannot register an icon, leave the ordinary window controls usable.

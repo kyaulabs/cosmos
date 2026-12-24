@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import os
 import re
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,7 +35,7 @@ def verify_channel(prototype, product):
 
 def privacy_check(payload):
     """Reject saved profiles, workstation paths, key material and private IPv4 literals."""
-    if re.search(rb"COSMOS-PROFILE/[0-9]+\n[^\0]", payload):
+    if re.search(rb"COSMOS-(?:PROFILE|SERVERS)/[0-9]+\n[^\0]", payload):
         raise ValueError("Embedded COSMOS profile in public artifact")
     # Both Windows UTF-16 and Linux UTF-32 wide strings can start at any byte offset.
     for encoding, width in (("latin1", 1), ("utf-16-le", 2), ("utf-32-le", 4)):
@@ -49,13 +50,9 @@ def check_text(text):
         raise ValueError("Possible local data in public artifact")
 
 
-def render_notes(version, prototype, digest, run_id=None, linux_digest=None):
-    """Render the same tagged release body for a new build or an existing GitHub asset."""
-    if not VERSION.fullmatch(version) or not re.fullmatch(r"[0-9a-f]{64}", digest):
-        raise ValueError("Invalid release version or digest")
-    dual = version not in {"0.0.1", "0.0.2"}
-    if dual != (linux_digest is not None) or (dual and not re.fullmatch(r"[0-9a-f]{64}", linux_digest)):
-        raise ValueError("Linux digest required only for dual releases")
+def release_fields(version, prototype, run_id):
+    if not VERSION.fullmatch(version):
+        raise ValueError("Invalid release version")
     if run_id and not re.fullmatch(r"[0-9]+", run_id):
         raise ValueError("Invalid workflow run ID")
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
@@ -72,17 +69,40 @@ def render_notes(version, prototype, digest, run_id=None, linux_digest=None):
     changes = (f"{repo}/compare/v{versions[i + 1]}...v{version}" if i + 1 < len(versions)
                else f"{repo}/tree/v{version}")
     channel = "Prerelease" if prototype else "Stable release"
-    fields = {
+    return {
         "VERSION": version, "CHANNEL": channel,
+        "HIGHLIGHTS": parts[0], "FEATURES": parts[1], "UPGRADE": parts[2],
+        "COMMITS": commits.strip(), "CHANGES_URL": changes,
+        "CHECKS": f"{repo}/actions/runs/{run_id}" if run_id else f"{repo}/actions/workflows/release.yml",
+    }
+
+def fill_template(path, fields):
+    template = (ROOT / ".github" / path).read_text(encoding="utf-8")
+    notes = re.sub(r"\{\{([A-Z0-9_]+)\}\}", lambda match: fields.get(match[1], match[0]), template)
+    if "{{" in notes or "}}" in notes:
+        raise ValueError("Incomplete release template")
+    privacy_check(notes.encode())
+    return notes
+
+
+def render_notes(version, prototype, digest, run_id=None, linux_digest=None):
+    """Render the same tagged release body for a new build or an existing GitHub asset."""
+    if not VERSION.fullmatch(version) or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("Invalid release version or digest")
+    dual = version not in {"0.0.1", "0.0.2"}
+    if dual != (linux_digest is not None) or (dual and not re.fullmatch(r"[0-9a-f]{64}", linux_digest)):
+        raise ValueError("Linux digest required only for dual releases")
+    fields = release_fields(version, prototype, run_id)
+    repo = "https://github.com/kyaulabs/cosmos"
+    channel = fields["CHANNEL"]
+    fields.update({
+        "SHA256": digest,
         "LINUX_ROW": "", "LINUX_SETUP": "",
         "PACKAGING": "The Windows executable includes the artwork and C++ libraries. Try Demo on its own.",
         "SSH": "Live SSH uses your MSYS2 installation and existing SSH agent.",
         "VALIDATION": "runs Windows tests, renders offline previews and verifies the draft download.",
 
-        "HIGHLIGHTS": parts[0], "FEATURES": parts[1], "UPGRADE": parts[2],
-        "SHA256": digest, "COMMITS": commits.strip(), "CHANGES_URL": changes,
-        "CHECKS": f"{repo}/actions/runs/{run_id}" if run_id else f"{repo}/actions/workflows/release.yml",
-    }
+    })
     if dual:
         fields.update({
             "LINUX_ROW": (f" |\n| Arch Linux x86-64 · Plasma Wayland | {channel} | "
@@ -98,12 +118,22 @@ def render_notes(version, prototype, digest, run_id=None, linux_digest=None):
             "VALIDATION": ("runs native tests on both systems, renders offline previews, opens a window in "
                            "virtual KWin and verifies both draft downloads against their build hashes."),
         })
-    template = (ROOT / ".github/RELEASE_TEMPLATE.md").read_text(encoding="utf-8")
-    notes = re.sub(r"\{\{([A-Z0-9_]+)\}\}", lambda match: fields.get(match[1], match[0]), template)
-    if "{{" in notes or "}}" in notes or digest not in notes:
-        raise ValueError("Incomplete release template")
-    privacy_check(notes.encode())
-    return notes
+    return fill_template("RELEASE_TEMPLATE_LEGACY.md", fields)
+
+
+def windows_name(version):
+    return f"cosmos-{version}-windows-x86_64.zip"
+
+
+def verify_windows(path):
+    with ZipFile(path) as archive:
+        if archive.namelist() != ["COSMOS.exe"]:
+            raise ValueError("Expected exactly one portable executable")
+        content = archive.read("COSMOS.exe")
+    if not content.startswith(b"MZ"):
+        raise ValueError("Expected a Windows executable")
+    privacy_check(content)
+    return content
 
 
 def check_linux(binary, tag=None):
@@ -115,7 +145,7 @@ def check_linux(binary, tag=None):
         raise ValueError("Expected an x86-64 Linux executable")
     privacy_check(content)
     digest = hashlib.sha256(content).hexdigest()
-    print(f"v{version} | Arch Linux | SHA-256 {digest}")
+    print(f"v{version} | Linux | SHA-256 {digest}")
     return version, prototype, digest
 
 
@@ -127,22 +157,18 @@ def stage(binary, destination, tag=None):
     if not content.startswith(b"MZ"):
         raise ValueError("Expected a Windows executable")
     privacy_check(content)
-    digest = hashlib.sha256(content).hexdigest()
-    # Standalone Windows CI checks the binary. Release runs also supply the verified Linux hash.
-    linux_digest = os.environ.get("LINUX_DIGEST")
-    notes = None
-    if tag or linux_digest:
-        notes = render_notes(version, prototype, digest, os.environ.get("GITHUB_RUN_ID"), linux_digest)
-    channel = "Prerelease" if prototype else "Stable release"
+    name = windows_name(version)
     destination.mkdir(exist_ok=True, parents=True)
-    if any(p.name not in {"COSMOS.exe", "notes.md"} or p.is_symlink() or not p.is_file()
-           for p in destination.iterdir()):
+    if destination.is_symlink() or any(p.name != name or p.is_symlink() or not p.is_file()
+                                       for p in destination.iterdir()):
         raise ValueError("Unexpected files in the release folder")
-    (destination / "COSMOS.exe").write_bytes(content)
-    if notes:
-        (destination / "notes.md").write_text(notes, encoding="utf-8", newline="\n")
-    else:
-        (destination / "notes.md").unlink(missing_ok=True)
+    path = destination / name
+    with ZipFile(path, "w") as archive:
+        archive.writestr(ZipInfo("COSMOS.exe"), content, compress_type=ZIP_DEFLATED, compresslevel=9)
+    if verify_windows(path) != content:
+        raise ValueError("Portable ZIP does not match the build")
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    channel = "Prerelease" if prototype else "Stable release"
     print(f"v{version} | {channel} | SHA-256 {digest}")
     return version, prototype, digest
 
@@ -150,7 +176,7 @@ def stage(binary, destination, tag=None):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--tag")
-    parser.add_argument("--output", type=Path, default=NATIVE / "build/package")
+    parser.add_argument("--output", type=Path, default=NATIVE / "build/portable")
     parser.add_argument("--linux", type=Path, metavar="ELF")
     args = parser.parse_args()
     if args.linux:

@@ -6,20 +6,26 @@
 [![Discord](https://img.shields.io/discord/88713030895943680?logo=discord&label=Discord)](https://discord.gg/DSvUNYm)
 [![Arch Linux build](https://github.com/kyaulabs/cosmos/actions/workflows/linux-prototype.yml/badge.svg?branch=develop)](https://github.com/kyaulabs/cosmos/actions/workflows/linux-prototype.yml)
 
-COSMOS monitors Arch Linux servers from the Windows or KDE Plasma system tray. It uses your existing SSH configuration and agent to check reachability, systemd services, the running kernel and pending repository updates.
+COSMOS monitors Arch Linux servers from the Windows or KDE Plasma system tray. It uses your existing SSH configuration and agent to check reachability, systemd services, the running kernel and pending repository and AUR updates.
 
-**v0.0.7 is a prerelease.** The first launch opens Demo. COSMOS saves settings, servers and groups in a [local profile](prototypes/native/README.md#local-profile) on each desktop. It reopens the last workspace. If you leave Live SSH selected, monitoring resumes for unpaused servers.
+**v0.0.8 is a prerelease.** The first launch opens Demo. COSMOS saves settings, servers and groups in a [local profile](prototypes/native/README.md#local-profile) on each desktop. It reopens the last workspace. If you leave Live SSH selected, monitoring resumes for unpaused servers.
 
-Windows protects the profile with Data Protection. On Arch Linux, [systemd credentials](docs/wayland.md#local-profile) encrypt it for your account. The first launch upgrades Linux profiles from v0.0.3 and v0.0.4 in place. Those versions cannot read the upgraded file.
+Windows protects the profile with Data Protection. On Linux, [systemd credentials](docs/wayland.md#local-profile) encrypt it for your account. The first launch upgrades Linux profiles from v0.0.3 and v0.0.4 in place. Those versions cannot read the upgraded file.
 
 ![COSMOS monitoring eight example servers](prototypes/native/preview/overview.png)
 
 ## Quick start
 
-Download one executable from the [GitHub prereleases](https://github.com/kyaulabs/cosmos/releases) and check its SHA-256 against the release notes. Both include the artwork and fonts.
+Choose an x86-64 download from the [GitHub prereleases](https://github.com/kyaulabs/cosmos/releases). Verify it with its matching SHA-256 file before opening it.
 
-- **Windows x64** — Run `COSMOS.exe`. Live monitoring uses MSYS2.
-- **Arch Linux x86-64** — In [Plasma on Wayland](docs/wayland.md), run `chmod +x cosmos` and then `./cosmos`. Live monitoring uses system OpenSSH.
+| Desktop | Download | Start COSMOS |
+| --- | --- | --- |
+| Windows | Portable ZIP | Extract and run `COSMOS.exe`. Live SSH uses MSYS2. |
+| Arch Linux | `.pkg.tar.zst` | Install with pacman. |
+| Ubuntu 26.04 | `.deb` | Install with apt. |
+| Fedora 43 or 44 | Matching `.fc43` or `.fc44` RPM | Install with dnf. |
+
+The [Linux packages](docs/wayland.md) add a launcher and icon for Plasma on Wayland. The [source archive](https://github.com/kyaulabs/cosmos/releases) contains both native builds and the packaging recipes.
 
 To build it yourself on x64 Windows, install Visual Studio 2022 Build Tools with the MSVC x64 toolchain and Windows SDK. In PowerShell, run the following commands.
 
@@ -37,7 +43,8 @@ The build produces one application file, `dist\COSMOS.exe`. The native C++20 UI 
 1. In **Settings**, select the MSYS2 root on Windows or check the system tools on Linux. Choose fish (default) or bash and click **Save settings**.
 2. Confirm the host key is already trusted and SSH works with your existing agent. COSMOS never asks for your private key or PIN.
 3. Choose **Demo data → Use live SSH**. Select **Add server**, enter a name and SSH alias or address, then choose groups and services.
-4. Select **Test SSH & save**. A successful Linux response starts monitoring. Repository checks use `checkupdates` from `pacman-contrib` on the server.
+4. Select **Test SSH & save**. A successful Linux response starts monitoring. Repository checks use `checkupdates` from `pacman-contrib` on the server. COSMOS detects paru or yay and marks AUR packages in [Updates](prototypes/native/preview/updates.png).
+5. Open a server’s [SSH activity](prototypes/native/preview/ssh-activity.png) to see recent authentication failures. Choose **Settings → Import / Export** to [move servers between desktops](prototypes/native/README.md#transfer-servers).
 
 If you use WireGuard, enter the server’s tunnel IP in [Edit server](prototypes/native/preview/wireguard-edit.png). COSMOS tries the regular address first. The [WireGuard group](prototypes/native/preview/wireguard.png) shows both addresses in one row. Start the tunnel yourself. COSMOS leaves your network settings unchanged.
 

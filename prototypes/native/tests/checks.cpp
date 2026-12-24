@@ -43,6 +43,32 @@ static void checkNftables() {
     assert(sshArguments(h, Task::Poll).back().find(L"ExecMain") == wstring::npos);
 }
 
+static void checkJournal() {
+    Host h;
+    auto poll = [&](wstring events) {
+        assert(parse(h, Task::Poll, {0, L"COSMOS_START\nLinux\n6.12\n" + events, L""}));
+        assert(h.online());
+    };
+    poll(L"");
+    assert(!h.journalAvailable);
+    poll(L"COSMOS_JOURNAL\nCOSMOS_JOURNAL_END=1\n");
+    assert(h.journalAvailable && h.sshEvents.empty());
+    poll(L"COSMOS_JOURNAL\n2026-01-01T08:31:22+0000 1 192.0.2.5\n"
+         L"2026-01-01T08:20:01+0000 2 2001:db8::1\nCOSMOS_JOURNAL_END=0\n");
+    assert(h.journalAvailable && h.sshEvents.size() == 2 && h.sshEvents[0].time == L"08:31:22");
+    assert(h.sshEvents[1].address == L"2001:db8::1" && h.sshEvents[1].kind == L"Invalid user");
+    poll(L"COSMOS_JOURNAL\n2026-01-01T08:31:22+0000 1 bad\nCOSMOS_JOURNAL_END=0\n");
+    assert(!h.journalAvailable && h.sshEvents.empty());
+    poll(L"COSMOS_JOURNAL\nCOSMOS_JOURNAL_END=124\n");
+    assert(!h.journalAvailable);
+    wstring many = L"COSMOS_JOURNAL\n";
+    for (int i = 0; i < 201; ++i)
+        many += L"2026-01-01T08:31:22+0000 3 198.51.100.5\n";
+    poll(many + L"COSMOS_JOURNAL_END=0\n");
+    assert(h.journalAvailable && h.journalLimited && h.sshEvents.size() == 200);
+    assert(sshArguments(h, Task::Verify).back().find(L"journalctl") == wstring::npos);
+}
+
 static void checkRoutes() {
     Host h;
     h.name = L"Gateway";
@@ -149,6 +175,7 @@ int wmain(int argc, wchar_t **argv) {
 int main(int argc, char **argv) {
 #endif
     checkNftables();
+    checkJournal();
     checkRoutes();
     Host h;
     h.name = L"test";
@@ -162,6 +189,10 @@ int main(int argc, char **argv) {
     invalid = h;
     invalid.address = L"-V";
     assert(!validate(invalid, Fleet{}).empty());
+    invalid = h;
+    invalid.aurHelper = L"paru;id";
+    assert(!validate(invalid, Fleet{}).empty());
+    assert(sshArguments(invalid, Task::Packages).back().find(L";id") == wstring::npos);
     invalid = h;
     invalid.port = L"65536";
     assert(!validate(invalid, Fleet{}).empty());
@@ -177,6 +208,23 @@ int main(int argc, char **argv) {
     assert(h.packages.size() == 1 && !h.currentPackages());
     assert(parse(h, Task::Packages, {2, L"COSMOS_START\n", L""}));
     assert(h.packages.empty() && h.currentPackages());
+    Host arch = h;
+    assert(parse(arch, Task::Verify, {0, L"COSMOS_START\nLinux\n6.12\nCOSMOS_HELPER=paru\n", L""}));
+    assert(arch.helper() == L"paru" && arch.aurHelper.empty());
+    auto cmd = sshArguments(arch, Task::Packages).back();
+    assert(cmd.find(L"checkupdates --nocolor") != wstring::npos && cmd.find(L"paru -Qua") != wstring::npos);
+    assert(parse(arch, Task::Packages, {0, L"COSMOS_START\nrepo 1 -> 2\nCOSMOS_AUR\n"
+                                            L"repo 1 -> 2\ncustom 2 -> 3\n", L""}));
+    assert(arch.packages.size() == 2 && !arch.packages[0].aur && arch.packages[1].aur);
+    arch.aurHelper = L"yay";
+    assert(sshArguments(arch, Task::Packages).back().find(L"yay -Qua") != wstring::npos);
+    assert(parse(arch, Task::Packages, {127, L"COSMOS_START\nrepo 1 -> 2\nCOSMOS_AUR\n", L"missing"}));
+    assert(arch.currentPackages() && arch.packages.size() == 1 && !arch.aurWarning.empty());
+    assert(parse(arch, Task::Packages, {0, L"COSMOS_START\nCOSMOS_AUR\ncustom 1 -> 2\n", L""}));
+    assert(arch.packages.size() == 1 && arch.aurWarning.empty());
+    assert(!parse(arch, Task::Packages, {127, L"COSMOS_START\n", L"missing"}));
+    arch.aurHelper = L"none";
+    assert(sshArguments(arch, Task::Packages).back().find(L"-Qua") == wstring::npos);
     assert(!parse(h, Task::Poll, {255, L"", L"Permission denied"}));
     assert(h.state == State::Access && !h.currentPackages());
     assert(!parse(h, Task::Poll, {255, L"", L"Connection timed out"}));
