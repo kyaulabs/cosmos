@@ -109,8 +109,9 @@ inline void App::securityPanel(const Host &h, float y) {
     const int review = p.attention(), unknown = p.unknown(), passed = P::Count - review - unknown;
     text(h.online() ? (unknown == P::Count ? L"Checks unavailable" : security::summary(review)) : h.status(),
          x, y, 292, 36, 21, white, 600);
-    text(h.online() ? L"Checked  " + age(h.lastGood) : L"Last success  " + age(h.lastGood),
-         x + 270, y, 210, 36, 13, muted, 400, End);
+    text(h.online() ? L"Routine  " + age(h.lastGood) : L"Last success  " + age(h.lastGood),
+         x + 270, y - 4, 210, 21, 12, muted, 400, End);
+    text(L"Extended  " + age(h.securityAttempt), x + 270, y + 15, 210, 21, 12, muted, 400, End);
     for (int i = 0; i < P::Count; ++i)
         fill(at(x + i * 60, y + 44, 56, 6), !h.online() ? faint : i < passed ? mint :
              i < passed + review ? gold : 0x565d76, 3);
@@ -210,6 +211,8 @@ inline void App::securityReport(const Host &h) {
     float bottom = H - 24;
     card(*this, at(x, y, w, bottom - y));
     text(L"Protection checks", x + 21, y + 7, 250, 33, 18, white, 600);
+    text(L"Routine  " + age(h.lastGood) + L"     ·     Extended  " + age(h.securityAttempt),
+         x + 218, y + 8, w - 388, 32, 13, muted, 400, End);
     text(L"Back to fleet", x + w - 156, y + 8, 131, 32, 14, purple, 600, End);
     hit(at(x + w - 162, y + 4, 145, 38), [this] { showReport(0); });
     float observation = x + w * .265f, state = x + w - 150;

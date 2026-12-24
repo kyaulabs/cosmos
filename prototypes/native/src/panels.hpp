@@ -13,8 +13,10 @@ inline void App::settings() {
          : storage.unsaved ? L"Unsaved"
                            : L"Local profile",
          x + w - 466, y - 66, 120, 38, 13, muted, 400, End);
-    fill(at(x, y, w, 314), panel, 12);
-    outline(at(x, y, w, 314), border, 12);
+    bool shortWindow = H < 800;
+    float connection = shortWindow ? 260.f : 314.f;
+    fill(at(x, y, w, connection), panel, 12);
+    outline(at(x, y, w, connection), border, 12);
     float a = x + 26;
     icon(Terminal, a + 11, y + 36, 23, purple);
 #ifdef _WIN32
@@ -49,45 +51,52 @@ inline void App::settings() {
          : okPath         ? mint
                           : pink);
 #endif
-    text(L"Login shell", a, y + 208, w - 52, 22, 14, body, 600);
+    float shellX = a + (shortWindow ? 112 : 0), shellY = y + (shortWindow ? 204 : 240);
+    text(L"Login shell", a, shortWindow ? shellY + 7 : y + 208, 108, 22, 14, body, 600);
     action(
-        a, y + 240, 104, L"fish", Terminal,
+        shellX, shellY, 104, L"fish", Terminal,
         [this] {
             proposed.fish = true;
             pathInfo.clear();
         },
         proposed.fish ? 3 : 0);
     action(
-        a + 115, y + 240, 104, L"bash", Terminal,
+        shellX + 115, shellY, 104, L"bash", Terminal,
         [this] {
             proposed.fish = false;
             pathInfo.clear();
         },
         !proposed.fish ? 3 : 0);
-    text(L"Used locally for SSH. The remote account keeps its own shell.", a + 244, y + 240, w - 300, 36,
-         13.5f, muted);
-    y += 332;
-    fill(at(x, y, w, 178), panel, 12);
-    outline(at(x, y, w, 178), border, 12);
-    icon(Pulse, a + 11, y + 34, 23, cyan);
-    text(L"Monitoring", a + 37, y + 16, w - 80, 34, 19, white, 600);
-    text(L"SSH and service checks", a, y + 63, 320, 28, 14, body, 600);
-    float b = x + w - 26 - (100.f * serviceIntervals.size() - 10);
+    text(L"Used locally for SSH. The remote account keeps its own shell.", shellX + 244, shellY,
+         x + w - shellX - 270, 36, 13.5f, muted);
+    y += connection + (shortWindow ? 14 : 18);
+    fill(at(x, y, w, 230), panel, 12);
+    outline(at(x, y, w, 230), border, 12);
+    icon(Pulse, a + 11, y + 32, 23, cyan);
+    text(L"Monitoring", a + 37, y + 14, w - 80, 34, 19, white, 600);
+    text(L"SSH, services and routine security", a, y + 62, 320, 28, 14, body, 600);
+    float b = x + w - 26 - (75.f * updateIntervals.size() - 8);
     for (int n : serviceIntervals) {
-        action(b, y + 57, 90, to_wstring(n / 60) + L" min", None,
+        action(b, y + 57, 106, to_wstring(n / 60) + L" min", None,
                [this, n] { proposed.seconds = n; }, proposed.seconds == n ? 3 : 0);
-        b += 100;
+        b += 112;
     }
-    line(a, y + 112.5f, x + w - 26, y + 112.5f, border);
-    text(L"Package updates", a, y + 124, 330, 32, 14, body, 600);
-    b = x + w - 26 - (75.f * updateIntervals.size() - 8);
-    for (int hours : updateIntervals) {
-        auto label = hours == 168 ? L"Weekly" : hours == 24 ? L"Daily" : to_wstring(hours) + L"h";
-        action(b, y + 122, 67, label, None, [this, hours] { proposed.updateHours = hours; },
-               proposed.updateHours == hours ? 3 : 0);
-        b += 75;
-    }
-    y += 196;
+    auto hoursRow = [&](float top, int Prefs::*setting) {
+        line(a, top - 10, x + w - 26, top - 10, border);
+        float left = x + w - 26 - (75.f * updateIntervals.size() - 8);
+        for (int hours : updateIntervals) {
+            auto label = hours == 168 ? L"Weekly" : hours == 24 ? L"Daily" : to_wstring(hours) + L"h";
+            action(left, top, 67, label, None, [this, setting, hours] { proposed.*setting = hours; },
+                   proposed.*setting == hours ? 3 : 0);
+            left += 75;
+        }
+    };
+    text(L"Extended security checks", a, y + 110, w - 504, 23, 14, body, 600);
+    text(L"Kernel baseline, AppArmor, auditd and .pacnew", a, y + 132, w - 504, 23, 13, muted);
+    hoursRow(y + 115, &Prefs::securityHours);
+    text(L"Package updates", a, y + 176, w - 504, 32, 14, body, 600);
+    hoursRow(y + 173, &Prefs::updateHours);
+    y += 230 + (shortWindow ? 14 : 18);
     fill(at(x, y, w, 68), panel, 12);
     outline(at(x, y, w, 68), border, 12);
     text(L"Row height", a, y + 14, 112, 38, 14, body, 600);

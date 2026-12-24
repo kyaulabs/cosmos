@@ -54,7 +54,8 @@ For the design review, try one small window and one maximized window. Compare ho
 | Check | Prototype cadence and limits | Interpretation |
 | --- | --- | --- |
 | Add or change address | 5 s connect timeout, 15 s per path | Require the SSH command marker and Linux kernel response before accepting the record. |
-| Protection checks | With service checks | Collect eight read-only results and the 24-hour SSH summary. Cache results locally and show unavailable or stale checks separately. |
+| Routine security | With service checks | Collect failed units, clock sync, log space, nftables loader status and the 24-hour SSH summary. |
+| Extended security | Every 1h by default, also 3h, 6h, 12h, daily or weekly | Check pending configuration, kernel settings, AppArmor and auditd. Share one SSH session when the service poll is also due. |
 | Identity and services | Every 5 min by default, also 10, 15 or 30 min, 20 s per path | Collect kernel release, OS name and systemd properties in one session. |
 | Arch repositories and AUR | Initially and every 1, 3, 6 (default), 12, 24 or 168 hours, 60 s per path | Compare installed and available package versions. Preserve the last good snapshot on error. |
 | Manual refresh | Requested on demand | Queue a new health and package check. Skip paused hosts. |
@@ -136,7 +137,7 @@ Windows saves one versioned [local profile](../prototypes/native/README.md#local
 | Group | Stable ID, display name, icon key, order |
 | Server | Stable ID, name, target, optional user and port, group IDs, artwork, pause state and watch rules |
 
-Each workspace supports eight groups and up to 1,024 servers. Validate all records, limits and group references before applying the profile. Restore each server’s most recent results from a separate encrypted cache when its connection and monitoring configuration still match. Resume the service and package schedules from their own timestamps. Only refresh due, unpaused servers while Live SSH is active. Demo regenerates simulated results. Keep credentials, SSH configuration, command output, history and incidents outside the profile. COSMOS registers no startup task.
+Each workspace supports eight groups and up to 1,024 servers. Validate all records, limits and group references before applying the profile. Restore each server’s most recent results from a separate encrypted cache when its connection and monitoring configuration still match. Resume the service, extended security and package schedules from their own timestamps. Only refresh due, unpaused servers while Live SSH is active. Demo regenerates simulated results. Keep credentials, SSH configuration, command output, history and incidents outside the profile. COSMOS registers no startup task.
 
 ## 8. Release sequence and acceptance gates
 

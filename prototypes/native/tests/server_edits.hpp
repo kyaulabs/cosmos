@@ -10,6 +10,7 @@ static void checkCachedResults() {
     auto &h = source.hosts.front();
     h.lastPackages = h.packageAttempt = last;
     h.checked = h.lastGood = last + 2 * hour;
+    h.securityAttempt = last + hour;
     h.sshEvents[0].occurred = last;
     h.sshEvents[1].occurred = last - 19 * hour;
     h.sshEvents[2].occurred = last - 23 * hour;
@@ -31,6 +32,25 @@ static void checkCachedResults() {
     assert(r.expireEvents(last + 24 * hour) && r.sshEvents.empty());
     auto &prefs = options.prefs;
     assert(prefs.servicesDue(r.checked, reopened) && !prefs.servicesDue(r.checked, r.checked + 1));
+    assert(r.securityAttempt == last + hour && r.protection.values == h.protection.values);
+    prefs.securityHours = 6;
+    assert(!prefs.securityDue(r.securityAttempt, reopened + 2 * hour - 1));
+    assert(prefs.securityDue(r.securityAttempt, reopened + 2 * hour));
+    // The previous cache stored the eight values but no separate timestamp.
+    auto previous = saved.bytes;
+    auto version = profile::protectionFormat;
+    memcpy(previous.data(), &version, sizeof(version));
+    profile::Reader cursor{saved.bytes, true};
+    for (int i = 0; i < 3; ++i)
+        cursor.number(0x7fffffff);
+    for (int i = 0; i < 6; ++i)
+        cursor.string(2048);
+    auto stamp = previous.begin() + (saved.bytes.size() - cursor.bytes.size()) + 32;
+    previous.erase(stamp, stamp + 8);
+    Fleet legacy = base;
+    assert(profile::restoreObservations(previous, legacy, reopened));
+    assert(legacy.hosts.front().securityAttempt == h.lastGood);
+    assert(legacy.hosts.front().protection.values == h.protection.values);
     assert(!prefs.updatesDue(r.packageAttempt, reopened));
     assert(!prefs.updatesDue(r.packageAttempt, reopened + hour - 1));
     assert(prefs.updatesDue(r.packageAttempt, reopened + hour));
@@ -118,7 +138,7 @@ static void checkServerEdits() {
     auto result = host;
     result.busy = false;
     result.kernel = L"new kernel";
-    result.checked = result.packageAttempt = wallNow();
+    result.checked = result.securityAttempt = result.packageAttempt = wallNow();
     app.hostForm(host.id);
     app.setInput(1, L"Renamed");
     app.saveHost();
@@ -140,8 +160,14 @@ static void checkServerEdits() {
     stale.set_value(result);
     app.update();
     assert(host.user == L"monitor" && host.units.size() == 1 && host.units[0].name == L"docker");
+    assert(!host.securityAttempt && host.protection.unknown() == Protection::Count);
     assert(!app.pending.valid());
 
+    host.securityAttempt = host.checked = wallNow();
+    app.showReport(host.id);
+    app.checkSecurity();
+    assert(host.packageAttempt == result.packageAttempt);
+    assert(monitor::scheduledTask(host, app.prefs, wallNow()) == monitor::Task::Poll);
     app.changeMode();
     app.go(Inventory, wireguardGroup);
     app.hostForm();

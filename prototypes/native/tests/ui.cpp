@@ -255,15 +255,15 @@ int main(int argc, char **argv) {
         assert(app.overlay == Closed);
         click(443, 382);
         assert(!app.proposed.fish);
-        click(542, 688);
-        click(app.W - 83, 688);
+        click(542, 740);
+        click(app.W - 83, 740);
         {
             App reopened;
             assert(reopened.openProfile(scratch.dir) && reopened.prefs.fish && reopened.plain &&
                    reopened.compact);
         }
-        click(430, 688);
-        click(app.W - 211, 688);
+        click(430, 740);
+        click(app.W - 211, 740);
         click(321, 382);
         assert(app.proposed.fish);
         // The path check only needs regular files. Never launch a process from the fixture.
@@ -277,12 +277,13 @@ int main(int argc, char **argv) {
         type(6, scratch.dir.c_str());
         click(443, 382);
         click(app.W - 95, 533);
+        click(app.W - 245, 592);
         click(app.W - 105, 77);
         {
             App reopened;
             assert(app.okPath && reopened.openProfile(scratch.dir));
             assert(reopened.prefs.root == scratch.dir && !reopened.prefs.fish &&
-                   reopened.prefs.seconds == 1800);
+                   reopened.prefs.seconds == 1800 && reopened.prefs.securityHours == 12);
         }
         assert(DeleteFileW((bin + L"\\ssh.exe").c_str()) && DeleteFileW((bin + L"\\bash.exe").c_str()));
         assert(RemoveDirectoryW(bin.c_str()) && RemoveDirectoryW(usr.c_str()));

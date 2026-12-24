@@ -101,17 +101,25 @@ static void checkLists(App &app, auto render) {
     app.go(Preferences);
     render();
     assert(app.proposed.seconds == 300);
-    int offset = 345;
+    int offset = 389;
+    float top = app.H < 800 ? 384.f : 458.f;
     for (int seconds : {300, 600, 900, 1800}) {
-        click(app.W - app.margin - 26 - offset, app.H < 800 ? 518.f : 534.f);
+        click(app.W - app.margin - 26 - offset, top + 76);
         assert(app.proposed.seconds == seconds);
-        offset -= 100;
+        offset -= 112;
     }
-    assert(app.proposed.updateHours == 6);
+    assert(app.proposed.updateHours == 6 && app.proposed.securityHours == 1);
     offset = 411;
     for (int hours : {1, 3, 6, 12, 24, 168}) {
-        click(app.W - app.margin - 26 - offset, app.H < 800 ? 583.f : 599.f);
+        click(app.W - app.margin - 26 - offset, top + 134);
+        assert(app.proposed.securityHours == hours && app.proposed.updateHours == 6);
+        offset -= 75;
+    }
+    offset = 411;
+    for (int hours : {1, 3, 6, 12, 24, 168}) {
+        click(app.W - app.margin - 26 - offset, top + 192);
         assert(app.proposed.updateHours == hours && app.proposed.seconds == 1800);
+        assert(app.proposed.securityHours == 168 && app.prefs.securityHours == 1);
         offset -= 75;
     }
     app.go(Dashboard);
@@ -122,7 +130,25 @@ static void checkIntervals() {
     assert(versionLess(L"1.9-2", L"1.9-12"));
     assert(versionLess(L"12.0", L"1:1.0"));
     assert(!versionLess(L"1.10", L"1.9"));
-    assert(Prefs{}.seconds == 300 && Prefs{}.updateHours == 6);
+    assert(Prefs{}.seconds == 300 && Prefs{}.updateHours == 6 && Prefs{}.securityHours == 1);
+    for (int hours : {1, 3, 6, 12, 24, 168, 0, 2, 169}) {
+        profile::Options options, restored;
+        options.prefs.securityHours = hours;
+        options.prefs.updateHours = 12;
+        profile::Writer writer;
+        writer.encode(options, Fleet{}, examples());
+        Fleet demo, real;
+        bool valid = profile::Reader{writer.bytes}.decode(restored, demo, real);
+        if (hours == 0 || hours == 2 || hours == 169) {
+            assert(!valid);
+            continue;
+        }
+        auto &p = restored.prefs;
+        assert(valid && p.updateHours == 12 && p.securityHours == hours);
+        Tick delay = 3600000ULL * hours;
+        assert(p.securityDue(0, 1) && p.securityDue(20, 19));
+        assert(!p.securityDue(17, 16 + delay) && p.securityDue(17, 17 + delay));
+    }
     for (int hours : {1, 3, 6, 12, 24, 168, 0, 2, 169}) {
         profile::Options options, restored;
         options.prefs.seconds = 900;
