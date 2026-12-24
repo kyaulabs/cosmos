@@ -189,7 +189,7 @@ int main(int argc, char **argv) {
         app.mockAt = 1;
         app.update();
         render();
-        assert(app.demo.hosts.size() == 9 && app.overlay == Inspector);
+        assert(app.demo.hosts.size() == 9 && app.overlay == Closed && app.reportId == app.selected);
         {
             App reopened;
             assert(reopened.openProfile(scratch.dir));
@@ -197,15 +197,15 @@ int main(int argc, char **argv) {
         }
         Host *h = app.fleet().get(app.selected);
         assert(h && h->groups.contains(1) && h->watch.size() == 2 && h->watch[1] == L"docker");
-        click(app.W - 320, 172);
+        click(app.W - 226, 78);
         assert(h->paused);
-        click(app.W - 320, 172);
+        click(app.W - 226, 78);
         assert(!h->paused);
-        click(app.W - 120, 172);
+        click(app.W - 120, 78);
         assert(app.overlay == ServerForm);
         type(1, L"example-2");
         app.key(VK_RETURN);
-        assert(!app.verifying && !app.mockAt && app.overlay == Inspector);
+        assert(!app.verifying && !app.mockAt && app.overlay == Closed && app.reportId == app.selected);
         render();
         assert(app.demo.hosts.size() == 9 && h->name == L"example-2");
         app.hostForm(h->id);
@@ -217,9 +217,9 @@ int main(int argc, char **argv) {
         assert(!app.problem.empty() && h->address == L"example.test");
         type(2, L"example.test");
         app.saveHost();
-        assert(!app.verifying && app.overlay == Inspector);
+        assert(!app.verifying && app.overlay == Closed && app.reportId == app.selected);
         render();
-        click(app.W - 48, 173);
+        click(app.W - 48, 78);
         assert(app.overlay == RemoveServer);
         click(app.W / 2 + 193, app.H / 2 + 77);
         assert(app.demo.hosts.size() == 8);
@@ -296,8 +296,8 @@ int main(int argc, char **argv) {
         type(0, L"umbra");
         render();
         click(352, 396);
-        assert(app.overlay == Inspector && app.selected == 6);
-        app.close();
+        assert(app.overlay == Closed && app.reportId == app.selected && app.selected == 6);
+        app.showReport(0);
         render();
         click(463, 76);
         assert(app.overlay == Workspace);

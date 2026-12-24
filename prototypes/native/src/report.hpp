@@ -15,11 +15,12 @@ inline void App::securityReport(const Host &h) {
     icon(Left, x + 28, cy, 22, hot(back) ? white : purple, 2);
     hit(back, [this] { showReport(0); });
     avatar(h.art, x + 85, cy, 56);
-    hit(at(x + 50, y + 4, 76, banner - 8), [this, id = h.id] { showHost(id, 3); });
+    hit(at(x + 50, y + 4, 76, banner - 8), [this] { openTab(6); });
     int nstats = data.totals[Accepted] ? 4 : 3;
     float col = std::clamp(w * .39f / nstats, 94.f, 151.f), start = right - nstats * col;
     float left = x + 130, available = start - left - 8;
-    float nameWidth = min(available - 28, float(measure(h.name, 24, 600)) + 5);
+    bool badge = monitor::quantumBadge(h, prefs, wallNow());
+    float nameWidth = min(available - (badge ? 52 : 28), float(measure(h.name, 24, 600)) + 5);
     text(h.name, left, cy - 34, nameWidth, 34, 24, white, 600);
     icon(Down, left + nameWidth + 12, cy - 15, 17, purple);
     hit(at(left, cy - 36, available, 37), [this] {
@@ -27,6 +28,8 @@ inline void App::securityReport(const Host &h) {
         setOverlay(ReportPicker);
     });
     vector<IconLabel> labelsLine{{None, h.tint(), h.status()}, osLabel(h.os)};
+    if (badge)
+        icon(Quantum, left + nameWidth + 35, cy - 16, 20, 0x58eba9, 1.65f);
     auto extra = inspectorGroups(fleet(), h);
     labelsLine.insert(labelsLine.end(), extra.begin(), extra.end());
     float pos = left, ty = cy + 13;
@@ -48,7 +51,7 @@ inline void App::securityReport(const Host &h) {
         text(item.name, pos + 19, ty - 11, min(span - 25, start - pos - 24), 22, 13, i ? body : h.tint());
         pos += span;
     }
-    hit(at(left, cy + 1, available, banner / 2 - 3), [this, id = h.id] { showHost(id, 3); });
+    hit(at(left, cy + 1, available, banner / 2 - 3), [this] { openTab(6); });
     int stats[] = {Passed, Review, Unknown, Accepted};
     for (int i = 0; i < nstats; ++i) {
         int k = stats[i];
@@ -68,33 +71,51 @@ inline void App::securityReport(const Host &h) {
         (reportTab == 4 && !data.guests && e.get(L"vm") == L"absent"))
         openTab(0);
     wstring tabNames[] = {L"Overview", L"Post-quantum", L"Host checks",
-        L"Containers · " + to_wstring(data.boxes), L"Virtual machines · " + to_wstring(data.guests), L"SSH activity"};
-    Icon symbols[] = {Overview, Padlock, Shield, Box, Server, Terminal};
+        L"Containers · " + to_wstring(data.boxes), L"Virtual machines · " + to_wstring(data.guests),
+        L"SSH activity", L"Services", L"Updates", L"Hardware"};
+    Icon symbols[] = {Overview, Padlock, Shield, Box, Server, Terminal, Pulse, Box, Chip};
     float tabHeight = shortView ? 45.f : 54.f;
     line(x, y + tabHeight, right, y + tabHeight, border);
+    vector<int> tabs;
+    for (int i = 0; i < 9; ++i)
+        if (!((i == 3 && e.get(L"docker") == L"absent") || (i == 4 && e.get(L"vm") == L"absent")))
+            tabs.push_back(i);
+    int size = narrow ? 13 : 14;
+    auto spacing = [&] {
+        float free = w;
+        for (int i : tabs)
+            free -= measure(tabNames[i], size, 600);
+        return free / tabs.size();
+    };
+    if (spacing() < 36) {
+        tabNames[3] = L"Containers";
+        tabNames[4] = L"VMs";
+        tabNames[5] = L"SSH";
+    }
+    float gap = min(49.f, spacing());
     pos = x;
-    for (int i = 0; i < 6; ++i) {
-        if ((i == 3 && e.get(L"docker") == L"absent") || (i == 4 && e.get(L"vm") == L"absent"))
-            continue;
-        int size = narrow ? 13 : 14;
-        float span = measure(tabNames[i], size, 600) + (narrow ? 33.f : 44.f);
+    for (int i : tabs) {
+        float span = measure(tabNames[i], size, 600) + gap;
         auto tab = at(pos, y, span, tabHeight);
         Color c = reportTab == i ? purple : hot(tab) ? white : muted;
-        icon(symbols[i], pos + 10, y + tabHeight / 2, 17, c);
-        text(tabNames[i], pos + 25, y, span - 24, tabHeight, float(size), c, 600);
+        icon(symbols[i], pos + 9, y + tabHeight / 2, 17, c);
+        text(tabNames[i], pos + 22, y, span - 22, tabHeight, float(size), c, 600);
         if (reportTab == i)
-            fill(at(pos, y + tabHeight - 2, span - 9, 3), purple, 2);
+            fill(at(pos, y + tabHeight - 2, span - 8, 3), purple, 2);
         hit(tab, [this, i] { openTab(i); });
         pos += span;
     }
-    action(right - (narrow ? 36 : 138), y + (tabHeight - 34) / 2, narrow ? 36.f : 138.f,
-           narrow ? L"" : L"Customize", Filter, [this] { customize(); }, 0, 34);
     y += tabHeight + (shortView ? 10 : 16);
-    text(L"Routine   " + age(h.lastGood) + L"      ·      Extended   " + age(h.securityAttempt) +
+    text((h.online() ? L"Routine   " : L"Last known   ") + age(h.lastGood) + L"      ·      Extended   " + age(h.securityAttempt) +
          L"      ·      Packages   " + age(h.lastPackages), x + 2, bottom + 5, w - 210, 36, 13, muted);
-    text(h.online() ? L"Back to fleet" : L"Last known results", right - 194, bottom + 5, 190, 36, 13,
-         h.online() ? purple : gold, 600, End);
+    const wchar_t *backLabels[] = {L"Back to overview", L"Back to servers", L"Back to services",
+                                  L"Back to updates", L"Back to settings", L"Back to fleet"};
+    text(backLabels[reportOrigin], right - 194, bottom + 5, 190, 36, 13, purple, 600, End);
     hit(at(right - 194, bottom + 5, 194, 36), [this] { showReport(0); });
+    if (reportTab == 8)
+        return hardwarePanel(h, y, bottom);
+    if (reportTab == 6 || reportTab == 7)
+        return serverPanel(h, y, bottom);
     auto facts = [&](bool tls) {
         auto k = tls ? L"tls" : L"ssh";
         auto r = data.find(k);
@@ -292,10 +313,29 @@ inline void App::securityReport(const Host &h) {
         activityChart(h, at(x, y, w, height));
         y += height + 12;
         card(*this, at(x, y, w, bottom - y));
-        text(L"Hourly activity", x + 18, y, 260, 46, 17, white, 600);
-        text(L"View events", right - 181, y, 154, 46, 14, purple, 600, End);
-        hit(at(right - 181, y, 162, 46), [this, id = h.id] { showHost(id, 2); });
+        text(eventList ? L"Authentication events  ·  UTC" : L"Hourly activity", x + 18, y, 320, 46, 17, white, 600);
+        text(eventList ? L"Hourly activity" : L"View events", right - 181, y, 154, 46, 14, purple, 600, End);
+        hit(at(right - 181, y, 162, 46), [this] { eventList = !eventList; scroll = 0; });
         y += 46;
+        if (eventList) {
+            if (h.journalLimited || !h.online() || !h.journalAvailable || h.sshEvents.empty()) {
+                text(!h.online() ? L"Last known SSH activity" : !h.journalAvailable ?
+                     L"Journal unavailable. Check systemd-journal access." :
+                     h.journalLimited ? L"Latest 200 events" : L"No matching events",
+                     x + 18, y, w - 36, 30, 14, muted);
+                y += 30;
+            }
+            int end = slots(int(h.sshEvents.size()), y, 38);
+            for (int j = scroll; j < end; ++j) {
+                auto &event = h.sshEvents[j];
+                line(x + 1, y, right - 1, y, border);
+                text(event.time, x + 20, y, 154, 38, 14, muted, 400, Start, true);
+                text(event.kind, x + w * .24f, y, w * .26f, 38, 14, gold, 500);
+                text(event.address, x + w * .5f, y, w * .5f - 28, 38, 14, body, 400, End, true);
+                y += 38;
+            }
+            return;
+        }
         std::map<int, int> bins;
         auto current = wallNow();
         for (auto &event : h.sshEvents)

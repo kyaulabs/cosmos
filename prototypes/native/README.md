@@ -34,7 +34,7 @@ On Windows, COSMOS saves your server profiles and Demo inventory in `%LOCALAPPDA
 
 - Click **Save settings** to apply the MSYS2 folder, shell and check intervals. Appearance, profile and alert changes save as you make them.
 - Server edits, service lists, group assignments, group icons and pauses persist. COSMOS remembers your selected profile and background choices on restart.
-- COSMOS saves the last service states, package results, recent check history and their timestamps in an encrypted file named `observations.cosmos` beside the profile. Treat both files as private. Credentials, keys and trust decisions stay with SSH.
+- COSMOS saves the last service states, hardware measurements, package results, recent check history and their timestamps in an encrypted file named `observations.cosmos` beside the profile. Treat both files as private. Credentials, keys and trust decisions stay with SSH.
 - The service, extended security and update schedules resume independently from each server’s last check. Time spent closed counts toward each interval. Missing or unreadable results trigger new checks for unpaused servers in monitored profiles. To discard cached results, exit COSMOS from the tray and remove only `observations.cosmos`.
 
 On Windows, if saving fails, retry after checking disk space and folder permissions. Cancel leaves the latest changes in memory. If COSMOS cannot read the profile, it warns you, opens Demo and preserves the file. To start over, exit from the tray and move the file to a private backup location before reopening COSMOS. Version 0.0.1 had no profile to migrate.
@@ -97,9 +97,15 @@ Use **Ctrl+F** to search, **Ctrl+N** to add a server, **F5** to request checks, 
 
 [Server details](preview/server.png) · [Services](preview/services.png) · [Packages](preview/updates.png) · [Live mode](preview/live.png) · [Smaller window](preview/compact.png)
 
+## Hardware
+
+In **[Servers → Hardware](preview/hardware.png)**, sort by CPU model, socket count, cores, threads, RAM, disk count or total capacity. Select a row to see [drive sizes and mounted filesystems](preview/hardware-detail.png). The table counts whole disks. The report shows used and available space for each local filesystem. Reserved blocks can make those figures add up to less than the total.
+
+Routine checks use [lscpu](https://man7.org/linux/man-pages/man1/lscpu.1.html), `/proc/meminfo`, `lsblk` and [df](https://www.gnu.org/software/coreutils/manual/html_node/df-invocation.html). Counts reflect online CPUs and disks visible to Linux. A guest sees its virtual hardware. COSMOS skips RAM disks, loop devices and network mounts. A dash means a measurement is unavailable.
+
 ## Security
 
-Open [Security](preview/security.png) to compare servers. Filter by **Needs review** or **Incomplete**, then select a row to see its [report](preview/security-report.png). The [Security tab](preview/security-panel.png) in the server panel opens the same report. Select the chart to review SSH activity. Totals use the available results from online servers. Missing access shows **Unverified**. Offline and paused reports label their last results as stale.
+Open [Security](preview/security.png) to compare servers. Filter by **Needs review** or **Incomplete**, then select a row to see its [report](preview/security-report.png). Selecting a server in **Servers** opens the same report on [Services](preview/server.png). Switch tabs to see [Updates](preview/server-updates.png), hardware or SSH activity. Select [Review](preview/security-panel.png) for all findings that need attention. **Back** restores the previous list, search and sort order. Totals use the available results from online servers. Missing access shows **Unverified**. Offline and paused reports label their last results as stale.
 
 Select a group to filter the fleet. Click a server name in the report to switch servers. The back arrow returns to the filtered table. Search checks by name, evidence or expected value.
 
@@ -116,11 +122,11 @@ In **Settings → Monitoring**, choose an interval for **Extended security check
 
 The routine inventory uses existing access to the local [Docker socket](https://docs.docker.com/engine/install/linux-postinstall/) and a [read-only libvirt connection](https://www.libvirt.org/manpages/virsh.html). The [Containers tab](preview/containers.png) flags unhealthy containers and management socket mounts. [Virtual machines](preview/guests.png) shows configured vCPUs and RAM, including stopped guests. Select a workload to mark it required or on demand. Required workloads trigger review when stopped. COSMOS never changes their state.
 
-The two schedules share one SSH connection when both are due. If only the extended checks are due, COSMOS skips the service and journal queries. The report shows when each set last ran. **Check now** in Security refreshes both sets for the fleet or selected server without resetting the package schedule. Paused servers stay paused.
+The two schedules share one SSH connection when both are due. If only the extended checks are due, COSMOS skips the service and journal queries. The report shows when each set last ran. **Check now** on the Security table refreshes both sets for the filtered fleet. **Refresh** on a server also requests a package check. Paused servers stay paused.
 
 - Select **Failed units** for the systemd names, including units outside the service watch list.
 - Select [Pending configuration](preview/pending-files.png) for full paths under `/etc`. **Search local disks** checks other locations on demand for up to 20 seconds. The search skips virtual trees and common network mounts. Results depend on SSH account permissions. COSMOS marks incomplete searches and only reads filenames. The wider list lasts until you close the panel.
-- The kernel comparison checks `kernel.dmesg_restrict=1`, `kernel.kptr_restrict=2`, `fs.protected_regular=2`, `fs.protected_fifos=2`, `fs.suid_dumpable=0`, `kernel.unprivileged_bpf_disabled=1` and `net.ipv4.tcp_syncookies=1`. Open [Kernel baseline](preview/baseline.png) to compare expected and actual values. **Accept** allows exactly that value for that server. **Reset** removes the exception. Other differences still prompt review. COSMOS never changes kernel settings. These seven checks exclude IP forwarding and bridge settings.
+- The kernel comparison checks `kernel.dmesg_restrict=1`, `kernel.kptr_restrict=2`, `fs.protected_regular=2`, `fs.protected_fifos=2`, `fs.suid_dumpable=0`, `kernel.unprivileged_bpf_disabled=1` and `net.ipv4.tcp_syncookies=1`. Open [Kernel baseline](preview/baseline.png) to compare expected and actual values. Hover over a [question mark](preview/baseline-help.png) to see what a setting does. Linux documents the [kernel](https://docs.kernel.org/admin-guide/sysctl/kernel.html), [filesystem](https://docs.kernel.org/admin-guide/sysctl/fs.html) and [TCP](https://docs.kernel.org/networking/ip-sysctl.html) controls in detail. **Accept** allows exactly that value for that server. **Reset** removes the exception. Other differences still prompt review. COSMOS never changes kernel settings. These seven checks exclude IP forwarding and bridge settings.
 - Check AppArmor kernel enablement and service state, auditd activity and system clock synchronization. Review the filesystem holding `/var/log` at 90% usage or higher.
 - The firewall check reports the nftables loader result. It cannot verify current rules or packet filtering.
 

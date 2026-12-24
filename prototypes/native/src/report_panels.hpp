@@ -64,7 +64,7 @@ inline void App::reportOverlay() {
             text(s.name, x + 52, y, 210, 43, 14, white, 600);
             if (s.id == reportId)
                 icon(Check, x + 280, y + 21, 17, purple);
-            hit(r, [this, id = s.id] { showReport(id); });
+            hit(r, [this, id = s.id] { showReport(id, reportTab); });
         }
         if (detailLimit)
             fill(at(x + 299, top + 6 + 43.f * visible * detailScroll / count, 3, 43.f * visible * visible / count),

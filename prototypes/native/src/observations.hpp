@@ -3,11 +3,38 @@
 // inventory and never read by the portable transfer or offline preview paths.
 constexpr uint32_t initialFormat = 0x434f5301, protectionFormat = initialFormat + 1,
                    intervalFormat = protectionFormat + 1, observationFormat = intervalFormat + 1,
-                   evidenceFormat = observationFormat + 1, catalogFormat = 0x434f5401;
+                   evidenceFormat = observationFormat + 1, hardwareFormat = evidenceFormat + 1,
+                   catalogFormat = 0x434f5401;
+
+inline void writeHardware(Writer &out, const Hardware &hw) {
+    auto capacity = [&](uint64_t n) {
+        out.number(uint32_t(n / 1000000000));
+        out.number(uint32_t(n % 1000000000));
+    };
+    out.string(hw.cpu);
+    out.number(hw.sockets);
+    out.number(hw.cores);
+    out.number(hw.threads);
+    capacity(hw.ram);
+    capacity(hw.available);
+    out.number(hw.memoryKnown);
+    out.number(hw.complete);
+    out.number(uint32_t(hw.disks.size()));
+    for (auto size : hw.disks)
+        capacity(size);
+    out.number(uint32_t(hw.mounts.size()));
+    for (const auto &m : hw.mounts) {
+        out.string(m.path);
+        out.string(m.type);
+        capacity(m.space.total);
+        capacity(m.space.used);
+        capacity(m.space.available);
+    }
+}
 
 inline bool observations(Writer &out, const Fleet &real, Tick current) {
     out.portable = true; // Compact UTF-8 strings, including on systems with 32-bit wchar_t.
-    out.number(evidenceFormat);
+    out.number(hardwareFormat);
     out.number(uint32_t(real.hosts.size()));
     auto stamp = [&](Tick value) {
         out.number(uint32_t(value / 1000000000));
@@ -88,6 +115,7 @@ inline bool observations(Writer &out, const Fleet &real, Tick current) {
                            &w.caps, &w.memory, &w.socket, &w.cpus, &w.autostart})
                 out.string(*v);
         }
+        writeHardware(out, h.hardware);
         if (out.bytes.size() > maxBytes)
             return false;
     }
@@ -101,7 +129,7 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
         return hi * 1000000000 + in.number(999999999);
     };
     try {
-        int version = in.number(evidenceFormat, initialFormat);
+        int version = in.number(hardwareFormat, initialFormat);
         Fleet restored = real;
         std::set<int> seen;
         for (int i = in.number(maxHosts); i; --i) {
@@ -188,6 +216,28 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
                                    &w.caps, &w.memory, &w.socket, &w.cpus, &w.autostart})
                         *v = in.string(256);
                     h.evidence.items.push_back(std::move(w));
+                }
+            }
+            h.hardware = {};
+            if (version >= int(hardwareFormat)) {
+                auto &hw = h.hardware;
+                hw.cpu = in.string(160);
+                hw.sockets = in.number(9999999);
+                hw.cores = in.number(9999999);
+                hw.threads = in.number(9999999);
+                hw.ram = stamp();
+                hw.available = stamp();
+                hw.memoryKnown = in.flag();
+                hw.complete = in.flag();
+                if (hw.memoryKnown && hw.available > hw.ram)
+                    return false;
+                for (int j = in.number(Hardware::maxMounts); j; --j)
+                    hw.disks.push_back(stamp());
+                for (int j = in.number(Hardware::maxMounts); j; --j) {
+                    Mount m{in.string(512), in.string(40), {stamp(), stamp(), stamp()}};
+                    if (!m.space.total || m.space.used + m.space.available > m.space.total)
+                        return false;
+                    hw.mounts.push_back(std::move(m));
                 }
             }
             if (!matches || h.checked > current || h.lastGood > current ||
