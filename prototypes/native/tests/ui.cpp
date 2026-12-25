@@ -401,8 +401,15 @@ int main(int argc, char **argv) {
         SetWindowPos(hwnd, nullptr, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         SendMessageW(hwnd, Tray::event, 0, NIN_SELECT);
         assert(IsWindowVisible(hwnd));
-        SetWindowPos(hwnd, nullptr, 0, 0, 1440, 1118, SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER);
+        // The desktop can constrain a real resize, even for an offscreen window.
+        assert(SetWindowPos(hwnd, nullptr, 0, 0, 980, 640, SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER));
+        RECT client{};
+        assert(GetClientRect(hwnd, &client));
         SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
+        auto resized = app.storage.loadWindow();
+        assert(resized.width == client.right && resized.height == client.bottom);
+        // Cover a taller display independently of the desktop running this test.
+        SendMessageW(hwnd, WM_SIZE, SIZE_RESTORED, MAKELPARAM(1440, 1118));
         SendMessageW(hwnd, WM_SIZE, SIZE_MAXIMIZED, MAKELPARAM(1920, 1200));
         SendMessageW(hwnd, WM_SIZE, SIZE_MINIMIZED, 0);
         assert(app.windowState.width == 1440 && app.windowState.height == 1118);
