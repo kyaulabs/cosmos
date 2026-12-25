@@ -7,7 +7,7 @@ protocols := $(shell pkg-config --variable=pkgdatadir wayland-protocols)
 schemas := xdg-shell viewporter fractional-scale-v1 xdg-toplevel-icon-v1
 vpath %.xml $(protocols)/stable/xdg-shell:$(protocols)/stable/viewporter:$(protocols)/staging/fractional-scale:$(protocols)/staging/xdg-toplevel-icon
 headers := $(schemas:%=$(out)/%.h)
-objects := $(schemas:%=$(out)/%.o) $(out)/logo.o
+objects := $(schemas:%=$(out)/%.o) $(out)/fonts.o
 sources := $(wildcard src/*.hpp src/wayland/*.hpp) src/version.h
 CPPFLAGS += -I$(out) $(shell pkg-config --cflags $(pkgs))
 CXXFLAGS += -std=c++20 -Os -Wall -Wextra -Wno-missing-field-initializers -ffunction-sections -fdata-sections -fPIE -pthread
@@ -29,7 +29,7 @@ $(out)/%.c: %.xml | $(out)
 $(out)/%.o: $(out)/%.c
 	$(CC) -fPIC -c $< -o $@
 
-$(out)/logo.o: art/wordmark.png art/fonts/selawk.woff2 art/fonts/selawksb.woff2 art/fonts/dmmono.woff2 \
+$(out)/fonts.o: art/fonts/selawk.woff2 art/fonts/selawksb.woff2 art/fonts/dmmono.woff2 \
                 art/fonts/selawik-LICENSE.txt art/fonts/dmmono-OFL.txt | $(out)
 	ld -r -b binary -o $@ $^
 	objcopy --rename-section .data=.rodata,alloc,load,readonly,data,contents $@

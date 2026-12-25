@@ -17,6 +17,7 @@ inline void require(HRESULT hr) {
         throw std::runtime_error("DirectX operation failed");
 }
 #include "fonts.hpp"
+#include "wordmark.hpp"
 struct Drawing {
     Fonts typefaces;
     ComPtr<ID2D1Factory> d2;
@@ -25,7 +26,8 @@ struct Drawing {
     ComPtr<ID2D1RenderTarget> rt;
     ComPtr<ID2D1SolidColorBrush> brush;
     ComPtr<ID2D1StrokeStyle> round;
-    ComPtr<ID2D1Bitmap> logo, landscape;
+    ComPtr<ID2D1Bitmap> landscape;
+    std::array<ComPtr<ID2D1PathGeometry>, std::size(wordmark::layers)> logo;
     int skyHeight = 0;
     std::array<ComPtr<ID2D1Bitmap>, 8> planets;
     std::array<ComPtr<ID2D1Bitmap>, 3> trayImages;
@@ -44,7 +46,6 @@ struct Drawing {
     void drop() {
         rt.Reset();
         brush.Reset();
-        logo.Reset();
         landscape.Reset();
         for (auto &p : planets)
             p.Reset();
@@ -54,20 +55,39 @@ struct Drawing {
     void bind() {
         rt->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         require(rt->CreateSolidColorBrush(ColorF(0u), &brush));
-        auto res = FindResourceW(nullptr, MAKEINTRESOURCE(2), RT_RCDATA);
-        auto bytes = static_cast<BYTE *>(LockResource(LoadResource(nullptr, res)));
-        ComPtr<IWICStream> stream;
-        require(wic->CreateStream(&stream));
-        require(stream->InitializeFromMemory(bytes, SizeofResource(nullptr, res)));
-        ComPtr<IWICBitmapDecoder> dec;
-        require(wic->CreateDecoderFromStream(stream.Get(), nullptr, WICDecodeMetadataCacheOnLoad, &dec));
-        ComPtr<IWICBitmapFrameDecode> frame;
-        require(dec->GetFrame(0, &frame));
-        ComPtr<IWICFormatConverter> conv;
-        require(wic->CreateFormatConverter(&conv));
-        require(conv->Initialize(frame.Get(), GUID_WICPixelFormat32bppPBGRA, WICBitmapDitherTypeNone,
-                                 nullptr, 0, WICBitmapPaletteTypeCustom));
-        require(rt->CreateBitmapFromWicBitmap(conv.Get(), &logo));
+    }
+    void drawLogo(RegionF rect, bool symbol = false) {
+        const auto n = symbol ? wordmark::symbolCount : std::size(wordmark::layers);
+        for (unsigned i = 0; i < n; ++i) {
+            if (logo[i])
+                continue;
+            struct Pen {
+                ComPtr<ID2D1GeometrySink> sink;
+                void move(Pt p) { sink->BeginFigure(p, D2D1_FIGURE_BEGIN_FILLED); }
+                void line(Pt p) { sink->AddLine(p); }
+                void curve(Pt a, Pt b, Pt end) { sink->AddBezier(BezierSegment(a, b, end)); }
+                void close() { sink->EndFigure(D2D1_FIGURE_END_CLOSED); }
+            } pen;
+            ComPtr<ID2D1PathGeometry> path;
+            require(d2->CreatePathGeometry(&path));
+            require(path->Open(&pen.sink));
+            pen.sink->SetFillMode(D2D1_FILL_MODE_WINDING);
+            wordmark::trace(i, pen);
+            require(pen.sink->Close());
+            logo[i] = std::move(path);
+        }
+        D2D1_MATRIX_3X2_F saved;
+        rt->GetTransform(&saved);
+        float sx = (rect.right - rect.left) / (symbol ? wordmark::height : wordmark::width);
+        float sy = (rect.bottom - rect.top) / wordmark::height;
+        rt->SetTransform(Matrix3x2F::Scale(sx, sy) * Matrix3x2F::Translation(rect.left, rect.top) * saved);
+        for (unsigned i = 0; i < n; ++i) {
+            auto &layer = wordmark::layers[i];
+            rt->FillGeometry(logo[i].Get(), ink(layer.color));
+            if (layer.stroke)
+                rt->DrawGeometry(logo[i].Get(), ink(0x141414), 8);
+        }
+        rt->SetTransform(saved);
     }
     ID2D1Brush *ink(Color col, float alpha = 1) {
         brush->SetColor(ColorF(col, alpha));

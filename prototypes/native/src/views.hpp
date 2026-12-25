@@ -160,7 +160,7 @@ inline void App::sidebar() {
         unclip();
     }
     line(railW - .5f, 0, railW - .5f, H, border);
-    draw(logo, at(26, H < 800 ? 20.f : 28.f, 152, 40.75f));
+    drawLogo(at(26, H < 800 ? 20.f : 28.f, 152, 40.75f));
     nav(start, Overview, L"Overview", page == Dashboard, muted, [this] { go(Dashboard); });
     nav(start + step, Server, L"Servers", page == Inventory && !groupId, muted, [this] { go(Inventory); });
     nav(start + step * 2, Pulse, L"Services", page == Services, muted, [this] { go(Services); });

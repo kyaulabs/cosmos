@@ -78,7 +78,7 @@ struct TrayCard : Canvas {
         static const auto sky = horizon();
         bitmap(landscape, 252, 72, sky);
         draw(landscape, at(0, 0, width, 96), true);
-        draw(logo, at(17, s.offline || s.paused ? 15.f : 33.f, 110, 30));
+        drawLogo(at(17, s.offline || s.paused ? 15.f : 33.f, 110, 30));
         float left = 17;
         auto chip = [&](int count, bool offline) {
             if (!count)
