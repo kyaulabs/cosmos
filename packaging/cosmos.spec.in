@@ -2,7 +2,7 @@ Name:           cosmos
 Version:        @VERSION@
 Release:        1%{?dist}
 Summary:        Desktop monitor for Arch Linux servers over SSH
-License:        AGPL-3.0-only AND OFL-1.1
+License:        AGPL-3.0-only AND LicenseRef-Neo-Sans-Pro AND LicenseRef-Operator-Mono
 URL:            https://github.com/kyaulabs/cosmos
 ExclusiveArch:  x86_64
 Requires:       systemd, openssh-clients, fish, shared-mime-info, hicolor-icon-theme

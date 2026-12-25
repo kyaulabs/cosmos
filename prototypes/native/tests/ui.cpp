@@ -138,12 +138,24 @@ int main(int argc, char **argv) {
         App app;
         assert(app.openProfile(scratch.dir));
         app.init();
-        if (argc == 2 && std::string(argv[1]) == "--operator-mono") {
-            assert(app.typefaces.customMono);
-            assert(app.typefaces.cut[0].weight != app.typefaces.cut[1].weight ||
-                   app.typefaces.cut[0].family != app.typefaces.cut[1].family);
-            puts("Operator Mono Medium Italic and Bold Italic selected.");
+        for (bool mono : {false, true}) {
+            for (int weight : {400, 600}) {
+                auto *format = app.textFormat(14, weight, mono);
+                wchar_t name[128]{};
+                require(format->GetFontFamilyName(name, 128));
+                if (mono) {
+                    assert(wstring(name).starts_with(L"Operator Mono"));
+                    assert(format->GetFontStyle() == DWRITE_FONT_STYLE_ITALIC);
+                } else {
+                    assert(wstring(name) == L"Neo Sans Pro");
+                    assert(format->GetFontWeight() == (weight == 600 ? 700 : 400));
+                }
+            }
         }
+        assert(app.typefaces.cut[0].weight != app.typefaces.cut[1].weight ||
+               app.typefaces.cut[0].family != app.typefaces.cut[1].family);
+        assert(app.typefaces.typography && app.typefaces.typography->GetFontFeatureCount() == 2);
+        puts("Neo Sans Pro Regular/Bold and Operator Mono Medium/Bold Italic selected.");
         WNDCLASSW c = {};
         c.lpfnWndProc = windowProc;
         c.hInstance = GetModuleHandleW(nullptr);

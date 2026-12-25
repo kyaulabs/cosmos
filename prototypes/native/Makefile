@@ -29,8 +29,8 @@ $(out)/%.c: %.xml | $(out)
 $(out)/%.o: $(out)/%.c
 	$(CC) -fPIC -c $< -o $@
 
-$(out)/fonts.o: art/fonts/selawk.woff2 art/fonts/selawksb.woff2 art/fonts/dmmono.woff2 \
-                art/fonts/selawik-LICENSE.txt art/fonts/dmmono-OFL.txt | $(out)
+$(out)/fonts.o: art/fonts/neo.woff2 art/fonts/neob.woff2 \
+                art/fonts/operator.woff2 art/fonts/operatorb.woff2 art/fonts/font-notices.txt | $(out)
 	ld -r -b binary -o $@ $^
 	objcopy --rename-section .data=.rodata,alloc,load,readonly,data,contents $@
 
