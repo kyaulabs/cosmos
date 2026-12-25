@@ -80,9 +80,21 @@ static void checkLists(App &app, auto render) {
     assert(app.overlay == ReportPicker);
     app.close();
     render();
-    click(x + 115, app.H < 800 ? 218.f : 259.f);
-    assert(app.reportTab == 1);
-    click(x + 252, app.H < 800 ? 218.f : 259.f);
+    // Click the rendered tabs in order so counts and compact labels can change their widths.
+    float tabY = app.H < 800 ? 218.f : 259.f;
+    vector<float> centers;
+    for (const auto &hit : app.hits)
+        if (hit.r.left >= app.railW + app.margin && hit.r.top < tabY && hit.r.bottom > tabY) {
+            assert(hit.r.right <= app.W - app.margin + 1);
+            centers.push_back((hit.r.left + hit.r.right) / 2);
+        }
+    constexpr int order[] = {0, 8, 1, 2, 3, 4, 5, 6, 7};
+    assert(centers.size() == std::size(order));
+    for (size_t i = 0; i < centers.size(); ++i) {
+        click(centers[i], tabY);
+        assert(app.reportTab == order[i]);
+    }
+    click(centers[3], tabY);
     assert(app.reportTab == 2);
     app.setInput(0, L"Failed units");
     render();
@@ -101,6 +113,17 @@ static void checkLists(App &app, auto render) {
     render();
     auto &host = *app.demo.get(3);
     auto assessment = [&] { return security::assess(host, app.prefs, wallNow()); };
+    auto names = security::reportTabNames(host, assessment());
+    assert(names[3] == L"Containers · 4" && names[4] == L"Virtual machines · 3");
+    assert(names[5] == L"SSH activity · 24" && names[6] == L"Services · 5" && names[7] == L"Updates · 5");
+    Host empty;
+    auto zero = security::reportTabNames(empty, {});
+    assert(zero[3] == L"Containers" && zero[4] == L"Virtual machines" && zero[5] == L"SSH activity");
+    assert(zero[6] == L"Services" && zero[7] == L"Updates");
+    empty.sshEvents.resize(200);
+    empty.journalLimited = true;
+    auto compact = security::reportTabNames(empty, assessment(), true);
+    assert(compact[3] == L"Containers · 4" && compact[4] == L"VMs · 3" && compact[5] == L"SSH · 200+");
     assert(assessment().find(L"vm/cirrus")->status == security::Review);
     click(app.W - 402, app.H - 48);
     assert(assessment().find(L"vm/cirrus")->status == security::Passed);
