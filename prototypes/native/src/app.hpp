@@ -862,6 +862,7 @@ struct App : Canvas {
     void hardwarePanel(const Host &h, float top, float bottom);
     void serverPanel(const Host &h, float top, float bottom);
     void securityFleet();
+    void reportIdentity(const Host &h, RegionF area);
     void securityReport(const Host &h);
     void showDetails(int id, int key);
     void securityDetails();

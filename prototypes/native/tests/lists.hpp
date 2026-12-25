@@ -27,6 +27,28 @@ static void checkLists(App &app, auto render) {
     float x = app.railW + app.margin + 46, y = app.H < 800 ? 185.f : 213.f;
     click(x, y + 46);
     assert(app.overlay == Closed && app.reportId == 2 && app.reportTab == 6);
+    {
+        Host server;
+        server.address = L"edge.example";
+        auto fields = security::reportMetadata(server);
+        assert(fields.size() == 2 && fields[0].glyph == Terminal && fields[0].name == server.address);
+        assert(fields[1].glyph == Chip && fields[1].name == L"—");
+        server.user = L"ops";
+        server.port = L"2222";
+        server.wireguard = L"192.0.2.10";
+        server.kernel = L"6.12.1";
+        server.state = State::Online;
+        fields = security::reportMetadata(server);
+        assert(fields.size() == 3 && fields[0].name == L"ops@edge.example:2222");
+        assert(fields[1].glyph == SpiralGate && fields[1].name == server.wireguard);
+        assert(fields[0].tint == wireguardColor && fields[1].tint == body);
+        assert(fields[2].glyph == Chip && fields[2].name == server.kernel);
+        server.viaWireguard = true;
+        server.address = L"2001:db8::1";
+        fields = security::reportMetadata(server);
+        assert(fields[0].name == L"ops@[2001:db8::1]:2222");
+        assert(fields[0].tint == unreachableAddress && fields[1].tint == wireguardColor);
+    }
     auto labels = inspectorGroups(app.demo, hosts[1]);
     assert(labels.size() == 2 && labels[0].glyph == Globe && labels[0].tint == purple);
     const auto &vm = *app.demo.group(3);
