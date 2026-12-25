@@ -127,14 +127,13 @@ struct Drawing {
             rt->FillGeometry(g.Get(), custom ? custom : ink(c));
     }
     IDWriteTextFormat *textFormat(float size, int weight, bool mono) {
-        bool custom = mono && typefaces.customMono;
         auto &f = fonts[int(size * 10) * 10000 + weight * 10 + mono];
         if (!f) {
             auto &cut = typefaces.cut[weight >= 600];
-            require(dw->CreateTextFormat(custom ? cut.family.c_str() : mono ? monoFamily : uiFamily,
-                                         custom ? cut.collection.Get() : typefaces.collection.Get(),
-                                         custom ? cut.weight : DWRITE_FONT_WEIGHT(faceWeight(weight, mono)),
-                                         custom ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
+            require(dw->CreateTextFormat(mono ? cut.family.c_str() : uiFamily,
+                                         mono ? cut.collection.Get() : typefaces.collection.Get(),
+                                         mono ? cut.weight : DWRITE_FONT_WEIGHT(uiWeight(weight)),
+                                         mono ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL,
                                          DWRITE_FONT_STRETCH_NORMAL, size,
                                          L"en-us", &f));
             f->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
@@ -160,7 +159,7 @@ struct Drawing {
             return;
         auto *f = textFormat(size, weight, mono);
         f->SetTextAlignment(DWRITE_TEXT_ALIGNMENT(align));
-        if (mono && typefaces.customMono) {
+        if (mono) {
             ComPtr<IDWriteTextLayout> layout;
             require(dw->CreateTextLayout(s.c_str(), UINT32(s.size()), f, w, h, &layout));
             require(layout->SetTypography(typefaces.typography.Get(), {0, UINT32(s.size())}));

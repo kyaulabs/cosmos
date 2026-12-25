@@ -220,8 +220,7 @@ struct Drawing {
     }
     void layoutText(const wstring &s, float size, int weight, bool mono = false) {
         auto font = pango_font_description_new();
-        bool custom = mono && typefaces && typefaces->customMono;
-        if (custom) {
+        if (mono && typefaces) {
             pango_font_description_set_family(font, "Operator Mono");
             pango_font_description_set_style(font, PANGO_STYLE_ITALIC);
             pango_font_description_set_weight(font, PangoWeight(typefaces->weights[weight >= 600]));
@@ -231,8 +230,8 @@ struct Drawing {
             pango_attr_list_unref(attrs);
         } else {
             pango_layout_set_attributes(layout, nullptr);
-            pango_font_description_set_family(font, utf8(mono ? monoFamily : uiFamily).c_str());
-            pango_font_description_set_weight(font, PangoWeight(faceWeight(weight, mono)));
+            pango_font_description_set_family(font, utf8(uiFamily).c_str());
+            pango_font_description_set_weight(font, PangoWeight(uiWeight(weight)));
         }
         pango_font_description_set_absolute_size(font, size * PANGO_SCALE);
         pango_layout_set_font_description(layout, font);

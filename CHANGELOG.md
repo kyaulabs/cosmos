@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.16
+
+Every COSMOS download now includes Neo Sans Pro and Operator Mono. The Windows and Linux builds use the same four compressed font faces without a separate installation.
+
+- Neo Sans Pro Regular and Bold display labels, headings and counts in the [dashboard](https://github.com/kyaulabs/cosmos/blob/v0.0.16/prototypes/native/preview/overview.png) and tray.
+- Operator Mono Medium Italic displays technical values. Bold Italic highlights the active SSH address and [available package versions](https://github.com/kyaulabs/cosmos/blob/v0.0.16/prototypes/native/preview/updates.png).
+- DirectWrite and FreeType unpack the fonts in memory. The four subsets total 48,608 bytes before executable compression.
+
+Choose **Exit COSMOS** from the tray before upgrading. Your profiles, results and window preferences carry over. COSMOS leaves any older personal font files in place and uses the embedded faces automatically.
+
+### 0.0.16 commits
+
+- ✍️ **Typography** — Embed Neo Sans Pro and Operator Mono on Windows and Linux ([c71b1da](https://github.com/kyaulabs/cosmos/commit/c71b1daa5a55773c661a59bb28fe953c5869e4ef)).
+
 ## 0.0.15
 
 COSMOS remembers your window size and whether you left it in the tray. Windows centers the restored window in the available work area. On Plasma Wayland, the compositor chooses its position.
