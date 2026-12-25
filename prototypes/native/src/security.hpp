@@ -374,8 +374,7 @@ inline void App::securityFleet() {
             if (hot(at(bx - 13, mid - 13, 26, 26))) {
                 hintX = bx - 18;
                 hintY = mid - 51;
-                hint = h.policy.endpoint.empty() ? L"Hybrid key exchange verified · SSH" :
-                                                   L"Hybrid key exchange verified · SSH and HTTPS";
+                hint = L"Post-Quantum Safe";
             }
         }
         auto label = !h.online() ? h.status() : rank(h) == 0 ? L"Review" : rank(h) == 1 ? L"Partial" : L"No alerts";
