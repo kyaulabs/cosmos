@@ -33,6 +33,35 @@ static void checkLists(App &app, auto render) {
     assert(vm.name == L"Virtual machines" && groupLabel(vm).name == L"VM");
     assert(labels[1].glyph == Cube && labels[1].tint == groupColors[vm.icon] && labels[1].name == L"VM");
     assert(groupLabel(Group{3, L"Build nodes", vm.icon}).name == L"Build nodes");
+    {
+        Host guest;
+        guest.groups = {3};
+        auto &hw = guest.hardware;
+        hw.sockets = hw.cores = hw.threads = 6;
+        auto layout = [&] { return hardware::topology(app.demo, guest); };
+        auto check = [&](bool vm, int sockets, int cores, int threads) {
+            auto cpu = layout();
+            assert(cpu.guest == vm && cpu.values[0] == sockets && cpu.values[1] == cores && cpu.values[2] == threads);
+        };
+        check(true, 6, 0, 0); // Legacy cache has totals only.
+        monitor::readEvidence(guest, {L"COSMOS_FACT=sockets=6", L"COSMOS_FACT=coresPerSocket=1",
+                                      L"COSMOS_FACT=threadsPerCore=1"}, true, false);
+        check(true, 6, 1, 1);
+        guest.groups.clear();
+        hw.sockets = 1;
+        hw.cores = hw.threads = 8;
+        monitor::readEvidence(guest, {L"COSMOS_FACT=guest=vm", L"COSMOS_FACT=sockets=1",
+                                      L"COSMOS_FACT=coresPerSocket=8", L"COSMOS_FACT=threadsPerCore=1"}, true, false);
+        check(true, 1, 8, 1);
+        monitor::readEvidence(guest, {L"COSMOS_FACT=guest=vm", L"COSMOS_FACT=coresPerSocket=-1",
+                                      L"COSMOS_FACT=threadsPerCore=9999999999"}, true, false);
+        check(true, 1, 0, 0);
+        guest.groups = {4};
+        hw.sockets = 2;
+        hw.cores = 16;
+        hw.threads = 32;
+        check(false, 2, 16, 32);
+    }
     auto os = osLabel(hosts[1].os);
     assert(os.glyph == Arch && os.tint == 0x42b6ed);
     assert(osLabel(L"Linux").glyph == None && osLabel(L"").name == L"—");
@@ -179,6 +208,13 @@ static void checkLists(App &app, auto render) {
     render();
     click(x + 250, y - 54);
     assert(app.hardwareView);
+    // Twelve one-core sockets sort before eight bare-metal cores by the displayed value.
+    auto &vmHost = app.demo.hosts[1];
+    vmHost.hardware.sockets = vmHost.hardware.cores = vmHost.hardware.threads = 12;
+    vmHost.evidence.facts[L"sockets"] = L"12";
+    vmHost.evidence.facts[L"coresPerSocket"] = L"1";
+    vmHost.evidence.facts[L"threadsPerCore"] = L"1";
+    render();
     click(app.railW + app.margin + 21 + (app.W - app.railW - 2 * app.margin - 42) * .52f, y);
     assert(app.sort == 3);
     click(x, y + 46);

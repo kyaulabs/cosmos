@@ -168,9 +168,10 @@ esac
     stub("timedatectl", "echo yes\n");
     stub("lsblk", R"(printf 'sda disk 1073741824\nsda1 part 536870912\nzram0 disk 1024000\nloop0 loop 1024\nvda disk 2147483648\n'
 )");
+    stub("systemd-detect-virt", "test \"$1\" = --vm && test \"$2\" = --quiet\n");
     stub("lscpu", R"(case "$*" in
         *-p=*) printf '# lines\n0,0,0\n1,0,0\n2,1,0\n3,1,0\n' ;;
-        *) echo 'Model name: Test CPU' ;;
+        *) printf 'Model name: Test CPU\nSocket(s): 2\nCore(s) per socket: 1\nThread(s) per core: 2\n' ;;
     esac
 )");
     stub("df", R"(case "$*" in
@@ -205,6 +206,8 @@ esac
             assert(h.hardware.diskSize() == 3145728 && h.hardware.disks.size() == 2);
             assert(h.hardware.cpu == L"Test CPU" && h.hardware.sockets == 2 && h.hardware.cores == 2);
             assert(h.hardware.threads == 4 && h.hardware.storage().total == 300);
+            auto layout = hardware::topology(Fleet{}, h);
+            assert(layout.guest && layout.values[0] == 2 && layout.values[1] == 1 && layout.values[2] == 2);
             assert(h.hardware.mounts.size() == 2 && h.hardware.mounts.back().path == L"/srv/share one");
             assert(h.evidence.items.size() == 2);
             assert(h.evidence.items[0].socket == L"yes" && h.evidence.items[1].cpus == L"4");
@@ -226,7 +229,7 @@ esac
         assert(monitor::parse(h, monitor::Task::Packages, result));
         assert(h.packages.size() == 1 && h.packages[0].aur);
     }
-    for (auto file : {"virsh", "docker", "openssl", "findmnt", "pacman", "resolvectl", "journalctl", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "lsblk", "lscpu", "systemctl"})
+    for (auto file : {"virsh", "docker", "openssl", "findmnt", "pacman", "resolvectl", "journalctl", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "lsblk", "lscpu", "systemd-detect-virt", "systemctl"})
         assert(!unlink((dir + "/" + file).c_str()));
 }
 

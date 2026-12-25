@@ -363,6 +363,7 @@ inline void App::list(float top) {
     struct Row {
         Host *h;
         int item;
+        hardware::Topology layout{};
     };
     vector<Row> rows;
     bool hosts = page <= Inventory;
@@ -394,6 +395,8 @@ inline void App::list(float top) {
                 (filter == 4 && (!h.currentPackages() || h.packages.empty())) || (filter == 5 && !h.paused))
                 continue;
             rows.push_back({&h, 0});
+            if (machines)
+                rows.back().layout = hardware::topology(fleet(), h);
         } else if (page == Services) {
             for (int i = 0; i < int(h.units.size()); i++) {
                 auto &u = h.units[i];
@@ -438,6 +441,8 @@ inline void App::list(float top) {
             if (reverse)
                 std::swap(a, b);
             const auto &l = *a.h, &r = *b.h;
+            if (machines && sort >= 2 && sort <= 4)
+                return a.layout.values[sort - 2] < b.layout.values[sort - 2];
             if (machines && sort > 0)
                 return hardware::less(l.hardware, r.hardware, sort);
             if (!hosts && sort == 1)
@@ -593,7 +598,7 @@ inline void App::list(float top) {
         if (j > scroll)
             line(x + 1, y + .5f, end - 1, y + .5f, border);
         if (machines)
-            hardware::row(*this, h, col(0), u, m);
+            hardware::row(*this, h, rows[j].layout, col(0), u, m);
         else if (hosts) {
             avatar(h.art, col(0) + 17, m, compact ? 34.f : 40.f);
             bool dual = !h.wireguard.empty();
