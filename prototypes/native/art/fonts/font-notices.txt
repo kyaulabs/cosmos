@@ -1,0 +1,11 @@
+COSMOS font notices
+
+Neo Sans Pro Regular and Bold
+Digitised data (c) 2004 Monotype Imaging. All Rights Reserved.
+Neo Sans is designed by Sebastian Lester.
+
+Operator Mono Medium Italic and Bold Italic
+Copyright (C) 2016 Hoefler & Co. http://www.typography.com
+
+The WOFF2 subsets are separately licensed font software.
+The COSMOS source code license does not cover these fonts.

@@ -17,10 +17,10 @@ Monitor Arch Linux servers from Windows or KDE Plasma. COSMOS uses your existing
 
 | Desktop | Graphics | Text | Size |
 | --- | --- | --- | ---: |
-| Windows x64 | Win32, Direct2D | DirectWrite | **376 KiB** |
-| Arch Linux x86-64 | Plasma Wayland, Cairo | Pango, FreeType | **263 KiB** |
+| Windows x64 | Win32, Direct2D | DirectWrite | **378 KiB** |
+| Arch Linux x86-64 | Plasma Wayland, Cairo | Pango, FreeType | **265 KiB** |
 
-Packed sizes include fonts, icons and artwork. Linux uses system libraries.
+Packed sizes include [Neo Sans Pro and Operator Mono](prototypes/native/art/fonts/font-notices.txt), icons and artwork. Linux uses system libraries.
 
 [**Download**](https://github.com/kyaulabs/cosmos/releases) · Windows x64 ZIP · Arch Linux · Ubuntu 26.04 · Fedora 43 / 44 · Source
 

@@ -40,6 +40,7 @@ if [[ $mode == test ]]; then
     test -s "/usr/share/icons/hicolor/256x256/apps/$id.png"
     test -s "/usr/share/mime/packages/$id.xml"
     test -s /usr/share/licenses/cosmos/LICENSE
+    test -s /usr/share/licenses/cosmos/font-notices.txt
     mkdir -p /tmp/render/preview
     cd /tmp/render
     cosmos --preview
@@ -114,7 +115,7 @@ case "$ID" in
         install -m644 "$file" "/output/$file" ;;
     ubuntu)
         install -d "$stage/DEBIAN" debian "$stage/usr/share/doc/cosmos"
-        cp LICENSE "$stage/usr/share/doc/cosmos/copyright"
+        cat LICENSE "$native/art/fonts/font-notices.txt" > "$stage/usr/share/doc/cosmos/copyright"
         cat > debian/control <<'CONTROL'
 Source: cosmos
 Maintainer: KYAU Labs <git@kyaulabs.com>
