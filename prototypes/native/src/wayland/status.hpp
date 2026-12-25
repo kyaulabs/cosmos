@@ -13,6 +13,8 @@ struct Tray {
     static constexpr auto menu = "com.canonical.dbusmenu";
     sd_bus *bus = nullptr;
     bool enabled = true, includeUpdates = true, installed = false;
+    // Give the watcher time to answer before falling back to a visible window.
+    Tick registerUntil = 0;
     Badge shown = Badge::Clear;
     std::string tooltip;
     std::optional<TraySummary> previous;
@@ -138,13 +140,15 @@ struct Tray {
     }
     static int registration(sd_bus_message *m, void *p, sd_bus_error *) {
         auto &t = *static_cast<Tray *>(p);
+        t.registerUntil = 0;
         t.installed = !sd_bus_message_is_method_error(m, nullptr);
         return 1;
     }
     void subscribe() {
         installed = false;
-        sd_bus_call_method_async(bus, nullptr, watcher, "/StatusNotifierWatcher", watcher,
-                                 "RegisterStatusNotifierItem", registration, this, "s", path);
+        int r = sd_bus_call_method_async(bus, nullptr, watcher, "/StatusNotifierWatcher", watcher,
+                                         "RegisterStatusNotifierItem", registration, this, "s", path);
+        registerUntil = r < 0 ? 0 : now() + 2000;
     }
     static int changed(sd_bus_message *m, void *p, sd_bus_error *) {
         const char *name, *oldOwner, *owner;

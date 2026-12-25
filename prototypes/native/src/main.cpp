@@ -151,6 +151,16 @@ void App::key(WPARAM code) {
     }
     repaint();
 }
+static RECT initialBounds(const profile::WindowState &saved, RECT work, int dpi) {
+    int availableW = work.right - work.left, availableH = work.bottom - work.top;
+    int w = saved.width ? MulDiv(saved.width, dpi, saved.dpi) : min(availableW - 30, MulDiv(1440, dpi, 96));
+    int h = saved.height ? MulDiv(saved.height, dpi, saved.dpi) : min(availableH - 28, MulDiv(920, dpi, 96));
+    w = min(availableW, max(940, w));
+    h = min(availableH, max(600, h));
+    int x = work.left + (availableW - w) / 2, y = work.top + (availableH - h) / 2;
+    return {x, y, x + w, y + h};
+}
+
 static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     auto *self = reinterpret_cast<App *>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
     if (msg == WM_NCCREATE) {
@@ -273,7 +283,12 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_ERASEBKGND:
         return 1;
+    case WM_EXITSIZEMOVE:
+        a.flushWindow();
+        break;
     case WM_SIZE:
+        if (wp == SIZE_RESTORED && IsWindowVisible(hwnd) && !IsIconic(hwnd) && !IsZoomed(hwnd))
+            a.rememberSize(LOWORD(lp), HIWORD(lp), GetDpiForWindow(hwnd));
         a.repaint();
         return 0;
     case WM_PAINT: {
@@ -321,6 +336,8 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_TIMER:
         a.tray.hover.checkPointer();
         a.update();
+        if (!a.tray.installed && a.windowState.hidden)
+            a.reveal();
         return 0;
     case WM_MOUSEMOVE: {
         a.px = GET_X_LPARAM(lp) / a.zoom;
@@ -368,6 +385,7 @@ static LRESULT CALLBACK windowProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     }
     case WM_DESTROY:
         KillTimer(hwnd, 1);
+        a.flushWindow();
         a.tray.remove();
         a.abandon();
         PostQuitMessage(0);
@@ -414,14 +432,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
             c.hCursor = LoadCursorW(nullptr, IDC_ARROW);
             if (!RegisterClassExW(&c))
                 return 2;
-            RECT work;
+            RECT work{0, 0, GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN)};
             SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
-            int w = min<int>(work.right - work.left - 30L, MulDiv(1440, GetDpiForSystem(), 96));
-            int h = min<int>(work.bottom - work.top - 28L, MulDiv(920, GetDpiForSystem(), 96));
+            auto r = initialBounds(app.windowState, work, GetDpiForSystem());
             auto hwnd =
                 CreateWindowExW(0, c.lpszClassName, L"COSMOS", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
-                                (work.right + work.left - w) / 2, (work.bottom + work.top - h) / 2, w, h,
-                                nullptr, nullptr, instance, &app);
+                                r.left, r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr, instance, &app);
             if (!hwnd)
                 return 3;
             app.tray.owner = hwnd;
@@ -430,8 +446,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
             DwmSetWindowAttribute(hwnd, 20, &dark, sizeof(dark));
             SetWindowPos(hwnd, nullptr, 0, 0, 0, 0,
                          SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-            ShowWindow(hwnd, show);
-            UpdateWindow(hwnd);
+            if (!app.windowState.hidden || !app.tray.installed) {
+                ShowWindow(hwnd, show);
+                app.rememberHidden(false);
+                UpdateWindow(hwnd);
+            }
             SetTimer(hwnd, 1, 100, nullptr);
             MSG m;
             while (GetMessageW(&m, nullptr, 0, 0) > 0) {

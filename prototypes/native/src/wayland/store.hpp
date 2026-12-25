@@ -68,6 +68,19 @@ struct Store {
         return !blocked && fd >= 0 && !file.empty() && replace(options, demo, real);
     }
 
+    WindowState loadWindow() const {
+        vector<uint8_t> data, plain;
+        credentials::Wipe wipe{plain};
+        if (!blocked && fd >= 0 && readFile("profile.cosmos.window", data) && !data.empty() &&
+            credentials::unseal(data, plain))
+            return WindowState::decode(plain);
+        return {};
+    }
+    bool saveWindow(const WindowState &state) const {
+        bool failed = false;
+        return !blocked && fd >= 0 && writeProtected("profile.cosmos.window", "profile.cosmos.window.tmp",
+                                                      state.encode(), failed);
+    }
     bool loadCache(Fleet &real, Profiles &profiles) const {
         vector<uint8_t> data, plain;
         credentials::Wipe wipe{plain};

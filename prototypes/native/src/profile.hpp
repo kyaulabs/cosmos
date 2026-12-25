@@ -414,6 +414,47 @@ struct Reader {
     }
 };
 
+// Local desktop state lives outside the profile and portable inventories.
+// Windows keeps pixel dimensions and the original DPI to avoid rounding on
+// same-monitor restarts. Wayland reports logical surface units.
+struct WindowState {
+    int width = 0, height = 0, dpi = 96;
+    bool hidden = false;
+
+    static bool validSize(int w, int h) {
+        return w > 0 && h > 0 && w <= 16384 && h <= 16384 && int64_t(w) * h <= 64000000;
+    }
+    bool resize(int w, int h, int scale) {
+        if (!validSize(w, h) || scale < 48 || scale > 960 ||
+            (w == width && h == height && dpi == scale))
+            return false;
+        width = w;
+        height = h;
+        dpi = scale;
+        return true;
+    }
+    vector<uint8_t> encode() const {
+        Writer out;
+        out.number(1);
+        out.number(width);
+        out.number(height);
+        out.number(dpi);
+        out.number(hidden);
+        return std::move(out.bytes);
+    }
+    static WindowState decode(std::span<const uint8_t> bytes) {
+        try {
+            Reader in{bytes};
+            in.number(1, 1);
+            WindowState s{in.number(16384), in.number(16384), in.number(960, 48), in.flag()};
+            if (in.bytes.empty() && ((!s.width && !s.height) || validSize(s.width, s.height)))
+                return s;
+        } catch (Invalid) {
+        }
+        return {};
+    }
+};
+
 #include "observations.hpp"
 
 #ifdef _WIN32
@@ -449,6 +490,16 @@ struct Store {
         blocked = !readProtected(file, plain) ||
                   (plain.cbData && !Reader{{plain.pbData, plain.cbData}}.decode(options, demo, real));
         return !blocked;
+    }
+    WindowState loadWindow() const {
+        Blob plain;
+        if (!blocked && !file.empty() && readProtected(file + L".window", plain) && plain.cbData)
+            return WindowState::decode({plain.pbData, plain.cbData});
+        return {};
+    }
+    bool saveWindow(const WindowState &state) const {
+        auto bytes = state.encode();
+        return writeProtected(file + L".window", bytes);
     }
     bool loadCache(Fleet &real, Profiles &profiles) const {
         Blob plain;
