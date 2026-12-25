@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.17
+
+Fixes a Windows monitoring failure that could affect every server even when SSH worked in an MSYS2 terminal.
+
+- Full checks now reach the server intact through fish and Bash, including long service lists and optional security checks.
+- COSMOS still collects routine and extended results in one SSH session. Linux monitoring is unchanged.
+
+Choose **Exit COSMOS** from the tray before upgrading. Open the new build and select **Check now** to refresh saved results. Keep your existing SSH configuration and server profiles.
+
+### 0.0.17 commits
+
+- 🐛 **Windows** — Preserve long SSH commands through MSYS2 ([15cb229](https://github.com/kyaulabs/cosmos/commit/15cb229d01e9768c3e3f0a9e6e378adf1e0383d5)).
+
 ## 0.0.16
 
 Every COSMOS download now includes Neo Sans Pro and Operator Mono. The Windows and Linux builds use the same four compressed font faces without a separate installation.
