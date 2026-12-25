@@ -1,7 +1,39 @@
 #pragma once
 
+// Exercise both native font engines with the same values as the tray.
+static void checkTrayCounts(Drawing &drawing) {
+    TraySummary s(Fleet{}, true);
+    auto check = [&](int online, int total, int issues, int updates) {
+        s.online = online;
+        s.total = total;
+        s.issues = issues;
+        s.updates = updates;
+        TrayCard::Counts counts(drawing, s);
+        assert(counts.cells[0].value == to_wstring(online) + L"/" + to_wstring(total));
+        assert(counts.cells[1].value == to_wstring(issues));
+        assert(counts.cells[2].value == to_wstring(updates));
+        assert(counts.gap >= 22 && counts.size >= 12);
+        float width = 3 * counts.gap;
+        for (const auto &cell : counts.cells) {
+            assert(drawing.measure(cell.value, counts.size, 600) < cell.width);
+            assert(drawing.measure(cell.label, 12) < cell.labelWidth);
+            assert(cell.labelWidth + (counts.compact ? counts.smallIconSpace : 0) <= cell.width);
+            width += cell.width + (counts.compact ? 0 : counts.iconSpace);
+        }
+        assert(fabsf(width - TrayCard::width) < .01f);
+        return counts.compact;
+    };
+    assert(!check(10, 10, 0, 1088));
+    assert(!check(1, 2, 1, 1));
+    check(0, 0, 0, 0);
+    check(100, 100, 22, 12345);
+    assert(check(888, 1024, 88888, 8888888));
+    assert(check(8888, 9999, 999999, 99999999));
+}
+
 // Exercise the actual header and row hit regions with both native renderers.
 static void checkLists(App &app, auto render) {
+    checkTrayCounts(app);
     auto original = std::move(app.demo);
     app.demo = examples();
     auto &hosts = app.demo.hosts;
