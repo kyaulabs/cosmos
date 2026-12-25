@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.14
+
+Open [Servers → Hardware](https://github.com/kyaulabs/cosmos/blob/v0.0.14/prototypes/native/preview/hardware.png) to compare CPUs, memory and disk capacity across your fleet. Select a server to see its hardware, services, updates, SSH activity and security checks in one report.
+
+- Compare [virtual sockets, cores per socket and threads per core](https://github.com/kyaulabs/cosmos/blob/v0.0.14/prototypes/native/preview/wayland/hardware-detail.png) as Linux reports them. The report lists online vCPUs separately. Bare-metal rows keep their socket, core and thread totals.
+- Check individual drive sizes and see used and available space for each local filesystem. Sort the fleet by any hardware column.
+- Find [Hardware beside Overview](https://github.com/kyaulabs/cosmos/blob/v0.0.14/prototypes/native/preview/server.png). Tabs show counts only when they have items. Hover over the [kernel baseline help icons](https://github.com/kyaulabs/cosmos/blob/v0.0.14/prototypes/native/preview/baseline-help.png) to see what each setting does.
+- Look for the active SSH address in lavender, even on servers with one address. The sidebar and report use **VM** for the Virtual machines group. Both names work in search.
+
+Quit COSMOS from the tray before upgrading. Existing profiles carry over. Hardware readings appear after the next routine check. Select **Refresh** to collect them sooner. A dash means Linux did not report a value.
+
+### 0.0.14 commits
+
+- 🖥️ **Hardware** — Combine server reports and compare hardware ([19e55cc](https://github.com/kyaulabs/cosmos/commit/19e55cc5a8640c9a75f7254be27b1f9716b486a7)). Show the CPU layout reported by each guest ([bdefad9](https://github.com/kyaulabs/cosmos/commit/bdefad911ffd2c4e7013fd61955eb0a3f84a298e)).
+- 🛰️ **Server reports** — Move Hardware beside Overview and hide zero counts ([d74bae6](https://github.com/kyaulabs/cosmos/commit/d74bae6b5a5202cad3ab4913089ba4f824df9790)). Align report totals, shorten VM labels and highlight active addresses ([6cdebbb](https://github.com/kyaulabs/cosmos/commit/6cdebbb2ac84c9498783cc802d6aa11ba7c315bc)).
+
 ## 0.0.13
 
 Open [Security](https://github.com/kyaulabs/cosmos/blob/v0.0.13/prototypes/native/preview/wayland/security.png) on Windows or Plasma to review a server's connections, host policy and workloads. The green atom appears only when recent checks observed hybrid key exchange on SSH and any configured HTTPS endpoint.
