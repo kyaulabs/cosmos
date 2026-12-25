@@ -160,7 +160,7 @@ inline void App::sidebar() {
         unclip();
     }
     line(railW - .5f, 0, railW - .5f, H, border);
-    draw(logo, at(26, H < 800 ? 20.f : 28.f, 152, 40.75f));
+    drawLogo(at(26, H < 800 ? 20.f : 28.f, 152, 40.75f));
     nav(start, Overview, L"Overview", page == Dashboard, muted, [this] { go(Dashboard); });
     nav(start + step, Server, L"Servers", page == Inventory && !groupId, muted, [this] { go(Inventory); });
     nav(start + step * 2, Pulse, L"Services", page == Services, muted, [this] { go(Services); });
@@ -357,6 +357,29 @@ inline bool versionLess(std::wstring_view a, std::wstring_view b) {
     }
     return a.empty() && !b.empty();
 }
+inline void textHint(App &app, wstring hint, float left, float y, float right, float w) {
+    if (hint.empty())
+        return;
+    float width = min(w, app.measure(hint, 13) + 28.f);
+    float hx = min(left, right - width);
+    vector<wstring> lines;
+    while (!hint.empty()) {
+        size_t n = hint.size();
+        while (n > 1 && app.measure(hint.substr(0, n), 13) > width - 24)
+            n = n * 3 / 4;
+        lines.push_back(hint.substr(0, n));
+        hint.erase(0, n);
+    }
+    float height = 14 + 18.f * lines.size();
+    float hy = max(4.f, y - height);
+    app.fill(at(hx, hy, width, height), 0x272b40, 7);
+    app.outline(at(hx, hy, width, height), 0x444a69, 7);
+    for (const auto &part : lines) {
+        app.text(part, hx + 12, hy + 7, width - 24, 18, 13, white);
+        hy += 18;
+    }
+}
+
 #include "hardware_view.hpp"
 
 inline void App::list(float top) {
@@ -496,7 +519,9 @@ inline void App::list(float top) {
           rh = hosts     ? (compact ? 48.f : std::clamp(floorf((H - base - 26) / 8), 56.f, 72.f))
                : compact ? 42.f
                          : 55.f;
-    if (hosts && std::any_of(rows.begin(), rows.end(), [](auto &row) { return !row.h->wireguard.empty(); }))
+    if (machines)
+        rh = max(rh, w - 42 < 770 ? 74.f : 60.f);
+    else if (hosts && std::any_of(rows.begin(), rows.end(), [](auto &row) { return !row.h->wireguard.empty(); }))
         rh = max(rh, 60.f);
     int capacity = max(1, int((H - base - 22) / rh));
     limit = max(0, int(rows.size()) - capacity);
@@ -532,9 +557,11 @@ inline void App::list(float top) {
         }
     }
     float filterW = page == Updates ? 0.f : filter ? 152.f : 105.f;
-    float sx = end - 246 - filterW;
-    input(0, sx, cy - 18, 226,
-          hosts              ? L"Search servers…"
+    // Leave space for the Status and Hardware tabs at minimum window width.
+    float searchWidth = page == Inventory ? min(226.f, end - filterW - countX - countW - 275) : 226.f;
+    float sx = end - searchWidth - 20 - filterW;
+    input(0, sx, cy - 18, searchWidth,
+          searchWidth < 120 ? L"" : searchWidth < 172 ? L"Search" : hosts ? L"Search servers…"
           : page == Services ? L"Search services…"
                              : L"Search packages…",
           true);
@@ -555,24 +582,23 @@ inline void App::list(float top) {
     auto label = [&](wstring s, float a, float b, int k) {
         float xx = col(a), ww = (b - a) * u;
         auto rect = at(xx, head, ww, 38);
+        bool tight = machines && u < 890;
         if (sort == k)
-            s += reverse ? L"  ↓" : L"  ↑";
-        text(s, xx, head - 1, ww - 3, 38, 11.5f, sort == k ? purple : hot(rect) ? white : muted, 600);
+            s += tight ? (reverse ? L"↓" : L"↑") : (reverse ? L"  ↓" : L"  ↑");
+        text(s, xx, head - 1, ww - 3, 38, tight ? 10.f : 11.5f, sort == k ? purple : hot(rect) ? white : muted, 600);
         hit(rect, [this, k] {
             reverse = sort == k && !reverse;
             sort = k;
             scroll = 0;
         });
     };
+    auto hw = hardware::columns(u);
+    wstring modelHint;
     if (machines) {
-        label(L"SERVER", 0, .195f, 0);
-        label(L"CPU MODEL", .195f, .42f, 1);
-        label(L"SOCKETS", .42f, .502f, 2);
-        label(L"CORES", .502f, .577f, 3);
-        label(L"THREADS", .577f, .66f, 4);
-        label(L"RAM", .66f, .765f, 5);
-        label(L"DISKS", .765f, .845f, 6);
-        label(L"CAPACITY", .845f, 1, 7);
+        constexpr const wchar_t *titles[] = {L"SERVER", L"CPU MODEL", L"SOCKETS", L"CORES",
+                                            L"THREADS", L"RAM", L"DISKS", L"CAPACITY"};
+        for (int i = 0; i < 8; ++i)
+            label(titles[i], hw[i] / u, hw[i + 1] / u, i);
     } else if (hosts) {
         label(L"SERVER", 0, .211f, 0);
         label(L"STATUS", .211f, .32f, 1);
@@ -598,7 +624,7 @@ inline void App::list(float top) {
         if (j > scroll)
             line(x + 1, y + .5f, end - 1, y + .5f, border);
         if (machines)
-            hardware::row(*this, h, rows[j].layout, col(0), u, m);
+            hardware::row(*this, h, rows[j].layout, col(0), hw, m, modelHint);
         else if (hosts) {
             avatar(h.art, col(0) + 17, m, compact ? 34.f : 40.f);
             bool dual = !h.wireguard.empty();
@@ -716,6 +742,8 @@ inline void App::list(float top) {
         float len = (bottom - base) * capacity / rows.size();
         fill(at(end - 6, base + scroll * (bottom - base - len) / limit, 4, len), 0x4b526e, 2);
     }
+    if (!menu && !modelHint.empty())
+        textHint(*this, std::move(modelHint), col(0) + hw[1] - 12, py - 14, end - 10, u);
     if (menu && filterW) {
         float fy = filterR.bottom + 6, fx = end - 196;
         fill(at(fx, fy, 176, options.size() * 36.f + 12), 0x202435, 9);

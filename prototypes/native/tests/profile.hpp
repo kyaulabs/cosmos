@@ -15,6 +15,7 @@ struct ScratchProfile {
     ~ScratchProfile() {
         DeleteFileW((dir + L"\\profile.cosmos").c_str());
         DeleteFileW((dir + L"\\observations.cosmos").c_str());
+        DeleteFileW((dir + L"\\profile.cosmos.window").c_str());
         assert(RemoveDirectoryW(dir.c_str()));
     }
 };

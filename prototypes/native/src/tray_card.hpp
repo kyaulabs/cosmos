@@ -73,43 +73,92 @@ struct TrayCard : Canvas {
             }
         return pixels;
     }
+    // Measure the same faces we draw. For large totals, move the icons to
+    // the label line so the values can use the full width of the card.
+    struct Counts {
+        struct Cell {
+            wstring value, label;
+            int labelWidth = 0, width = 0;
+        } cells[3];
+        int size = 20;
+        bool compact = false;
+        float gap = 0;
+        static constexpr int iconSpace = 37, smallIconSpace = 20;
+
+        Counts(Drawing &d, const TraySummary &s)
+            : cells{{to_wstring(s.online) + L"/" + to_wstring(s.total), L"Online"},
+                    {to_wstring(s.issues), s.issues == 1 ? L"Issue" : L"Issues"},
+                    {to_wstring(s.updates), s.updates == 1 ? L"Update" : L"Updates"}} {
+            for (auto &cell : cells)
+                cell.labelWidth = d.measure(cell.label, 12) + 2;
+            for (;;) {
+                int used = compact ? 0 : 3 * iconSpace;
+                for (auto &cell : cells) {
+                    cell.width = max(cell.labelWidth + (compact ? smallIconSpace : 0),
+                                     d.measure(cell.value, size, 600) + 2);
+                    used += cell.width;
+                }
+                gap = (TrayCard::width - used) / 3.f;
+                if (gap >= 22 || size == 1)
+                    break;
+                if (!compact && size == 16) {
+                    compact = true;
+                    size = 20;
+                } else
+                    --size;
+            }
+        }
+    };
     void paint(const TraySummary &s) {
         fill(at(0, 0, width, height), 0x1e2032, 14);
         static const auto sky = horizon();
         bitmap(landscape, 252, 72, sky);
         draw(landscape, at(0, 0, width, 96), true);
-        draw(logo, at(17, s.offline || s.paused ? 15.f : 33.f, 110, 30));
+        drawLogo(at(17, s.offline || s.paused ? 15.f : 33.f, 110, 30));
         float left = 17;
         auto chip = [&](int count, bool offline) {
             if (!count)
                 return;
             Color c = offline ? 0xff9aad : 0xdedaf6;
-            auto value = to_wstring(count);
-            float w = 85 + 7.f * (value.size() - 1);
+            auto value = to_wstring(count) + (offline ? L" offline" : L" paused");
+            float w = float(max(85, measure(value, 12, 600) + 32));
             auto rect = at(left, 57, w, 23);
             fill(rect, 0x141625, 7, .8f);
             fill(rect, offline ? 0xff5878 : 0x9080ca, 7, .16f);
             outline(rect, offline ? 0x784156 : 0x50496c, 7);
             circle(left + 14, 68.5f, 5.5f, c, 1.25f);
             icon(offline ? Close : Pause, left + 14, 68.5f, 9, c, 3);
-            text(value + (offline ? L" offline" : L" paused"), left + 25, 57, w - 26, 23, 12, c, 600);
+            text(value, left + 25, 57, w - 26, 23, 12, c, 600);
             left += w + 6;
         };
         chip(s.offline, true);
         chip(s.paused, false);
         fill(at(0, 96, width, 1), 0x34354b);
-        for (float x : {109.f, 216.f})
-            fill(at(x, 117, 1, 26), 0x3a3b50);
-        auto stat = [&](float x, Icon glyph, Color c, const wstring &value, const wchar_t *label, float w) {
-            circle(x, 130, 15.5f, c, 0, .11f);
-            icon(glyph, x, 130, 18, c);
-            float size = min(20.f, w / (.59f * value.size()));
-            text(value, x + 22, 107, w, 25, size, 0xf4f5ff, 600);
-            text(label, x + 22, 131, w, 17, 12, 0xc3c7dd);
+        Counts counts(*this, s);
+        float x = counts.gap / 2;
+        auto stat = [&](int i, Icon glyph, Color c) {
+            auto &cell = counts.cells[i];
+            if (i)
+                fill(at(roundf(x - counts.gap / 2), 117, 1, 26), 0x3a3b50);
+            float labelX = x;
+            if (counts.compact) {
+                labelX += (cell.width - cell.labelWidth - Counts::smallIconSpace) / 2.f;
+                icon(glyph, labelX + 8, 139.5f, 16, c);
+                labelX += Counts::smallIconSpace;
+            } else {
+                circle(x + 15.5f, 130, 15.5f, c, 0, .11f);
+                icon(glyph, x + 15.5f, 130, 18, c);
+                x += Counts::iconSpace;
+                labelX = x;
+            }
+            text(cell.value, x, 107, float(cell.width), 25, float(counts.size), 0xf4f5ff, 600,
+                 counts.compact ? Center : Start);
+            text(cell.label, labelX, 131, float(cell.labelWidth), 17, 12, 0xc3c7dd);
+            x += cell.width + counts.gap;
         };
-        stat(31.5f, Pulse, 0x5ee3bd, to_wstring(s.online) + L"/" + to_wstring(s.total), L"Online", 53);
-        stat(138.5f, Warning, 0xffc46f, to_wstring(s.issues), s.issues == 1 ? L"Issue" : L"Issues", 52);
-        stat(245.5f, Box, 0xb5a0ff, to_wstring(s.updates), s.updates == 1 ? L"Update" : L"Updates", 61);
+        stat(0, Pulse, 0x5ee3bd);
+        stat(1, Warning, 0xffc46f);
+        stat(2, Box, 0xb5a0ff);
         outline(at(.5f, .5f, width - 1, height - 1), 0x40435d, 13.5f);
     }
 };

@@ -13,36 +13,49 @@ struct RegionF {
     float left, top, right, bottom;
 };
 using Image = std::shared_ptr<cairo_surface_t>;
-extern "C" const unsigned char _binary_art_wordmark_png_start[], _binary_art_wordmark_png_end[];
 inline Image surface(cairo_surface_t *p) {
     Image result(p, cairo_surface_destroy);
     if (cairo_surface_status(p) != CAIRO_STATUS_SUCCESS)
         throw std::runtime_error("Could not create a drawing surface.");
     return result;
 }
-inline Image wordmark() {
-    const unsigned char *cursor = _binary_art_wordmark_png_start;
-    return surface(cairo_image_surface_create_from_png_stream(
-        [](void *context, unsigned char *dst, unsigned size) {
-            auto &p = *static_cast<const unsigned char **>(context);
-            if (p + size > _binary_art_wordmark_png_end)
-                return CAIRO_STATUS_READ_ERROR;
-            memcpy(dst, p, size);
-            p += size;
-            return CAIRO_STATUS_SUCCESS;
-        },
-        &cursor));
+#include "../wordmark.hpp"
+
+inline void paintLogo(cairo_t *ctx, RegionF dest, bool symbol) {
+    struct Pen {
+        cairo_t *ctx;
+        void move(Pt p) { cairo_move_to(ctx, p.x, p.y); }
+        void line(Pt p) { cairo_line_to(ctx, p.x, p.y); }
+        void curve(Pt a, Pt b, Pt end) { cairo_curve_to(ctx, a.x, a.y, b.x, b.y, end.x, end.y); }
+        void close() { cairo_close_path(ctx); }
+    } pen{ctx};
+    cairo_save(ctx);
+    cairo_new_path(ctx);
+    cairo_translate(ctx, dest.left, dest.top);
+    cairo_scale(ctx, (dest.right - dest.left) / (symbol ? wordmark::height : wordmark::width),
+                (dest.bottom - dest.top) / wordmark::height);
+    cairo_set_fill_rule(ctx, CAIRO_FILL_RULE_WINDING);
+    cairo_set_line_join(ctx, CAIRO_LINE_JOIN_MITER);
+    cairo_set_line_width(ctx, 8);
+    auto n = symbol ? wordmark::symbolCount : std::size(wordmark::layers);
+    for (unsigned i = 0; i < n; ++i) {
+        auto &layer = wordmark::layers[i];
+        wordmark::trace(i, pen);
+        auto c = layer.color;
+        cairo_set_source_rgb(ctx, (c >> 16 & 255) / 255., (c >> 8 & 255) / 255., (c & 255) / 255.);
+        if (layer.stroke) {
+            cairo_fill_preserve(ctx);
+            cairo_set_source_rgb(ctx, 20. / 255, 20. / 255, 20. / 255);
+            cairo_stroke(ctx);
+        } else
+            cairo_fill(ctx);
+    }
+    cairo_restore(ctx);
 }
 inline Image trayIcon(int state, int size) {
-    static auto source = wordmark();
     auto img = surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size));
     auto ctx = cairo_create(img.get());
-    double scale = double(size) / cairo_image_surface_get_height(source.get());
-    cairo_scale(ctx, scale, scale);
-    cairo_set_source_surface(ctx, source.get(), 0, 0);
-    cairo_pattern_set_filter(cairo_get_source(ctx), CAIRO_FILTER_BEST);
-    cairo_paint(ctx);
-    cairo_identity_matrix(ctx);
+    paintLogo(ctx, {0, 0, float(size), float(size)}, true);
     if (state) {
         cairo_arc(ctx, .75 * size, .75 * size, .245 * size, 0, 2 * M_PI);
         cairo_set_source_rgb(ctx, .04, .05, .09);
@@ -71,7 +84,7 @@ inline std::string iconPng(int size) {
 struct Drawing {
     cairo_t *ctx = nullptr;
     PangoLayout *layout = nullptr;
-    Image logo, landscape;
+    Image landscape;
     std::array<Image, 8> planets;
     std::array<Image, 3> trayImages;
     int skyHeight = 0;
@@ -83,7 +96,6 @@ struct Drawing {
     void init() {
         static Fonts embedded;
         typefaces = &embedded;
-        logo = wordmark();
     }
     void begin(cairo_t *cr, float scale) {
         ctx = cr;
@@ -195,6 +207,7 @@ struct Drawing {
         memcpy(cairo_image_surface_get_data(i.get()), pixels.data(), pixels.size() * 4);
         cairo_surface_mark_dirty(i.get());
     }
+    void drawLogo(RegionF dest) { paintLogo(ctx, dest, false); }
     void draw(const Image &i, RegionF dest, bool nearest = false) {
         clip(dest);
         cairo_translate(ctx, dest.left, dest.top);

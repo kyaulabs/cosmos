@@ -1,7 +1,69 @@
 #pragma once
 
+// Exercise both native font engines with the same values as the tray.
+static void checkTrayCounts(Drawing &drawing) {
+    TraySummary s(Fleet{}, true);
+    auto check = [&](int online, int total, int issues, int updates) {
+        s.online = online;
+        s.total = total;
+        s.issues = issues;
+        s.updates = updates;
+        TrayCard::Counts counts(drawing, s);
+        assert(counts.cells[0].value == to_wstring(online) + L"/" + to_wstring(total));
+        assert(counts.cells[1].value == to_wstring(issues));
+        assert(counts.cells[2].value == to_wstring(updates));
+        assert(counts.gap >= 22 && counts.size >= 12);
+        float width = 3 * counts.gap;
+        for (const auto &cell : counts.cells) {
+            assert(drawing.measure(cell.value, counts.size, 600) < cell.width);
+            assert(drawing.measure(cell.label, 12) < cell.labelWidth);
+            assert(cell.labelWidth + (counts.compact ? counts.smallIconSpace : 0) <= cell.width);
+            width += cell.width + (counts.compact ? 0 : counts.iconSpace);
+        }
+        assert(fabsf(width - TrayCard::width) < .01f);
+        return counts.compact;
+    };
+    assert(!check(10, 10, 0, 1088));
+    assert(!check(1, 2, 1, 1));
+    check(0, 0, 0, 0);
+    check(100, 100, 22, 12345);
+    assert(check(888, 1024, 88888, 8888888));
+    assert(check(8888, 9999, 999999, 99999999));
+}
+
+static void checkHardwareColumns(Drawing &d) {
+    const wstring cpu = L"AMD Ryzen 9 7950X 16-Core Processor";
+    Hardware hw;
+    constexpr uint64_t gib = 1024 * 1024;
+    hw.disks = {120 * gib, 560 * gib, 560 * gib, 930 * gib, 4800 * gib, 4800 * gib};
+    for (float u : {610.f, 800.f, 1110.f}) {
+        auto col = hardware::columns(u);
+        assert(col.front() == 0 && col.back() == u);
+        for (int i = 0; i < 8; ++i)
+            assert(col[i] < col[i + 1]);
+        int font = u < 850 ? 13 : 14, rows = u < 770 ? 3 : 2;
+        float width = col[2] - col[1] - 10;
+        auto lines = hardware::wrap(d, split(cpu, L' '), width, font, rows);
+        assert(join(lines, L" ") == cpu);
+        for (const auto &line : lines)
+            assert(d.measure(line, font, 500) < width);
+        float space = u - (u < 770 ? col[5] + 18 : col[6]) - 16;
+        auto notes = hardware::diskLines(d, hw, space, rows);
+        assert(join(notes, L" · ") == L"120 GiB · 2× 560 GiB · 930 GiB · 2× 4.7 TiB");
+        for (const auto &line : notes)
+            assert(d.measure(line, 12) < space);
+    }
+    hw.disks.clear();
+    for (int i = 1; i <= 20; ++i)
+        hw.disks.push_back(i * gib);
+    auto notes = hardware::diskLines(d, hw, 160, 2);
+    assert(notes.size() == 2 && notes.back().ends_with(L" more sizes"));
+}
+
 // Exercise the actual header and row hit regions with both native renderers.
 static void checkLists(App &app, auto render) {
+    checkTrayCounts(app);
+    checkHardwareColumns(app);
     auto original = std::move(app.demo);
     app.demo = examples();
     auto &hosts = app.demo.hosts;
@@ -27,6 +89,28 @@ static void checkLists(App &app, auto render) {
     float x = app.railW + app.margin + 46, y = app.H < 800 ? 185.f : 213.f;
     click(x, y + 46);
     assert(app.overlay == Closed && app.reportId == 2 && app.reportTab == 6);
+    {
+        Host server;
+        server.address = L"edge.example";
+        auto fields = security::reportMetadata(server);
+        assert(fields.size() == 2 && fields[0].glyph == Terminal && fields[0].name == server.address);
+        assert(fields[1].glyph == Chip && fields[1].name == L"—");
+        server.user = L"ops";
+        server.port = L"2222";
+        server.wireguard = L"192.0.2.10";
+        server.kernel = L"6.12.1";
+        server.state = State::Online;
+        fields = security::reportMetadata(server);
+        assert(fields.size() == 3 && fields[0].name == L"ops@edge.example:2222");
+        assert(fields[1].glyph == SpiralGate && fields[1].name == server.wireguard);
+        assert(fields[0].tint == wireguardColor && fields[1].tint == body);
+        assert(fields[2].glyph == Chip && fields[2].name == server.kernel);
+        server.viaWireguard = true;
+        server.address = L"2001:db8::1";
+        fields = security::reportMetadata(server);
+        assert(fields[0].name == L"ops@[2001:db8::1]:2222");
+        assert(fields[0].tint == unreachableAddress && fields[1].tint == wireguardColor);
+    }
     auto labels = inspectorGroups(app.demo, hosts[1]);
     assert(labels.size() == 2 && labels[0].glyph == Globe && labels[0].tint == purple);
     const auto &vm = *app.demo.group(3);
@@ -215,7 +299,8 @@ static void checkLists(App &app, auto render) {
     vmHost.evidence.facts[L"coresPerSocket"] = L"1";
     vmHost.evidence.facts[L"threadsPerCore"] = L"1";
     render();
-    click(app.railW + app.margin + 21 + (app.W - app.railW - 2 * app.margin - 42) * .52f, y);
+    auto edges = hardware::columns(app.W - app.railW - 2 * app.margin - 42);
+    click(app.railW + app.margin + 21 + (edges[3] + edges[4]) / 2, y);
     assert(app.sort == 3);
     click(x, y + 46);
     assert(app.page == Security && app.reportTab == 8 && app.reportId == 2);

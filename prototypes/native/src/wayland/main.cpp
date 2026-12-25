@@ -111,7 +111,8 @@ struct Window {
     int pasteFd = -1, pasteTarget = -1;
     std::string pasted;
     Buffer frames[2], icon;
-    int width = 1280, height = 800, normalW = 1280, normalH = 800;
+    int width = 1280, height = 800, boundW = 0, boundH = 0;
+    bool resizing = false;
     float density = 1;
     bool configured = false, quit = false, smoke = false, presented = false;
     wl_callback *frame = nullptr;
@@ -181,11 +182,46 @@ struct Window {
         if (display)
             wl_display_disconnect(display);
     }
+    void configure(int w, int h, const wl_array &states) {
+        bool maximized = false, tiled = false, activeResize = false;
+        auto values = static_cast<const uint32_t *>(states.data);
+        for (size_t i = 0; i < states.size / sizeof(uint32_t); ++i) {
+            auto state = values[i];
+            maximized |= state == XDG_TOPLEVEL_STATE_MAXIMIZED;
+            activeResize |= state == XDG_TOPLEVEL_STATE_RESIZING;
+            tiled |= state == XDG_TOPLEVEL_STATE_FULLSCREEN ||
+                     (state >= XDG_TOPLEVEL_STATE_TILED_LEFT && state <= XDG_TOPLEVEL_STATE_TILED_BOTTOM);
+        }
+        // KWin may report the final drag size as it clears the resizing flag.
+        if (!maximized && !tiled && (activeResize || resizing) && w > 0 && h > 0)
+            app.rememberSize(w, h);
+        resizing = activeResize;
+        app.maximized = maximized;
+        auto &saved = app.windowState;
+        width = w > 0 ? w : saved.width ? saved.width : 1280;
+        height = h > 0 ? h : saved.height ? saved.height : 800;
+        if (w <= 0 && boundW > 0)
+            width = min(width, boundW);
+        if (h <= 0 && boundH > 0)
+            height = min(height, boundH);
+    }
+    void hide() {
+        app.rememberHidden(true);
+        destroyView();
+    }
+    bool needsWindow() const {
+        if (view || quit)
+            return false;
+        auto &tray = app.tray;
+        return !app.windowState.hidden || (!tray.installed && (!tray.bus || now() >= tray.registerUntil));
+    }
     void show() {
         if (view)
             return;
-        width = normalW;
-        height = normalH;
+        app.rememberHidden(false);
+        boundW = boundH = 0;
+        resizing = false;
+        configure(0, 0, {});
         density = 1;
         view = wl_compositor_create_surface(compositor);
         if (scales && porter) {
@@ -205,23 +241,13 @@ struct Window {
         }};
         xdg_surface_add_listener(xdg, &configure, this);
         top = xdg_surface_get_toplevel(xdg);
-        static const xdg_toplevel_listener callbacks{[](void *p, auto *, int w, int h, wl_array *states) {
-                                                         auto &s = self(p);
-                                                         bool maximized = false;
-                                                         auto values =
-                                                             static_cast<uint32_t *>(states->data);
-                                                         for (size_t i = 0; i < states->size / 4; i++)
-                                                             if (values[i] == XDG_TOPLEVEL_STATE_MAXIMIZED)
-                                                                 maximized = true;
-                                                         if (!s.app.maximized && maximized) {
-                                                             s.normalW = s.width;
-                                                             s.normalH = s.height;
-                                                         }
-                                                         s.app.maximized = maximized;
-                                                         s.width = w > 0 ? w : s.normalW;
-                                                         s.height = h > 0 ? h : s.normalH;
-                                                     },
-                                                     [](void *p, auto *) { self(p).control(2); }};
+        static const xdg_toplevel_listener callbacks{
+            [](void *p, auto *, int w, int h, wl_array *states) { self(p).configure(w, h, *states); },
+            [](void *p, auto *) { self(p).control(2); },
+            [](void *p, auto *, int w, int h) {
+                self(p).boundW = w;
+                self(p).boundH = h;
+            }};
         xdg_toplevel_add_listener(top, &callbacks, this);
         xdg_toplevel_set_title(top, "COSMOS");
         xdg_toplevel_set_app_id(top, desktop::appId);
@@ -246,7 +272,7 @@ struct Window {
             else
                 xdg_toplevel_set_maximized(top);
         } else if (app.tray.installed)
-            destroyView();
+            hide();
         else if (button == 0)
             xdg_toplevel_set_minimized(top);
         else
@@ -478,7 +504,7 @@ struct Window {
         };
         bind(s.compositor, wl_compositor_interface, 4);
         bind(s.shm, wl_shm_interface);
-        bind(s.shell, xdg_wm_base_interface);
+        bind(s.shell, xdg_wm_base_interface, min(v, 4u));
         bind(s.seat, wl_seat_interface, 4);
         bind(s.manager, wl_data_device_manager_interface, 2);
         bind(s.scales, wp_fractional_scale_manager_v1_interface);
@@ -516,7 +542,7 @@ struct Window {
         app.windowAction = [this](int i) { control(i); };
         app.tray.toggle = [this] {
             if (view && app.tray.installed)
-                destroyView();
+                hide();
             else
                 show();
         };
@@ -548,7 +574,8 @@ struct Window {
             app.tray.sync(app.traySummary(), true);
             app.tray.syncMenu(app.fleet().canRefresh(), true);
         }
-        show();
+        if (needsWindow())
+            show();
         auto deadline = now() + 10000;
         bool reopened = false;
         Tick nextCheck = 0;
@@ -572,7 +599,7 @@ struct Window {
             if (!smoke) {
                 app.tray.syncMenu(!app.verifying && app.fleet().canRefresh());
                 app.tray.process();
-                if (!app.tray.installed && !view && !quit)
+                if (needsWindow())
                     show();
                 if (now() >= nextCheck) {
                     app.update();
