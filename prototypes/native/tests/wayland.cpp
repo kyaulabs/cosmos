@@ -166,7 +166,19 @@ esac
     stub("sysctl", "echo 1\n");
     stub("cat", "echo Y\n");
     stub("timedatectl", "echo yes\n");
-    stub("df", "printf 'Use%%\\n32%%\\n'\n");
+    stub("lsblk", R"(printf 'sda disk 1073741824\nsda1 part 536870912\nzram0 disk 1024000\nloop0 loop 1024\nvda disk 2147483648\n'
+)");
+    stub("systemd-detect-virt", "test \"$1\" = --vm && test \"$2\" = --quiet\n");
+    stub("lscpu", R"(case "$*" in
+        *-p=*) printf '# lines\n0,0,0\n1,0,0\n2,1,0\n3,1,0\n' ;;
+        *) printf 'Model name: Test CPU\nSocket(s): 2\nCore(s) per socket: 1\nThread(s) per core: 2\n' ;;
+    esac
+)");
+    stub("df", R"(case "$*" in
+        *--output=source*) printf 'header\n/dev/a btrfs 100 40 60 /\n/dev/a btrfs 100 40 60 /home\n/dev/b ext4 200 20 175 /srv/share one\n' ;;
+        *) printf 'Use%%\n32%%\n' ;;
+    esac
+)");
     stub("systemctl", R"(case "$*" in
     *NFailedUnits*) echo 2 ;;
     list-units*) printf 'nginx.service loaded failed failed Web server\nbackup.timer loaded failed failed Backup\n' ;;
@@ -191,6 +203,12 @@ esac
             auto command = monitor::sshArguments(h, task).back();
             auto response = run(command);
             assert(monitor::parse(h, task, response));
+            assert(h.hardware.diskSize() == 3145728 && h.hardware.disks.size() == 2);
+            assert(h.hardware.cpu == L"Test CPU" && h.hardware.sockets == 2 && h.hardware.cores == 2);
+            assert(h.hardware.threads == 4 && h.hardware.storage().total == 300);
+            auto layout = hardware::topology(Fleet{}, h);
+            assert(layout.guest && layout.values[0] == 2 && layout.values[1] == 1 && layout.values[2] == 2);
+            assert(h.hardware.mounts.size() == 2 && h.hardware.mounts.back().path == L"/srv/share one");
             assert(h.evidence.items.size() == 2);
             assert(h.evidence.items[0].socket == L"yes" && h.evidence.items[1].cpus == L"4");
             assert(h.evidence.items[1].memory == L"4194304");
@@ -211,7 +229,7 @@ esac
         assert(monitor::parse(h, monitor::Task::Packages, result));
         assert(h.packages.size() == 1 && h.packages[0].aur);
     }
-    for (auto file : {"virsh", "docker", "openssl", "findmnt", "pacman", "resolvectl", "journalctl", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "systemctl"})
+    for (auto file : {"virsh", "docker", "openssl", "findmnt", "pacman", "resolvectl", "journalctl", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "lsblk", "lscpu", "systemd-detect-virt", "systemctl"})
         assert(!unlink((dir + "/" + file).c_str()));
 }
 
@@ -471,9 +489,9 @@ int main() {
         app.mockAt = 1;
         app.update();
         render();
-        assert(app.overlay == Inspector && app.demo.hosts.size() == 9);
+        assert(app.overlay == Closed && app.reportId == app.selected && app.demo.hosts.size() == 9);
         app.togglePause(app.selected);
-        app.close();
+        app.showReport(0);
         app.groupForm(false);
         app.edit(1);
         app.key(0, false, false, L"Test group");

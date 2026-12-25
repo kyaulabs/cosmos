@@ -10,7 +10,8 @@ struct IconLabel {
 };
 
 inline IconLabel groupLabel(const Group &group) {
-    return {groupIcons[group.icon], groupColors[group.icon], group.name};
+    return {groupIcons[group.icon], groupColors[group.icon],
+            group.name == L"Virtual machines" ? L"VM" : group.name};
 }
 
 inline vector<IconLabel> inspectorGroups(const Fleet &fleet, const Host &host) {
@@ -176,8 +177,8 @@ inline void App::sidebar() {
         int n = 0;
         for (auto &h : fleet().hosts)
             n += h.groups.contains(g.id);
-        nav(
-            gy, groupIcons[g.icon], g.name, g.id == (page == Security && !reportId ? securityGroup : groupId), groupColors[g.icon],
+        auto label = groupLabel(g);
+        nav(gy, label.glyph, label.name, g.id == (page == Security && !reportId ? securityGroup : groupId), label.tint,
             [this, id = g.id] { chooseGroup(id); }, n);
         gy += gstep;
     }
@@ -207,7 +208,7 @@ inline void App::header() {
     float x = railW + margin, end = W - margin;
     wstring title[] = {L"Overview", L"Servers", L"Services", L"Updates", L"Settings", L"Security"};
     if (groupId)
-        title[Inventory] = groupId == wireguardGroup ? L"WireGuard" : fleet().group(groupId)->name;
+        title[Inventory] = groupId == wireguardGroup ? L"WireGuard" : groupLabel(*fleet().group(groupId)).name;
     float y = H < 800 ? 48.f : 58.f;
     float badgeX = x + (groupId ? 260 : page == Dashboard ? 158 : 138);
     text(title[page], x, y - 6, badgeX - x - 8, 48, 30, white, 600);
@@ -229,6 +230,23 @@ inline void App::header() {
     if (groupId > 0) {
         action(end - 128, y, 128, L"Edit group", Edit, [this] { groupForm(true); }, 0, 40);
         end -= 140;
+    }
+    if (page == Security && reportId) {
+        auto *h = fleet().get(reportId);
+        if (!h)
+            return;
+        float a = end - 40;
+        action(a, y, 40, L"", Trash, [this] { selected = reportId; setOverlay(RemoveServer); }, 2, 40);
+        a -= 94;
+        action(a, y, 84, L"Edit", Edit, [this] { hostForm(reportId); }, 0, 40);
+        a -= 118;
+        action(a, y, 108, h->paused ? L"Resume" : L"Pause", h->paused ? Play : Pause,
+               [this] { togglePause(reportId); }, 0, 40);
+        float settingsWidth = a - badgeX - width < 316 ? 40.f : 132.f;
+        a -= settingsWidth + 10;
+        action(a, y, settingsWidth, settingsWidth == 40 ? L"" : L"Customize", Filter, [this] { customize(); }, 0, 40);
+        action(a - 138, y, 128, L"Refresh", Refresh, [this] { refresh(reportId); }, 1, 40);
+        return;
     }
     if (page == Security) {
         action(end - 150, y, 150, L"Check now", Refresh, [this] { checkSecurity(); }, 1, 40);
@@ -339,23 +357,33 @@ inline bool versionLess(std::wstring_view a, std::wstring_view b) {
     }
     return a.empty() && !b.empty();
 }
+#include "hardware_view.hpp"
+
 inline void App::list(float top) {
     struct Row {
         Host *h;
         int item;
+        hardware::Topology layout{};
     };
     vector<Row> rows;
     bool hosts = page <= Inventory;
+    bool machines = page == Inventory && hardwareView;
     auto query = lower(trim(inputs[0].value));
     for (auto &h : fleet().hosts) {
         if (groupId && !h.inGroup(groupId))
             continue;
         wstring key = h.name + L" " + h.address + L" " + h.os + L" " + h.kernel;
+        if (machines)
+            key += L" " + h.hardware.cpu;
         if (!h.wireguard.empty())
             key += L" WireGuard " + h.wireguard;
         for (auto &g : fleet().groups)
-            if (h.groups.contains(g.id))
+            if (h.groups.contains(g.id)) {
                 key += L" " + g.name;
+                auto label = groupLabel(g);
+                if (label.name != g.name)
+                    key += L" " + label.name;
+            }
         auto matches = [&](const wstring &extra) {
             return query.empty() || lower(key + L" " + extra).find(query) != wstring::npos;
         };
@@ -367,6 +395,8 @@ inline void App::list(float top) {
                 (filter == 4 && (!h.currentPackages() || h.packages.empty())) || (filter == 5 && !h.paused))
                 continue;
             rows.push_back({&h, 0});
+            if (machines)
+                rows.back().layout = hardware::topology(fleet(), h);
         } else if (page == Services) {
             for (int i = 0; i < int(h.units.size()); i++) {
                 auto &u = h.units[i];
@@ -411,6 +441,10 @@ inline void App::list(float top) {
             if (reverse)
                 std::swap(a, b);
             const auto &l = *a.h, &r = *b.h;
+            if (machines && sort >= 2 && sort <= 4)
+                return a.layout.values[sort - 2] < b.layout.values[sort - 2];
+            if (machines && sort > 0)
+                return hardware::less(l.hardware, r.hardware, sort);
             if (!hosts && sort == 1)
                 return lower(l.name) < lower(r.name);
             if (page == Services) {
@@ -480,6 +514,23 @@ inline void App::list(float top) {
     float countW = rows.size() > 99 ? 44.f : 30.f;
     fill(at(countX, cy - 11, countW, 23), 0x25293b, 7);
     text(to_wstring(rows.size()), countX, cy - 12, countW, 23, 13, body, 600, Center);
+    if (page == Inventory) {
+        for (bool hw : {false, true}) {
+            float left = countX + countW + 20 + (hw ? 104 : 0);
+            auto r = at(left, cy - 17, hw ? 117.f : 99.f, 34);
+            Color c = machines == hw ? purple : hot(r) ? white : muted;
+            if (machines == hw || hot(r))
+                fill(r, machines == hw ? 0x302949 : hover, 7);
+            icon(hw ? Chip : Pulse, left + 18, cy, 17, c);
+            text(hw ? L"Hardware" : L"Status", left + 33, cy - 17, 83, 33, 14, c, 600);
+            hit(r, [this, hw] {
+                hardwareView = hw;
+                sort = -1;
+                scroll = 0;
+                reverse = menu = false;
+            });
+        }
+    }
     float filterW = page == Updates ? 0.f : filter ? 152.f : 105.f;
     float sx = end - 246 - filterW;
     input(0, sx, cy - 18, 226,
@@ -513,7 +564,16 @@ inline void App::list(float top) {
             scroll = 0;
         });
     };
-    if (hosts) {
+    if (machines) {
+        label(L"SERVER", 0, .195f, 0);
+        label(L"CPU MODEL", .195f, .42f, 1);
+        label(L"SOCKETS", .42f, .502f, 2);
+        label(L"CORES", .502f, .577f, 3);
+        label(L"THREADS", .577f, .66f, 4);
+        label(L"RAM", .66f, .765f, 5);
+        label(L"DISKS", .765f, .845f, 6);
+        label(L"CAPACITY", .845f, 1, 7);
+    } else if (hosts) {
         label(L"SERVER", 0, .211f, 0);
         label(L"STATUS", .211f, .32f, 1);
         label(L"GROUPS", .32f, .452f, 2);
@@ -537,7 +597,9 @@ inline void App::list(float top) {
             fill(r, hover, 5);
         if (j > scroll)
             line(x + 1, y + .5f, end - 1, y + .5f, border);
-        if (hosts) {
+        if (machines)
+            hardware::row(*this, h, rows[j].layout, col(0), u, m);
+        else if (hosts) {
             avatar(h.art, col(0) + 17, m, compact ? 34.f : 40.f);
             bool dual = !h.wireguard.empty();
             float tx = col(0) + 46, tw = .211f * u - 51;
@@ -563,8 +625,6 @@ inline void App::list(float top) {
                     auto tag = groupLabel(grp);
                     icon(tag.glyph, g + 7, gy, 14, tag.tint, 1.8f);
                     auto &name = tag.name;
-                    if (name == L"Virtual machines")
-                        name = L"VM";
                     if (k && h.groups.size() > 2)
                         name = L"+" + to_wstring(h.groups.size() - 1) + L" more";
                     text(name, g + 21, gy - 11, .132f * u - 24, 21, 12.5f, k ? muted : body, 500);
@@ -638,7 +698,7 @@ inline void App::list(float top) {
                  13, muted);
         }
         icon(Right, end - 24, m, 15, hot(r) ? purple : faint, 2);
-        hit(r, [this, id = h.id] { showHost(id, page == Updates); });
+        hit(r, [this, id = h.id, machines] { showReport(id, machines ? 8 : page == Updates ? 7 : 6); });
     }
     if (rows.empty()) {
         bool empty = fleet().hosts.empty();

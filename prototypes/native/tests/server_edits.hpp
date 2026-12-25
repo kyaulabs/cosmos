@@ -36,8 +36,22 @@ static void checkCachedResults() {
     prefs.securityHours = 6;
     assert(!prefs.securityDue(r.securityAttempt, reopened + 2 * hour - 1));
     assert(prefs.securityDue(r.securityAttempt, reopened + 2 * hour));
+    assert(base.hosts.front().hardware.cpu.empty());
+    assert(r.hardware.disks == h.hardware.disks && r.hardware.diskSize());
+    assert(r.hardware.cpu == h.hardware.cpu && r.hardware.cores == h.hardware.cores);
+    assert(r.hardware.ram == h.hardware.ram && r.hardware.storage().used == h.hardware.storage().used);
+    profile::Writer hardware;
+    hardware.portable = true;
+    profile::writeHardware(hardware, h.hardware);
+    auto oldCache = saved.bytes;
+    oldCache.resize(oldCache.size() - hardware.bytes.size());
+    auto oldVersion = profile::evidenceFormat;
+    memcpy(oldCache.data(), &oldVersion, sizeof(oldVersion));
+    Fleet old = base;
+    assert(profile::restoreObservations(oldCache, old, reopened));
+    assert(old.hosts.front().hardware.cpu.empty() && old.hosts.front().evidence.facts == h.evidence.facts);
     // The previous cache stored the eight values but no separate timestamp.
-    auto previous = saved.bytes;
+    auto previous = oldCache;
     profile::Writer trailer;
     trailer.portable = true;
     for (auto &[k,v] : h.evidence.facts) {
@@ -194,7 +208,7 @@ static void checkServerEdits() {
     assert(!app.problem.empty() && host.name == before.name);
     app.setInput(4, L"2222");
     app.saveHost();
-    assert(app.overlay == Inspector && !app.verifying && !app.pending.valid());
+    assert(app.overlay == Closed && app.reportId == host.id && !app.verifying && !app.pending.valid());
     assert(host.paused && host.name == L"Edited" && host.address == before.address);
     assert(host.user == L"operator" && host.port == L"2222" && host.groups == std::set<int>{2});
     assert(host.wireguard == L"198.51.100.57" && host.inGroup(wireguardGroup));
@@ -223,7 +237,7 @@ static void checkServerEdits() {
     assert(app.overlay == ServerForm && !app.problem.empty() && host.address == before.address);
     app.setInput(2, before.address);
     app.saveHost();
-    assert(app.overlay == Inspector && !app.verifying);
+    assert(app.overlay == Closed && app.reportId == host.id && !app.verifying);
 
     // A queued poll can finish after a rename. Keep the result and the new name.
     host.paused = false;

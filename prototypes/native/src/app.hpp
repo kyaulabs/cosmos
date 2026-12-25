@@ -24,7 +24,6 @@ struct Hit {
 enum Page { Dashboard, Inventory, Services, Updates, Preferences, Security };
 enum Overlay {
     Closed,
-    Inspector,
     ServerForm,
     GroupForm,
     RemoveServer,
@@ -72,10 +71,16 @@ struct App : Canvas {
     Fleet demo = examples(), real;
     profile::Profiles profiles;
     int profileId = 0, detailKey = 0;
-    bool fromInspector = false, scanRequested = false, scanned = false;
+    bool hardwareView = false;
+    int kernelHelp = -1;
+    Page reportOrigin = Security;
+    int originGroup = 0;
+    wstring originSearch;
+    bool eventList = false;
+    bool scanRequested = false, scanned = false;
     Protection scan;
     bool detailScrolling() const {
-        return overlay == Inspector || overlay == Workspace || overlay == SecurityDetails ||
+        return overlay == Workspace || overlay == SecurityDetails ||
                overlay == ReportPicker || overlay == ReportScope;
     }
     TraySummary traySummary() {
@@ -171,30 +176,47 @@ struct App : Canvas {
     }
     void openTab(int tab, int kind = 0) {
         reportTab = tab;
+        eventList = false;
         reportFilter = kind;
         scroll = 0;
         setInput(0, L"");
         close();
     }
-    void showReport(int id) {
-        if (page != Security)
-            go(Security);
-        else
+    void showReport(int id, int tab = 0) {
+        if (!id) {
+            if (!reportId)
+                return;
+            reportId = 0;
+            page = reportOrigin;
+            groupId = originGroup;
+            setInput(0, originSearch);
+            scroll = fleetScroll; // Windows sends EN_CHANGE while restoring the search field.
             close();
-        if (!reportId)
+            return;
+        }
+        if (!reportId) {
+            reportOrigin = page;
+            originGroup = groupId;
+            originSearch = inputs[0].value;
             fleetScroll = scroll;
-        reportId = id;
-        openTab(0);
-        if (!id)
-            scroll = fleetScroll;
+        }
+        groupId = 0;
+        page = Security;
+        reportId = selected = id;
+        openTab(tab);
     }
     void chooseGroup(int group) {
         if (page != Security) {
             go(Inventory, group);
             return;
         }
-        if (reportId)
+        if (reportId) {
+            if (reportOrigin != Security) {
+                go(Inventory, group);
+                return;
+            }
             showReport(0);
+        }
         securityGroup = securityGroup == group ? 0 : group;
         scroll = 0;
     }
@@ -212,8 +234,7 @@ struct App : Canvas {
         toast(queued ? L"Security checks queued" : L"No available servers to check");
     }
     Overlay overlay = Closed;
-    int selected = 0, groupId = 0, filter = 0, scroll = 0, limit = 0, detailScroll = 0, detailLimit = 0,
-        section = 0;
+    int selected = 0, groupId = 0, filter = 0, scroll = 0, limit = 0, detailScroll = 0, detailLimit = 0;
     int sort = -1;
     bool reverse = false;
     Host draft;
@@ -325,6 +346,8 @@ struct App : Canvas {
         setOverlay(Closed);
     }
     void go(Page p, int g = 0) {
+        hardwareView = hardwareView && p == Inventory && page == Inventory;
+        originSearch.clear();
         page = p;
         securityGroup = 0;
         reportId = 0;
@@ -341,11 +364,13 @@ struct App : Canvas {
             pathInfo.clear();
         }
     }
-    void showHost(int id, int tab = 0) {
-        selected = id;
-        section = tab;
-        detailScroll = 0;
-        setOverlay(Inspector);
+    void savedServer(int id) {
+        if (reportId == id) {
+            close();
+            return;
+        }
+        go(Inventory);
+        showReport(id, 6);
     }
     void hostForm(int id = 0) {
         selected = id;
@@ -437,6 +462,7 @@ struct App : Canvas {
             h.securityAttempt = 0;
             h.protection = {};
             h.evidence = {};
+            h.hardware = {};
             h.policy.exceptions.clear();
             if (h.wireguard != draft.wireguard)
                 h.accepted = Protection::missing;
@@ -477,8 +503,7 @@ struct App : Canvas {
             h.units = std::move(units);
         }
         persist();
-        go(Inventory);
-        showHost(h.id);
+        savedServer(h.id);
         toast(L"Server saved.");
     }
     void commit(Host h) {
@@ -492,8 +517,7 @@ struct App : Canvas {
         }
         verifying = false;
         persist();
-        go(Inventory);
-        showHost(h.id);
+        savedServer(h.id);
         toast(!live      ? L"Demo check passed. Server saved."
               : h.paused ? L"SSH verified. Monitoring remains paused."
                          : L"SSH verified. Monitoring started.");
@@ -835,8 +859,8 @@ struct App : Canvas {
     void summary(float top);
     void list(float top);
     void settings();
-    void inspector();
-    void securityPanel(const Host &h, float y);
+    void hardwarePanel(const Host &h, float top, float bottom);
+    void serverPanel(const Host &h, float top, float bottom);
     void securityFleet();
     void securityReport(const Host &h);
     void showDetails(int id, int key);

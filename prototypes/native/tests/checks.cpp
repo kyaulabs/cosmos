@@ -7,7 +7,7 @@ static void checkQuantum() {
     h.policy.endpoint = L"https://service.example:8443";
     auto cmd = sshArguments(h, Task::Poll).back();
     assert(cmd.size() < 24000);
-    assert(cmd.find(L"SecureBoot-") == wstring::npos && cmd.find(L"lsblk") == wstring::npos);
+    assert(cmd.find(L"SecureBoot-") == wstring::npos && cmd.find(L"lsblk -srno TYPE") == wstring::npos);
     auto out = L"COSMOS_START\nLinux\n6.12\nCOSMOS_FACT=tls=X25519MLKEM768\nCOSMOS_FACT=docker=ok\n"
                L"COSMOS_BOX|/sample|running|healthy|always|\"nginx\"|\"\"|false|0|0|no+yes\n"
                L"COSMOS_VM|guest|shut off|yes|2|4194304\nCOSMOS_FACT=vm=ok\n";
@@ -278,6 +278,13 @@ static void checkRoutes() {
         assert(direct.status() == L"Online");
         assert(direct.addressTint(false) == wireguardColor && direct.addressTint(true) == body);
         direct.wireguard.clear();
+        assert(direct.addressTint(false) == wireguardColor);
+        direct.paused = true;
+        assert(direct.addressTint(false) == muted);
+        direct.paused = false;
+        direct.state = State::Offline;
+        assert(direct.addressTint(false) == unreachableAddress);
+        direct.state = State::Pending;
         assert(direct.addressTint(false) == muted);
     }
     for (auto why : {L"Permission denied", L"Host key verification failed", L"signing failed",
@@ -321,6 +328,38 @@ int wmain(int argc, wchar_t **argv) {
 int main(int argc, char **argv) {
 #endif
     auto full = sshArguments(Host{}, Task::Poll).back();
+    if (full.find(L"COSMOS_CPU") == wstring::npos || full.find(L"COSMOS_DISK") == wstring::npos) {
+        fputs("Missing CPU and storage inventory in the SSH poll.\n", stderr);
+        return 1;
+    }
+    assert(parseHardware({L"COSMOS_DRIVE=12288"}).disks.empty());
+    assert(parseHardware({L"COSMOS_DRIVE=0", L"COSMOS_DRIVES_END"}).disks.empty());
+    auto hw = parseHardware({L"COSMOS_DRIVE=123456", L"COSMOS_DRIVE=123456", L"COSMOS_DRIVES_END",
+                             L"COSMOS_CPU=Test CPU", L"COSMOS_TOPOLOGY 2 6 12", L"COSMOS_RAM 8388608 0",
+                             L"COSMOS_DISK|ext4|100|80|10|/", L"COSMOS_DISK|xfs|200|35|165|/srv/db files",
+                             L"COSMOS_DISKS_END"});
+    assert(hw.cpu == L"Test CPU" && hw.sockets == 2 && hw.cores == 6 && hw.threads == 12);
+    assert(hw.diskSize() == 246912 && hw.disks.size() == 2);
+    Host guest;
+    for (auto topology : {L"COSMOS_TOPOLOGY 6 6 6", L"COSMOS_TOPOLOGY 1 6 6", L"COSMOS_TOPOLOGY 1 3 6"}) {
+        wstring output = L"COSMOS_START\nLinux\n6.12\nCOSMOS_FACT=guest=vm\n";
+        assert(parse(guest, Task::Routine, {0, output + topology + L"\n", L""}));
+        assert(guest.hardware.threads == 6 && guest.evidence.get(L"guest") == L"vm");
+    }
+    readEvidence(guest, {}, false, true);
+    assert(guest.evidence.get(L"guest") == L"vm");
+    readEvidence(guest, {L"COSMOS_FACT=vm=ok"}, true, false);
+    assert(guest.evidence.get(L"guest").empty());
+    assert(hw.ram == 8388608 && hw.memoryKnown && !hw.available);
+    assert(hw.storage().total == 300 && hw.storage().used == 115 && hw.storage().available == 175);
+    assert(hw.mounts[0].space.percent() == 89 && hw.mounts[1].path == L"/srv/db files");
+    assert(!parseHardware({L"COSMOS_DISK|xfs|100|30|70|/"}).storage().total);
+    auto path = parseHardware({L"COSMOS_DISK|xfs|100|30|70|/srv/a|b", L"COSMOS_DISKS_END"});
+    assert(path.complete && path.mounts.front().path == L"/srv/a|b");
+    assert(!parseHardware({L"COSMOS_DISK|xfs|100|70|70|/", L"COSMOS_DISKS_END"}).complete);
+    assert(!parseHardware({L"COSMOS_RAM 999999999999999999999 0"}).ram);
+    for (auto task : {Task::Routine, Task::Extended, Task::Verify, Task::Packages, Task::Files})
+        assert((sshArguments(Host{}, task).back().find(L"COSMOS_CPU") != wstring::npos) == (task == Task::Routine));
     if (full.find(L"list-units") == wstring::npos || full.find(L"-print0") == wstring::npos ||
         full.find(L"COSMOS_SYSCTL") == wstring::npos) {
         fputs("Missing failed unit names, full pending paths and per-key values.\n", stderr);

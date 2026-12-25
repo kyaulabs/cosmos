@@ -237,7 +237,43 @@ struct Evidence {
         return it == facts.end() ? L"" : it->second;
     }
 };
+struct DiskSpace {
+    uint64_t total = 0, used = 0, available = 0; // KiB, with filesystem reserves excluded from available.
+    int percent() const {
+        return used ? int(std::ceil(100.0 * used / (used + available))) : 0;
+    }
+};
+struct Mount {
+    wstring path, type;
+    DiskSpace space;
+};
+struct Hardware {
+    static constexpr int maxMounts = 128;
+    wstring cpu;
+    int sockets = 0, cores = 0, threads = 0;
+    uint64_t ram = 0, available = 0;
+    bool memoryKnown = false, complete = false;
+    vector<uint64_t> disks; // Whole block devices in KiB, separate from mounted capacity.
+    uint64_t diskSize() const {
+        uint64_t sum = 0;
+        for (auto n : disks)
+            sum += n;
+        return sum;
+    }
+    vector<Mount> mounts;
+    DiskSpace storage() const {
+        DiskSpace sum;
+        if (complete)
+            for (const auto &m : mounts) {
+                sum.total += m.space.total;
+                sum.used += m.space.used;
+                sum.available += m.space.available;
+            }
+        return sum;
+    }
+};
 struct Host {
+    Hardware hardware;
     SecurityPolicy policy;
     Evidence evidence;
     int id = 0, art = 0;
@@ -285,11 +321,11 @@ struct Host {
     bool online() const { return state == State::Online && !paused; }
     bool onWireguard() const { return online() && viaWireguard && !wireguard.empty(); }
     Color addressTint(bool tunnel) const {
-        if (wireguard.empty() || paused)
+        if (paused || (tunnel && wireguard.empty()))
             return muted;
         if (!online())
             return state == State::Offline ? unreachableAddress : muted;
-        if (tunnel == viaWireguard)
+        if (tunnel == onWireguard())
             return wireguardColor;
         // A successful first attempt leaves the fallback untested.
         return tunnel ? body : unreachableAddress;
@@ -583,12 +619,38 @@ inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
     if (h.id == 3)
         h.protection.observed[1] = 1;
     h.compareKernel();
+    constexpr uint64_t gib = 1024 * 1024;
+    auto &hw = h.hardware;
+    bool guest = h.inGroup(3);
+    hw.cpu = guest ? L"QEMU Virtual CPU" : h.id == 1 ? L"AMD Ryzen 7 7700" : L"Intel Xeon Silver 4310";
+    hw.sockets = guest ? (h.id == 5 ? 6 : 1) : (h.id == 7 ? 2 : 1);
+    hw.cores = guest ? (h.id % 3 + 1) * 2 : (h.id == 1 ? 8 : 12 * hw.sockets);
+    hw.threads = hw.cores * (guest ? 1 : 2);
+    hw.ram = hw.cores * (guest ? 2 : 4) * gib;
+    unsigned sample = unsigned(h.id) % 9;
+    hw.available = hw.ram * (20 + sample * 7) / 100;
+    hw.memoryKnown = hw.complete = true;
+    hw.disks = guest ? vector<uint64_t>{96 * gib} : vector<uint64_t>{128 * gib, 512 * gib, 512 * gib};
+    if (h.id == 3)
+        hw.disks.push_back(512 * gib);
+    auto rootUsed = (h.id == 3 ? 73 : 12 + sample * 4) * gib;
+    hw.mounts = {{L"/", L"ext4", {80 * gib, rootUsed, 77 * gib - rootUsed}}};
+    if (!guest || h.id == 3) {
+        auto dataUsed = (110 + sample * 38) * gib;
+        hw.mounts.push_back({L"/srv", L"xfs", {512 * gib, dataUsed, 512 * gib - dataUsed}});
+    }
     h.evidence.facts = {{L"ssh", h.id == 3 ? L"curve25519-sha256" : L"mlkem768x25519-sha256"},
         {L"offer", L"mlkem768x25519-sha256"}, {L"sshPolicy", L"Preferred"}, {L"fallback", L"Yes"},
         {L"hostKey", L"ssh-ed25519"}, {L"userKey", L"sk-ssh-ed25519@openssh.com"},
         {L"tmp", L"nodev,nosuid"}, {L"aa", h.id == 3 ? L"complain" : L"enforce"},
         {L"unit", L"yes,no"}, {L"service", h.policy.service.empty() ? L"sshd" : h.policy.service},
         {L"dns", L"default"}, {L"kernel", h.id == 3 ? L"6.12.5-arch1-1" : h.kernel}};
+    if (guest) {
+        h.evidence.facts[L"guest"] = L"vm";
+        h.evidence.facts[L"sockets"] = to_wstring(hw.sockets);
+        h.evidence.facts[L"coresPerSocket"] = to_wstring(hw.cores / hw.sockets);
+        h.evidence.facts[L"threadsPerCore"] = L"1";
+    }
     if (!h.policy.endpoint.empty()) {
         h.evidence.facts[L"origin"] = h.policy.endpoint;
         h.evidence.facts[L"tls"] = L"X25519MLKEM768";

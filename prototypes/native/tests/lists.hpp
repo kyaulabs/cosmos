@@ -26,10 +26,42 @@ static void checkLists(App &app, auto render) {
     render();
     float x = app.railW + app.margin + 46, y = app.H < 800 ? 185.f : 213.f;
     click(x, y + 46);
-    assert(app.overlay == Inspector && app.selected == 2);
+    assert(app.overlay == Closed && app.reportId == 2 && app.reportTab == 6);
     auto labels = inspectorGroups(app.demo, hosts[1]);
     assert(labels.size() == 2 && labels[0].glyph == Globe && labels[0].tint == purple);
-    assert(labels[1].glyph == Cube && labels[1].name == L"Virtual machines");
+    const auto &vm = *app.demo.group(3);
+    assert(vm.name == L"Virtual machines" && groupLabel(vm).name == L"VM");
+    assert(labels[1].glyph == Cube && labels[1].tint == groupColors[vm.icon] && labels[1].name == L"VM");
+    assert(groupLabel(Group{3, L"Build nodes", vm.icon}).name == L"Build nodes");
+    {
+        Host guest;
+        guest.groups = {3};
+        auto &hw = guest.hardware;
+        hw.sockets = hw.cores = hw.threads = 6;
+        auto layout = [&] { return hardware::topology(app.demo, guest); };
+        auto check = [&](bool vm, int sockets, int cores, int threads) {
+            auto cpu = layout();
+            assert(cpu.guest == vm && cpu.values[0] == sockets && cpu.values[1] == cores && cpu.values[2] == threads);
+        };
+        check(true, 6, 0, 0); // Legacy cache has totals only.
+        monitor::readEvidence(guest, {L"COSMOS_FACT=sockets=6", L"COSMOS_FACT=coresPerSocket=1",
+                                      L"COSMOS_FACT=threadsPerCore=1"}, true, false);
+        check(true, 6, 1, 1);
+        guest.groups.clear();
+        hw.sockets = 1;
+        hw.cores = hw.threads = 8;
+        monitor::readEvidence(guest, {L"COSMOS_FACT=guest=vm", L"COSMOS_FACT=sockets=1",
+                                      L"COSMOS_FACT=coresPerSocket=8", L"COSMOS_FACT=threadsPerCore=1"}, true, false);
+        check(true, 1, 8, 1);
+        monitor::readEvidence(guest, {L"COSMOS_FACT=guest=vm", L"COSMOS_FACT=coresPerSocket=-1",
+                                      L"COSMOS_FACT=threadsPerCore=9999999999"}, true, false);
+        check(true, 1, 0, 0);
+        guest.groups = {4};
+        hw.sockets = 2;
+        hw.cores = 16;
+        hw.threads = 32;
+        check(false, 2, 16, 32);
+    }
     auto os = osLabel(hosts[1].os);
     assert(os.glyph == Arch && os.tint == 0x42b6ed);
     assert(osLabel(L"Linux").glyph == None && osLabel(L"").name == L"—");
@@ -55,12 +87,20 @@ static void checkLists(App &app, auto render) {
     assert(inspectorGroups(app.demo, hosts[1]).size() == 9);
     app.demo.groups = originalGroups;
     hosts[1] = before;
-    app.close();
+    app.showReport(0);
+    for (auto query : {L"VM", L"Virtual machines"}) {
+        app.setInput(0, query);
+        render();
+        click(x, y + 46);
+        assert(app.reportId == 2);
+        app.showReport(0);
+    }
+    app.setInput(0, L"");
     render();
     click(x, y);
     click(x, y + 46);
-    assert(app.sort == 0 && app.selected == 1);
-    app.close();
+    assert(app.sort == 0 && app.reportId == 1);
+    app.showReport(0);
     app.go(Dashboard);
     render();
     click(78, app.H < 800 ? 275.f : 309.f);
@@ -68,9 +108,9 @@ static void checkLists(App &app, auto render) {
     click(app.railW + app.margin + 64, app.H < 800 ? 335.f : 378.f);
     assert(app.reportId == 1 && app.overlay == Closed);
     click(app.railW + app.margin + 88, app.H < 800 ? 150.f : 174.f);
-    assert(app.overlay == Inspector && app.section == 3 && app.selected == app.reportId);
-    click(app.W - 105, app.H - 45);
-    assert(app.page == Security && app.reportId == 1 && app.overlay == Closed);
+    assert(app.reportTab == 6 && app.overlay == Closed && app.selected == app.reportId);
+    click(app.W - 105, app.H - 30);
+    assert(app.page == Security && !app.reportId && app.overlay == Closed);
     auto pair = std::move(app.demo);
     app.demo = examples();
     app.showReport(3);
@@ -80,9 +120,21 @@ static void checkLists(App &app, auto render) {
     assert(app.overlay == ReportPicker);
     app.close();
     render();
-    click(x + 115, app.H < 800 ? 218.f : 259.f);
-    assert(app.reportTab == 1);
-    click(x + 252, app.H < 800 ? 218.f : 259.f);
+    // Click the rendered tabs in order so counts and compact labels can change their widths.
+    float tabY = app.H < 800 ? 218.f : 259.f;
+    vector<float> centers;
+    for (const auto &hit : app.hits)
+        if (hit.r.left >= app.railW + app.margin && hit.r.top < tabY && hit.r.bottom > tabY) {
+            assert(hit.r.right <= app.W - app.margin + 1);
+            centers.push_back((hit.r.left + hit.r.right) / 2);
+        }
+    constexpr int order[] = {0, 8, 1, 2, 3, 4, 5, 6, 7};
+    assert(centers.size() == std::size(order));
+    for (size_t i = 0; i < centers.size(); ++i) {
+        click(centers[i], tabY);
+        assert(app.reportTab == order[i]);
+    }
+    click(centers[3], tabY);
     assert(app.reportTab == 2);
     app.setInput(0, L"Failed units");
     render();
@@ -101,6 +153,17 @@ static void checkLists(App &app, auto render) {
     render();
     auto &host = *app.demo.get(3);
     auto assessment = [&] { return security::assess(host, app.prefs, wallNow()); };
+    auto names = security::reportTabNames(host, assessment());
+    assert(names[3] == L"Containers · 4" && names[4] == L"Virtual machines · 3");
+    assert(names[5] == L"SSH activity · 24" && names[6] == L"Services · 5" && names[7] == L"Updates · 5");
+    Host empty;
+    auto zero = security::reportTabNames(empty, {});
+    assert(zero[3] == L"Containers" && zero[4] == L"Virtual machines" && zero[5] == L"SSH activity");
+    assert(zero[6] == L"Services" && zero[7] == L"Updates");
+    empty.sshEvents.resize(200);
+    empty.journalLimited = true;
+    auto compact = security::reportTabNames(empty, assessment(), true);
+    assert(compact[3] == L"Containers · 4" && compact[4] == L"VMs · 3" && compact[5] == L"SSH · 200+");
     assert(assessment().find(L"vm/cirrus")->status == security::Review);
     click(app.W - 402, app.H - 48);
     assert(assessment().find(L"vm/cirrus")->status == security::Passed);
@@ -142,14 +205,41 @@ static void checkLists(App &app, auto render) {
     app.chooseGroup(2);
     assert(!app.securityGroup);
     app.go(Inventory);
-    app.showHost(1);
     render();
-    for (int i : {1, 2, 3, 0}) {
-        float lefts[] = {46, 156, 286, 427};
-        click(app.W - 508 + lefts[i], app.section == 3 ? 165.f : 413.f);
-        assert(app.section == i);
+    click(x + 250, y - 54);
+    assert(app.hardwareView);
+    // Twelve one-core sockets sort before eight bare-metal cores by the displayed value.
+    auto &vmHost = app.demo.hosts[1];
+    vmHost.hardware.sockets = vmHost.hardware.cores = vmHost.hardware.threads = 12;
+    vmHost.evidence.facts[L"sockets"] = L"12";
+    vmHost.evidence.facts[L"coresPerSocket"] = L"1";
+    vmHost.evidence.facts[L"threadsPerCore"] = L"1";
+    render();
+    click(app.railW + app.margin + 21 + (app.W - app.railW - 2 * app.margin - 42) * .52f, y);
+    assert(app.sort == 3);
+    click(x, y + 46);
+    assert(app.page == Security && app.reportTab == 8 && app.reportId == 2);
+    assert(app.overlay == Closed);
+    app.openTab(5);
+    render();
+    float chartEnd = app.H < 800 ? 428.f : 526.f;
+    click(app.W - 105, chartEnd + 12);
+    assert(app.eventList && app.overlay == Closed);
+    app.openTab(0, security::Review);
+    app.showDetails(2, Protection::Baseline);
+    for (int i = 0; i < 7; ++i) {
+        app.px = app.W / 2 - 92;
+        app.py = app.H / 2 - 109 + i * 46;
+        render();
+        assert(app.kernelHelp == i);
     }
+    app.px = app.py = -10;
+    render();
+    assert(app.kernelHelp == -1);
     app.close();
+    assert(app.reportFilter == security::Review && app.reportId == 2);
+    app.showReport(0);
+    assert(app.hardwareView && app.page == Inventory && app.sort == 3);
     const float columns[] = {.1f, .35f, .55f, .75f, .91f};
     const int first[][5] = {{2, 1, 2, 2, 2}, {2, 1, 2, 1, 1}};
     for (auto page : {Services, Updates}) {
@@ -164,9 +254,9 @@ static void checkLists(App &app, auto render) {
                 assert(app.sort == i && app.reverse == reverse && app.scroll == 0);
                 click(left + 25, header + 46);
                 int expected = first[page == Updates][i];
-                assert(app.overlay == Inspector && app.selected == (reverse ? 3 - expected : expected));
-                assert(app.section == (page == Updates));
-                app.close();
+                assert(app.overlay == Closed && app.reportId == (reverse ? 3 - expected : expected));
+                assert(app.reportTab == (page == Updates ? 7 : 6));
+                app.showReport(0);
                 render();
             }
         }
@@ -175,10 +265,18 @@ static void checkLists(App &app, auto render) {
         render();
         click(left + 25, header);
         click(left + 25, header + 46);
-        assert(app.selected == 2 && app.inputs[0].value == L"Beta");
+        assert(app.reportId == 2);
+        app.showReport(0);
+        assert(app.page == page && app.inputs[0].value == L"Beta");
         assert(app.filter == (page == Services ? 1 : 0));
     }
     app.demo = examples();
+    app.go(Inventory, 1);
+    app.setInput(0, L"Arch");
+    app.scroll = 2;
+    app.showReport(1, 8);
+    app.showReport(0);
+    assert(app.groupId == 1 && app.inputs[0].value == L"Arch" && app.scroll == 2);
     app.go(Inventory);
     render();
     // Remove each first row after opening it so the same test works at both viewport sizes.
@@ -189,8 +287,8 @@ static void checkLists(App &app, auto render) {
     for (int expected : {7, 3, 5, 1, 4, 2, 8, 6}) {
         render();
         click(x, y + 46);
-        assert(app.overlay == Inspector && app.selected == expected);
-        app.close();
+        assert(app.overlay == Closed && app.reportId == expected);
+        app.showReport(0);
         std::erase_if(app.demo.hosts, [&](auto &h) { return h.id == expected; });
     }
     app.demo = std::move(original);
