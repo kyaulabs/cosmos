@@ -113,26 +113,7 @@ inline void App::reportIdentity(const Host &h, RegionF area) {
         pos += 33 + width;
     }
     hit(at(left, rowY - 11, available, y + banner - rowY + 8), [this] { openTab(6); });
-    if (!hint.empty()) {
-        float width = min(w, measure(hint, 13) + 28.f);
-        float hx = min(left - 12, right - width);
-        vector<wstring> lines;
-        while (!hint.empty()) {
-            size_t n = hint.size();
-            while (n > 1 && measure(hint.substr(0, n), 13) > width - 24)
-                n = n * 3 / 4;
-            lines.push_back(hint.substr(0, n));
-            hint.erase(0, n);
-        }
-        float height = 14 + 18.f * lines.size();
-        float hy = max(4.f, y - height - 4);
-        fill(at(hx, hy, width, height), 0x272b40, 7);
-        outline(at(hx, hy, width, height), 0x444a69, 7);
-        for (const auto &part : lines) {
-            text(part, hx + 12, hy + 7, width - 24, 18, 13, white);
-            hy += 18;
-        }
-    }
+    textHint(*this, std::move(hint), left - 12, y - 4, right, w);
 }
 
 inline void App::securityReport(const Host &h) {

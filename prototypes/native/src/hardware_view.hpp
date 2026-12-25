@@ -64,42 +64,98 @@ inline bool less(const Hardware &a, const Hardware &b, int column) {
     }
 }
 
-inline void row(App &app, const Host &h, const Topology &layout, float left, float u, float m) {
+// Columns start at the minimum window width. Share extra space mostly
+// between the processor name and the list of physical disk sizes.
+inline std::array<float, 9> columns(float width) {
+    float extra = width - 610;
+    return {0, 122 + extra * .12f, 262 + extra * .49f, 317 + extra * .54f,
+            361 + extra * .59f, 418 + extra * .64f, 482 + extra * .69f,
+            526 + extra * .8f, width};
+}
+
+// A disk group is a single item, including its multiplier and unit.
+inline vector<wstring> wrap(Drawing &d, const vector<wstring> &items, float width, int font,
+                            int rows, bool disks = false) {
+    vector<wstring> lines;
+    size_t first = 0;
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (!lines.empty()) {
+            auto joined = lines.back() + (disks ? L" · " : L" ") + items[i];
+            if (d.measure(joined, font, disks ? 400 : 500) + 2 <= width) {
+                lines.back() = std::move(joined);
+                continue;
+            }
+        }
+        if (int(lines.size()) == rows) {
+            if (disks)
+                lines.back() = L"+" + to_wstring(items.size() - first) + L" more sizes";
+            else
+                lines.back() += L" …";
+            break;
+        }
+        first = i;
+        lines.push_back(items[i]);
+    }
+    return lines;
+}
+
+inline vector<wstring> diskLines(Drawing &d, const Hardware &hw, float width, int rows) {
+    vector<wstring> items;
+    for (auto [kib, n] : diskSizes(hw))
+        items.push_back((n > 1 ? to_wstring(n) + L"× " : L"") + size(kib));
+    return wrap(d, items, width, 12, rows, true);
+}
+
+inline void row(App &app, const Host &h, const Topology &layout, float left,
+                const std::array<float, 9> &col, float m, wstring &hint) {
     const auto &hw = h.hardware;
-    auto col = [&](float f) { return left + u * f; };
-    auto disk = hw.diskSize();
+    float u = col[8];
+    int rows = u < 770 ? 3 : 2;
     Color c = h.online() ? white : muted;
     app.avatar(h.art, left + 16, m, 36);
-    app.text(h.name, left + 43, m - 22, .195f * u - 49, 23, 15, white, 600);
+    app.text(h.name, left + 43, m - 22, col[1] - 49, 23, 15, white, 600);
     app.circle(left + 47, m + 11, 3.5f, h.tint());
-    app.text(h.status(), left + 58, m + 1, .195f * u - 62, 20, 12, h.tint());
-    app.text(hw.cpu.empty() ? L"—" : hw.cpu, col(.195f), m - 21, .211f * u, 23, 14, c, 500);
+    app.text(h.status(), left + 58, m + 1, col[1] - 62, 20, 12, h.tint());
+
+    int font = u < 850 ? 13 : 14;
+    float x = left + col[1], width = col[2] - col[1] - 10;
+    bool fits = app.measure(hw.cpu, font, 500) + 2 <= width;
+    vector<wstring> cpu;
+    if (!fits)
+        cpu = wrap(app, split(hw.cpu, L' '), width, font, rows);
+    if (cpu.empty())
+        cpu.push_back(hw.cpu.empty() ? L"—" : hw.cpu);
+    float y = m - 9.f * (cpu.size() + 1);
+    for (const auto &part : cpu) {
+        app.text(part, x, y, width, 18, float(font), c, 500);
+        y += 18;
+    }
     auto stamp = h.lastGood ? age(h.lastGood) : L"Awaiting a check";
     if (!h.online() && h.lastGood)
         stamp = L"Last known · " + stamp;
-    app.text(stamp,
-             col(.195f), m, .211f * u, 22, 12, muted);
-    constexpr float edges[] = {.42f, .502f, .577f, .66f};
-    constexpr const wchar_t *units[] = {L"virtual", L"per socket", L"per core"};
-    for (int i = 0; i < 3; ++i) {
-        float x = col(edges[i]), width = col(edges[i + 1]) - x;
-        app.text(count(layout.values[i]), x, m - (layout.guest ? 24 : 14), width, 28, 15, c, 500);
-        if (layout.guest)
-            app.text(units[i], x, m, width, 22, 12, muted);
-    }
-    app.text(hw.ram ? size(hw.ram) : L"—", col(.66f), m - 14, .103f * u, 28, 14, c, 500);
-    bool many = hw.disks.size() > 1;
-    float center = m - (many ? 10 : 0);
-    app.text(count(int(hw.disks.size())), col(.765f), center - 14, .08f * u, 28, 15, c, 500);
-    app.text(disk ? size(disk) : L"—", col(.845f), center - 14, .155f * u - 18, 28, 14, c, 500);
-    if (many) {
-        wstring note;
-        for (auto [kib, n] : diskSizes(hw)) {
-            if (!note.empty())
-                note += L"  ·  ";
-            note += (n > 1 ? to_wstring(n) + L" × " : L"") + size(kib);
-        }
-        app.text(note, col(.765f), m, .235f * u - 19, 22, 12, muted);
+    app.text(stamp, x, y, width, 18, 12, muted);
+    if (!fits && app.hot(at(x, y - 18.f * cpu.size(), width, 18.f * cpu.size())))
+        hint = hw.cpu;
+
+    for (int i = 2; i < 5; ++i)
+        app.text(count(layout.values[i - 2]), left + col[i], m - 14, col[i + 1] - col[i], 28, 15, c, 500);
+    bool narrow = u < 770 && hw.disks.size() > 1;
+    float noteX = narrow ? col[5] + 18 : col[6];
+    float space = u - noteX - 16;
+    vector<wstring> notes;
+    if (hw.disks.size() > 1)
+        notes = diskLines(app, hw, space, rows);
+    float center = m - 9.f * notes.size();
+    app.text(hw.ram ? size(hw.ram) : L"—", left + col[5], (narrow ? center : m) - 14,
+             col[6] - col[5], 28, float(font), c, 500);
+    app.text(count(int(hw.disks.size())), left + col[6], center - 14, col[7] - col[6], 28, 15, c, 500);
+    auto disk = hw.diskSize();
+    app.text(disk ? size(disk) : L"—", left + col[7], center - 14, u - col[7] - 16, 28, float(font), c, 500);
+    if (narrow)
+        app.icon(Database, left + col[5] + 6, center + 19, 14, muted);
+    for (const auto &note : notes) {
+        app.text(note, left + noteX, center + 11, space, 17, 12, muted);
+        center += 17;
     }
 }
 } // namespace hardware

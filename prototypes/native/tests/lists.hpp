@@ -31,9 +31,39 @@ static void checkTrayCounts(Drawing &drawing) {
     assert(check(8888, 9999, 999999, 99999999));
 }
 
+static void checkHardwareColumns(Drawing &d) {
+    const wstring cpu = L"AMD Ryzen 9 7950X 16-Core Processor";
+    Hardware hw;
+    constexpr uint64_t gib = 1024 * 1024;
+    hw.disks = {120 * gib, 560 * gib, 560 * gib, 930 * gib, 4800 * gib, 4800 * gib};
+    for (float u : {610.f, 800.f, 1110.f}) {
+        auto col = hardware::columns(u);
+        assert(col.front() == 0 && col.back() == u);
+        for (int i = 0; i < 8; ++i)
+            assert(col[i] < col[i + 1]);
+        int font = u < 850 ? 13 : 14, rows = u < 770 ? 3 : 2;
+        float width = col[2] - col[1] - 10;
+        auto lines = hardware::wrap(d, split(cpu, L' '), width, font, rows);
+        assert(join(lines, L" ") == cpu);
+        for (const auto &line : lines)
+            assert(d.measure(line, font, 500) < width);
+        float space = u - (u < 770 ? col[5] + 18 : col[6]) - 16;
+        auto notes = hardware::diskLines(d, hw, space, rows);
+        assert(join(notes, L" · ") == L"120 GiB · 2× 560 GiB · 930 GiB · 2× 4.7 TiB");
+        for (const auto &line : notes)
+            assert(d.measure(line, 12) < space);
+    }
+    hw.disks.clear();
+    for (int i = 1; i <= 20; ++i)
+        hw.disks.push_back(i * gib);
+    auto notes = hardware::diskLines(d, hw, 160, 2);
+    assert(notes.size() == 2 && notes.back().ends_with(L" more sizes"));
+}
+
 // Exercise the actual header and row hit regions with both native renderers.
 static void checkLists(App &app, auto render) {
     checkTrayCounts(app);
+    checkHardwareColumns(app);
     auto original = std::move(app.demo);
     app.demo = examples();
     auto &hosts = app.demo.hosts;
@@ -269,7 +299,8 @@ static void checkLists(App &app, auto render) {
     vmHost.evidence.facts[L"coresPerSocket"] = L"1";
     vmHost.evidence.facts[L"threadsPerCore"] = L"1";
     render();
-    click(app.railW + app.margin + 21 + (app.W - app.railW - 2 * app.margin - 42) * .52f, y);
+    auto edges = hardware::columns(app.W - app.railW - 2 * app.margin - 42);
+    click(app.railW + app.margin + 21 + (edges[3] + edges[4]) / 2, y);
     assert(app.sort == 3);
     click(x, y + 46);
     assert(app.page == Security && app.reportTab == 8 && app.reportId == 2);
