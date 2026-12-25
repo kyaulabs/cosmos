@@ -11,26 +11,34 @@
 [![linux](https://github.com/kyaulabs/cosmos/actions/workflows/linux-prototype.yml/badge.svg?branch=develop)](https://github.com/kyaulabs/cosmos/actions/workflows/linux-prototype.yml)\
 [![discord](https://img.shields.io/discord/88713030895943680?logo=discord&label=discord)](https://discord.gg/DSvUNYm)
 
-COSMOS monitors Arch Linux servers from the Windows or KDE Plasma system tray. It uses your SSH agent to check reachability, services, package updates and [security](prototypes/native/README.md#security).
+Monitor Arch Linux servers from Windows or KDE Plasma. COSMOS uses your existing SSH setup and needs no server agent.
 
-[**Download v0.0.14 prerelease**](https://github.com/kyaulabs/cosmos/releases/tag/v0.0.14) · Windows x64 ZIP · Arch Linux · Ubuntu 26.04 · Fedora 43 / 44 · Source
+**One C++20 executable per desktop. No UI framework. No managed runtime.**
 
-![COSMOS overview with eight demo servers](prototypes/native/preview/overview.png)
+| Desktop | Graphics | Text | Size |
+| --- | --- | --- | ---: |
+| Windows x64 | Win32, Direct2D | DirectWrite | **376 KiB** |
+| Arch Linux x86-64 | Plasma Wayland, Cairo | Pango, FreeType | **263 KiB** |
 
-## Connect a server
+Packed sizes include fonts, icons and artwork. Linux uses system libraries.
 
-1. Open **Settings** in Demo. Choose your MSYS2 folder on Windows or SSH executable on Linux.
-2. Turn off **Demo mode** under **Monitoring**. Select **Add server**. Enter a trusted SSH alias, hostname or IP.
-3. Select **Test SSH & save**. Open **Security** and choose a server to see its report.
+[**Download**](https://github.com/kyaulabs/cosmos/releases) · Windows x64 ZIP · Arch Linux · Ubuntu 26.04 · Fedora 43 / 44 · Source
 
-Use the [profile button](prototypes/native/preview/profiles.png) to switch server sets. Only the selected profile runs unless you enable **Background** for another one.
+## Features
 
-COSMOS checks services and routine security every 5 minutes, extended security hourly and packages every 6 hours. Change these defaults in [Settings](prototypes/native/preview/settings.png). Encrypted results and schedules survive restarts.
+| Servers · Plasma | Services · Windows |
+| :---: | :---: |
+| ![Servers showing status, CPU, RAM and disk capacity](prototypes/native/preview/wayland/hardware.png) | ![Services showing monitored systemd units and their status](prototypes/native/preview/services.png) |
+| **Updates · Windows** | **Security · Plasma** |
+| ![Updates showing installed and available package versions](prototypes/native/preview/updates.png) | ![Security checks and SSH events by server](prototypes/native/preview/wayland/security.png) |
 
-| Fleet security · Plasma | Server report · Windows |
-| --- | --- |
-| ![Security checks across the fleet](prototypes/native/preview/wayland/security.png) | ![Post-quantum exchanges, host checks and 24 hours of SSH activity](prototypes/native/preview/security-report.png) |
-| **Package updates · Windows** | **SSH activity · Plasma** |
-| ![Repository and AUR updates](prototypes/native/preview/updates.png) | ![Recent SSH authentication failures](prototypes/native/preview/wayland/ssh-activity.png) |
+- Get **tray alerts** for outages and failed services. Track Arch and AUR updates.
+- Compare **hardware** across servers. Inspect disk usage, Docker containers and libvirt VMs.
+- Open a **security report** to review SSH failures, kernel settings and hybrid key exchange for SSH and HTTPS.
+- Switch **profiles**, set a WireGuard fallback IP and transfer encrypted server lists between desktops.
+
+## Get started
+
+Try the offline demo. In [Settings](prototypes/native/preview/settings.png), choose MSYS2 on Windows or OpenSSH on Linux. Turn off **Demo mode**, select **Add server** and test a trusted SSH alias. COSMOS encrypts profiles and results locally.
 
 [User guide](prototypes/native/README.md) · [Build for Windows](prototypes/native/README.md#build-and-test) · [Linux setup](docs/wayland.md) · [Contributing](CONTRIBUTING.md) · [Report a vulnerability](SECURITY.md) · [AGPLv3](LICENSE)
