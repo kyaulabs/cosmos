@@ -10,7 +10,8 @@ struct IconLabel {
 };
 
 inline IconLabel groupLabel(const Group &group) {
-    return {groupIcons[group.icon], groupColors[group.icon], group.name};
+    return {groupIcons[group.icon], groupColors[group.icon],
+            group.name == L"Virtual machines" ? L"VM" : group.name};
 }
 
 inline vector<IconLabel> inspectorGroups(const Fleet &fleet, const Host &host) {
@@ -176,8 +177,8 @@ inline void App::sidebar() {
         int n = 0;
         for (auto &h : fleet().hosts)
             n += h.groups.contains(g.id);
-        nav(
-            gy, groupIcons[g.icon], g.name, g.id == (page == Security && !reportId ? securityGroup : groupId), groupColors[g.icon],
+        auto label = groupLabel(g);
+        nav(gy, label.glyph, label.name, g.id == (page == Security && !reportId ? securityGroup : groupId), label.tint,
             [this, id = g.id] { chooseGroup(id); }, n);
         gy += gstep;
     }
@@ -207,7 +208,7 @@ inline void App::header() {
     float x = railW + margin, end = W - margin;
     wstring title[] = {L"Overview", L"Servers", L"Services", L"Updates", L"Settings", L"Security"};
     if (groupId)
-        title[Inventory] = groupId == wireguardGroup ? L"WireGuard" : fleet().group(groupId)->name;
+        title[Inventory] = groupId == wireguardGroup ? L"WireGuard" : groupLabel(*fleet().group(groupId)).name;
     float y = H < 800 ? 48.f : 58.f;
     float badgeX = x + (groupId ? 260 : page == Dashboard ? 158 : 138);
     text(title[page], x, y - 6, badgeX - x - 8, 48, 30, white, 600);
@@ -376,8 +377,12 @@ inline void App::list(float top) {
         if (!h.wireguard.empty())
             key += L" WireGuard " + h.wireguard;
         for (auto &g : fleet().groups)
-            if (h.groups.contains(g.id))
+            if (h.groups.contains(g.id)) {
                 key += L" " + g.name;
+                auto label = groupLabel(g);
+                if (label.name != g.name)
+                    key += L" " + label.name;
+            }
         auto matches = [&](const wstring &extra) {
             return query.empty() || lower(key + L" " + extra).find(query) != wstring::npos;
         };
@@ -615,8 +620,6 @@ inline void App::list(float top) {
                     auto tag = groupLabel(grp);
                     icon(tag.glyph, g + 7, gy, 14, tag.tint, 1.8f);
                     auto &name = tag.name;
-                    if (name == L"Virtual machines")
-                        name = L"VM";
                     if (k && h.groups.size() > 2)
                         name = L"+" + to_wstring(h.groups.size() - 1) + L" more";
                     text(name, g + 21, gy - 11, .132f * u - 24, 21, 12.5f, k ? muted : body, 500);

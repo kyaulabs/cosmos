@@ -368,9 +368,9 @@ inline void App::dialog() {
             bool on = draft.groups.contains(g.id);
             fill(r, on ? 0x2d2848 : hot(r) ? hover : field, 6);
             outline(r, on ? purple : border, 6);
-            icon(groupIcons[g.icon], ax + 18, ay + 17, 16, groupColors[g.icon]);
-            text(g.name == L"Virtual machines" ? L"VM" : g.name, ax + 35, ay, 86, 33, 13, on ? white : body,
-                 500);
+            auto label = groupLabel(g);
+            icon(label.glyph, ax + 18, ay + 17, 16, label.tint);
+            text(label.name, ax + 35, ay, 86, 33, 13, on ? white : body, 500);
             if (on)
                 icon(Check, ax + 123, ay + 17, 14, purple, 2);
             if (!verifying)

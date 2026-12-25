@@ -53,7 +53,7 @@ Open [SSH activity](preview/ssh-activity.png) on a server to see up to 200 recen
 
 When editing a server, **Save changes** keeps its history and pause state. User, port, WireGuard IP and service changes apply on the next check. Only changing **Hostname, IP or SSH alias** switches the button back to **Test SSH & save**. A failed test leaves the saved server unchanged.
 
-Overview and Servers list Remote before Local, then Bare metal before Virtual machines within each location. Each set sorts A–Z by display name. Servers missing a group in either category sort last in that category. Click a column heading to override this order. Leaving the view resets the sort.
+Overview and Servers list Remote before Local, then Bare metal before VM within each location. Search for `VM` or `Virtual machines` to find the group. Each set sorts A–Z by display name. Servers missing a group in either category sort last in that category. Click a column heading to override this order. Leaving the view resets the sort.
 
 Click a column heading in [Services](preview/services.png) or [Updates](preview/updates.png) to sort. Click again to reverse the order. **Checked** starts with the most recent result. Version numbers sort by numeric parts, so 1.9 comes before 1.10.
 
@@ -73,7 +73,7 @@ In [Edit server](preview/wireguard-edit.png), enter the server’s **WireGuard I
 
 Connect your WireGuard tunnel separately. COSMOS tries the regular address first on each check. A DNS or connection failure allows one retry with the tunnel IP as the [OpenSSH HostName](https://man.openbsd.org/ssh_config.5#Hostname). The original alias still selects SSH settings. Check that your client trusts the tunnel destination. Authentication, signing and host-key failures stop the check. COSMOS never starts WireGuard or inspects the route taken by the OS.
 
-A purple spiral followed by **Connected** means the last check succeeded on the fallback IP. Direct connections show **Online**. With two addresses, lavender marks the one that succeeded. If the regular address works, COSMOS leaves the tunnel IP at normal brightness and skips the second login. Unreachable addresses appear in dark gray. Only one result counts. The profile stays encrypted. Once you save a WireGuard IP in either workspace, older versions cannot open that profile. Clear all fallback IPs to save in the previous format.
+A purple spiral followed by **Connected** means the last check succeeded on the fallback IP. Direct connections show **Online**. In Overview and Servers, the active SSH address appears in lavender even when it’s the only address. If the regular address works, COSMOS leaves the tunnel IP at normal brightness and skips the second login. Unreachable addresses appear in dark gray. Only one result counts. The profile stays encrypted. Once you save a WireGuard IP in either workspace, older versions cannot open that profile. Clear all fallback IPs to save in the previous format.
 
 ### Reading the results
 
