@@ -42,6 +42,7 @@ struct App : Canvas {
             ShowWindow(window, SW_RESTORE);
         else
             ShowWindow(window, SW_SHOW);
+        rememberHidden(false);
         SetForegroundWindow(window);
         repaint();
     }
@@ -52,6 +53,7 @@ struct App : Canvas {
             return;
         }
         ShowWindow(window, SW_HIDE);
+        rememberHidden(true);
         if (!tray.hinted && tray.enabled) {
             tray.balloon(L"COSMOS",
                          live ? L"Monitoring continues in the tray. Right-click the COSMOS icon to exit."
@@ -94,6 +96,28 @@ struct App : Canvas {
     Fleet &fleet() { return live ? real : demo; }
     Prefs prefs, proposed;
     profile::Store storage;
+    profile::WindowState windowState;
+    Tick saveWindowAt = 0;
+    void rememberSize(int width, int height, int dpi = 96) {
+        if (!capture && windowState.resize(width, height, dpi))
+            saveWindowAt = now() + 400;
+    }
+    void flushWindow() {
+        if (!saveWindowAt || capture || storage.blocked || storage.file.empty())
+            return;
+        saveWindowAt = 0;
+        if (!storage.saveWindow(windowState))
+            storage.unsaved = true;
+    }
+    void rememberHidden(bool hidden) {
+        if (capture)
+            return;
+        if (windowState.hidden != hidden) {
+            windowState.hidden = hidden;
+            saveWindowAt = 1;
+        }
+        flushWindow();
+    }
     std::future<bool> savingCache;
     bool cacheDirty = false, cacheFailed = false, haveCache = false;
     Tick nextSave = 0;
@@ -118,6 +142,7 @@ struct App : Canvas {
         profile::Options o;
         if (!storage.open(dir, o, demo, real))
             return false;
+        windowState = storage.loadWindow();
         profiles = std::move(o.profiles);
         haveCache = storage.loadCache(real, profiles);
         if (haveCache)
@@ -265,6 +290,7 @@ struct App : Canvas {
     bool verifying = false, discard = false;
     Tick tick = 0;
     ~App() {
+        flushWindow();
         flushCache(true);
         if (cancel)
             *cancel = true;
@@ -617,6 +643,8 @@ struct App : Canvas {
     }
     void update() {
         Tick t = now();
+        if (saveWindowAt && t >= saveWindowAt)
+            flushWindow();
         if (t / 1000 != tick / 1000) {
             Tick current = wallNow();
             auto expire = [&](Fleet &set) {

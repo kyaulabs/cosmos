@@ -12,7 +12,9 @@ Choose a [release](https://github.com/kyaulabs/cosmos/releases) for Windows, Arc
 
 Run `dist\COSMOS.exe` after [building the prototype](#build-and-test) on x64 Windows. The executable contains the artwork and all application code. It needs no installer, web view, .NET installation or additional VC++ redistributable. Live checks use your own MSYS2 installation.
 
-Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on the tray menu to stop it. Your saved changes survive exit. Click the tray icon to show or hide the window. Launching another copy opens the existing window.
+Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on the tray menu to stop it. Click the tray icon to show or hide the window. Launching another copy opens the existing window.
+
+COSMOS remembers the last normal window size and whether you exited with the window hidden. If the tray is unavailable, the window opens. Windows centers it in the available work area. On Wayland, the compositor chooses its position. COSMOS saves these preferences in an encrypted `profile.cosmos.window` file beside the local profile.
 
 1. Open **nebula** to see a failed service on a reachable host. Compare **umbra** to see an offline server. Choose **Updates** in the details panel to review installed and available versions.
 2. Try the **Service issues** card, search for a service, or select a group. Use **+** beside Server groups to create an icon group. Select the group and choose **Edit group** to rename or remove it. Assign a server to multiple groups from its editor.

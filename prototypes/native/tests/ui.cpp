@@ -2,6 +2,7 @@
 #include <cassert>
 #include <cstdio>
 #include "profile.hpp"
+#include "window.hpp"
 #include "server_edits.hpp"
 #include "lists.hpp"
 #include "transfer.hpp"
@@ -119,6 +120,20 @@ int main(int argc, char **argv) {
     require(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED));
     {
         checkProfiles();
+        {
+            ScratchProfile folder;
+            checkWindowState(folder.dir);
+            assert(GetFileAttributesW((folder.dir + L"\\profile.cosmos").c_str()) == INVALID_FILE_ATTRIBUTES);
+            profile::WindowState saved{1440, 1118};
+            auto r = initialBounds(saved, {-2000, 40, -80, 1240}, 96);
+            assert(r.left == -1760 && r.top == 81 && r.right == -320 && r.bottom == 1199);
+            r = initialBounds(saved, {0, 0, 1280, 720}, 96);
+            assert(!r.left && !r.top && r.right == 1280 && r.bottom == 720);
+            r = initialBounds(saved, {0, 0, 3840, 2160}, 144);
+            assert(r.right - r.left == 2160 && r.bottom - r.top == 1677);
+            assert(saved.width == 1440 && saved.height == 1118);
+        }
+
         ScratchProfile scratch;
         App app;
         assert(app.openProfile(scratch.dir));
@@ -386,13 +401,19 @@ int main(int argc, char **argv) {
         SetWindowPos(hwnd, nullptr, -32000, -32000, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         SendMessageW(hwnd, Tray::event, 0, NIN_SELECT);
         assert(IsWindowVisible(hwnd));
+        SetWindowPos(hwnd, nullptr, 0, 0, 1440, 1118, SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER);
+        SendMessageW(hwnd, WM_EXITSIZEMOVE, 0, 0);
+        SendMessageW(hwnd, WM_SIZE, SIZE_MAXIMIZED, MAKELPARAM(1920, 1200));
+        SendMessageW(hwnd, WM_SIZE, SIZE_MINIMIZED, 0);
+        assert(app.windowState.width == 1440 && app.windowState.height == 1118);
         SendMessageW(hwnd, Tray::event, 0, NIN_SELECT);
         if (IsWindowVisible(hwnd)) {
             fputs("Second primary tray click left the window visible.\n", stderr);
             return 1;
         }
+        assert(app.storage.loadWindow().hidden);
         SendMessageW(hwnd, Tray::event, 0, NIN_KEYSELECT);
-        assert(IsWindowVisible(hwnd));
+        assert(IsWindowVisible(hwnd) && !app.storage.loadWindow().hidden);
         SendMessageW(hwnd, Tray::event, 0, NIN_BALLOONUSERCLICK);
         SendMessageW(hwnd, Tray::restore, 0, 0);
         assert(IsWindowVisible(hwnd));

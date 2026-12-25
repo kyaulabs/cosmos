@@ -6,6 +6,7 @@
 #include <sys/un.h>
 #include "server_edits.hpp"
 #include "lists.hpp"
+#include "window.hpp"
 #include "transfer.hpp"
 
 static void checkWordNavigation() {
@@ -421,6 +422,34 @@ int main() {
     char temp[] = "/tmp/cosmos-test-XXXXXX";
     assert(mkdtemp(temp));
     wstring dir = wide(temp);
+    checkWindowState(dir);
+    auto placement = utf8(dir + L"/profile.cosmos.window");
+    assert(!unlink(placement.c_str()));
+    {
+        App app;
+        Window window(app);
+        auto resize = [&](int w, int h, uint32_t state) {
+            wl_array states{sizeof(state), sizeof(state), &state};
+            window.configure(w, h, states);
+        };
+        resize(1440, 1100, XDG_TOPLEVEL_STATE_RESIZING);
+        resize(1440, 1118, XDG_TOPLEVEL_STATE_ACTIVATED);
+        resize(1920, 1200, XDG_TOPLEVEL_STATE_MAXIMIZED);
+        assert(app.maximized && app.windowState.height == 1118);
+        resize(960, 1200, XDG_TOPLEVEL_STATE_TILED_LEFT);
+        window.boundW = 1280;
+        window.boundH = 720;
+        window.configure(0, 0, {});
+        assert(window.width == 1280 && window.height == 720 && app.windowState.height == 1118);
+        window.boundW = window.boundH = 0;
+        window.configure(0, 0, {});
+        assert(window.width == 1440 && window.height == 1118);
+        app.tray.installed = true;
+        window.hide();
+        assert(app.windowState.hidden && !window.needsWindow());
+        app.tray.installed = false;
+        assert(window.needsWindow());
+    }
     checkRemoteQueries(temp);
     auto client = dir + L"/ssh $sample; Ω";
     {
