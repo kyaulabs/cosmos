@@ -2,6 +2,35 @@
 #include <cassert>
 #include <cstdio>
 using namespace monitor;
+#ifdef _WIN32
+#include <shellapi.h>
+#pragma comment(lib, "shell32.lib")
+
+static void checkWindowsCommand(const Host &h, Task task) {
+    auto expected = sshArguments(h, task);
+    auto remote = expected.back();
+    expected.pop_back();
+    for (bool fish : {true, false}) {
+        Prefs prefs;
+        prefs.fish = fish;
+        auto line = command(prefs, h, task);
+        int count = 0;
+        auto argv = CommandLineToArgvW(line.c_str(), &count);
+        assert(argv && count > 4 && line.size() < 32767);
+        // Skip shell.exe -lc <launcher> --. OpenSSH joins the remaining
+        // arguments after the destination with exactly one space.
+        vector<wstring> words(argv + 4, argv + count);
+        LocalFree(argv);
+        assert(words.size() > expected.size());
+        assert(std::equal(expected.begin(), expected.end(), words.begin()));
+        words.erase(words.begin(), words.begin() + expected.size());
+        for (const auto &word : words)
+            assert(!word.empty() && word.size() < 8186);
+        assert(join(words, L" ") == remote);
+    }
+}
+#endif
+
 static void checkQuantum() {
     Host h;
     h.policy.endpoint = L"https://service.example:8443";
@@ -464,6 +493,17 @@ int main(int argc, char **argv) {
     assert(args.back().find(L"sshd.service") != wstring::npos);
     assert(args[args.size() - 2] == h.address);
 #ifdef _WIN32
+    for (auto task : {Task::Poll, Task::Routine, Task::Extended, Task::Verify, Task::Files, Task::Packages})
+        checkWindowsCommand(h, task);
+    auto large = h;
+    large.policy.endpoint = L"https://service.example:8443";
+    large.policy.boot = large.policy.disk = true;
+    large.watch.clear();
+    for (int i = 0; i < 24; ++i)
+        large.watch.push_back(wstring(78, L'x') + to_wstring(i));
+    assert(validate(large, Fleet{}).empty());
+    checkWindowsCommand(large, Task::Poll);
+    checkWindowsCommand(large, Task::Routine);
     Prefs prefs;
     if (argc == 2) {
         h.address = argv[1];
