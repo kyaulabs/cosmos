@@ -70,15 +70,15 @@ inline void App::securityReport(const Host &h) {
     for (int i = 0; i < nstats; ++i) {
         int k = stats[i];
         float atX = start + col * i, inset = col < 118 ? 6.f : 15.f;
-        float contentX = atX + inset, labelY = cy + 2;
+        float contentX = atX + inset, labelY = cy - 28;
         Color c = h.online() ? colors[k] : muted;
         auto cell = at(atX, cy - 34, col, 68);
         if (hot(cell))
             fill(cell, hover, 7);
         line(atX, cy - 28, atX, cy + 28, border);
         icon(i == 0 ? CheckCircle : i == 1 ? Warning : i == 2 ? Find : Shield, contentX + 9, labelY + 12, 18, c);
-        text(h.online() ? to_wstring(data.totals[k]) : L"—", contentX, cy - 34, col - inset, 36, 23, white, 600);
         text(labels[k], contentX + 22, labelY, col - inset - 22, 24, 13, c, 600);
+        text(h.online() ? to_wstring(data.totals[k]) : L"—", contentX, labelY + 24, col - inset, 36, 23, white, 600);
         hit(cell, [this, k] { openTab(0, k); });
     }
     y += banner + 6;

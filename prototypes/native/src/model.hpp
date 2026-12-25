@@ -321,11 +321,11 @@ struct Host {
     bool online() const { return state == State::Online && !paused; }
     bool onWireguard() const { return online() && viaWireguard && !wireguard.empty(); }
     Color addressTint(bool tunnel) const {
-        if (wireguard.empty() || paused)
+        if (paused || (tunnel && wireguard.empty()))
             return muted;
         if (!online())
             return state == State::Offline ? unreachableAddress : muted;
-        if (tunnel == viaWireguard)
+        if (tunnel == onWireguard())
             return wireguardColor;
         // A successful first attempt leaves the fallback untested.
         return tunnel ? body : unreachableAddress;

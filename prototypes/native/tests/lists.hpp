@@ -29,7 +29,10 @@ static void checkLists(App &app, auto render) {
     assert(app.overlay == Closed && app.reportId == 2 && app.reportTab == 6);
     auto labels = inspectorGroups(app.demo, hosts[1]);
     assert(labels.size() == 2 && labels[0].glyph == Globe && labels[0].tint == purple);
-    assert(labels[1].glyph == Cube && labels[1].name == L"Virtual machines");
+    const auto &vm = *app.demo.group(3);
+    assert(vm.name == L"Virtual machines" && groupLabel(vm).name == L"VM");
+    assert(labels[1].glyph == Cube && labels[1].tint == groupColors[vm.icon] && labels[1].name == L"VM");
+    assert(groupLabel(Group{3, L"Build nodes", vm.icon}).name == L"Build nodes");
     auto os = osLabel(hosts[1].os);
     assert(os.glyph == Arch && os.tint == 0x42b6ed);
     assert(osLabel(L"Linux").glyph == None && osLabel(L"").name == L"—");
@@ -56,6 +59,14 @@ static void checkLists(App &app, auto render) {
     app.demo.groups = originalGroups;
     hosts[1] = before;
     app.showReport(0);
+    for (auto query : {L"VM", L"Virtual machines"}) {
+        app.setInput(0, query);
+        render();
+        click(x, y + 46);
+        assert(app.reportId == 2);
+        app.showReport(0);
+    }
+    app.setInput(0, L"");
     render();
     click(x, y);
     click(x, y + 46);

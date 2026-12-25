@@ -278,6 +278,13 @@ static void checkRoutes() {
         assert(direct.status() == L"Online");
         assert(direct.addressTint(false) == wireguardColor && direct.addressTint(true) == body);
         direct.wireguard.clear();
+        assert(direct.addressTint(false) == wireguardColor);
+        direct.paused = true;
+        assert(direct.addressTint(false) == muted);
+        direct.paused = false;
+        direct.state = State::Offline;
+        assert(direct.addressTint(false) == unreachableAddress);
+        direct.state = State::Pending;
         assert(direct.addressTint(false) == muted);
     }
     for (auto why : {L"Permission denied", L"Host key verification failed", L"signing failed",
