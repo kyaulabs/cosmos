@@ -101,7 +101,11 @@ Use **Ctrl+F** to search, **Ctrl+N** to add a server, **F5** to request checks, 
 
 In **[Servers → Hardware](preview/hardware.png)**, sort by CPU model, socket count, cores, threads, RAM, disk count or total capacity. Select a row to see [drive sizes and mounted filesystems](preview/hardware-detail.png). The table counts whole disks. The report shows used and available space for each local filesystem. Reserved blocks can make those figures add up to less than the total.
 
-Routine checks use [lscpu](https://man7.org/linux/man-pages/man1/lscpu.1.html), `/proc/meminfo`, `lsblk` and [df](https://www.gnu.org/software/coreutils/manual/html_node/df-invocation.html). Counts reflect online CPUs and disks visible to Linux. A guest sees its virtual hardware. COSMOS skips RAM disks, loop devices and network mounts. A dash means a measurement is unavailable.
+On bare metal, the CPU columns show sockets, total cores and total online threads. For a VM they show virtual sockets, cores per socket and threads per core as reported by the guest. The detail view lists online vCPUs separately. Sorts use the displayed values.
+
+COSMOS recognizes the VM group and checks [systemd-detect-virt](https://man.archlinux.org/man/systemd-detect-virt.1.en) for untagged guests. The Bare metal group takes precedence. Older saved results can lack per-socket or per-core counts until the next routine check.
+
+Routine checks use [lscpu](https://man7.org/linux/man-pages/man1/lscpu.1.html), `/proc/meminfo`, `lsblk` and [df](https://www.gnu.org/software/coreutils/manual/html_node/df-invocation.html). COSMOS skips RAM disks, loop devices and network mounts. A dash means a measurement is unavailable.
 
 ## Security
 

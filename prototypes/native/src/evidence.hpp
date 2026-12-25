@@ -220,8 +220,8 @@ inline void readEvidence(Host &h, const vector<wstring> &lines, bool routine, bo
     auto &e = h.evidence;
     if (routine) {
         e.items.clear();
-        e.facts.erase(L"docker");
-        e.facts.erase(L"vm");
+        for (auto k : {L"docker", L"vm", L"guest", L"sockets", L"coresPerSocket", L"threadsPerCore"})
+            e.facts.erase(k);
     }
     if (extended) {
         for (auto k : {L"tmp", L"aa", L"unit", L"service", L"dns", L"links", L"aide", L"timer",
@@ -235,6 +235,11 @@ inline void readEvidence(Host &h, const vector<wstring> &lines, bool routine, bo
             auto f = split(line, L'=');
             if (f.size() != 3 || f[2].size() > 128 || !token(f[2], L"._,@+-"))
                 continue;
+            if (routine && f[1] == L"guest" && f[2] == L"vm")
+                e.facts[f[1]] = f[2];
+            if (routine && (f[1] == L"sockets" || f[1] == L"coresPerSocket" || f[1] == L"threadsPerCore") &&
+                f[2].size() <= 7 && digits(f[2]))
+                e.facts[f[1]] = f[2];
             bool inventory = f[1] == L"docker" || f[1] == L"vm";
             if (inventory && routine && (f[2] == L"absent" || f[2] == L"ok"))
                 e.facts[f[1]] = f[2];

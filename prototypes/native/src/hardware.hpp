@@ -2,7 +2,12 @@
 // Included inside monitor. Count topology exported by the guest, never infer
 // physical processors from a thread count. Keep device names off the wire.
 constexpr auto hardwareScript = LR"SH(
-lscpu | awk '/^Model name:/ {sub(/^[^:]+:[ \t]*/,"");gsub(/[[:cntrl:]]/," ");print "COSMOS_CPU=" substr($0,1,160);exit}'
+systemd-detect-virt --vm --quiet && echo COSMOS_FACT=guest=vm
+lscpu | awk '
+/^Model name:/ && !model++ {sub(/^[^:]+:[ \t]*/,"");gsub(/[[:cntrl:]]/," ");print "COSMOS_CPU=" substr($0,1,160)}
+/^Socket\(s\):/ {print "COSMOS_FACT=sockets=" $NF}
+/^Core\(s\) per socket:/ {print "COSMOS_FACT=coresPerSocket=" $NF}
+/^Thread\(s\) per core:/ {print "COSMOS_FACT=threadsPerCore=" $NF}'
 lscpu -b -p=CPU,SOCKET,CORE | awk -F, '
 /^[0-9]+,/ {
     n++

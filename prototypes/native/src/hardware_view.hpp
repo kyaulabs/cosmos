@@ -26,19 +26,45 @@ inline std::map<uint64_t, int> diskSizes(const Hardware &hw) {
         ++sizes[n];
     return sizes;
 }
+struct Topology {
+    bool guest = false;
+    std::array<int, 3> values{};
+};
+
+inline Topology topology(const Fleet &fleet, const Host &h) {
+    const auto &hw = h.hardware;
+    bool guest = h.evidence.get(L"guest") == L"vm";
+    for (const auto &group : fleet.groups) {
+        if (!h.inGroup(group.id))
+            continue;
+        auto name = lower(group.name);
+        if (name == L"bare metal" || name == L"baremetal") {
+            guest = false;
+            break;
+        }
+        if (name == L"virtual machines" || name == L"vm")
+            guest = true;
+    }
+    if (!guest)
+        return {false, {hw.sockets, hw.cores, hw.threads}};
+    // Guest layouts come directly from lscpu. Totals alone cannot describe the topology.
+    auto reported = [&](const wchar_t *key, int missing = 0) {
+        auto value = h.evidence.get(key);
+        return value.size() <= 7 && monitor::digits(value) ? std::stoi(value) : missing;
+    };
+    return {true, {reported(L"sockets", hw.sockets), reported(L"coresPerSocket"), reported(L"threadsPerCore")}};
+}
+
 inline bool less(const Hardware &a, const Hardware &b, int column) {
     switch (column) {
     case 1: return lower(a.cpu) < lower(b.cpu);
-    case 2: return a.sockets < b.sockets;
-    case 3: return a.cores < b.cores;
-    case 4: return a.threads < b.threads;
     case 5: return a.ram < b.ram;
     case 6: return a.disks.size() < b.disks.size();
     default: return a.diskSize() < b.diskSize();
     }
 }
 
-inline void row(App &app, const Host &h, float left, float u, float m) {
+inline void row(App &app, const Host &h, const Topology &layout, float left, float u, float m) {
     const auto &hw = h.hardware;
     auto col = [&](float f) { return left + u * f; };
     auto disk = hw.diskSize();
@@ -53,9 +79,14 @@ inline void row(App &app, const Host &h, float left, float u, float m) {
         stamp = L"Last known · " + stamp;
     app.text(stamp,
              col(.195f), m, .211f * u, 22, 12, muted);
-    app.text(count(hw.sockets), col(.42f), m - 14, .082f * u, 28, 15, c, 500);
-    app.text(count(hw.cores), col(.502f), m - 14, .075f * u, 28, 15, c, 500);
-    app.text(count(hw.threads), col(.577f), m - 14, .083f * u, 28, 15, c, 500);
+    constexpr float edges[] = {.42f, .502f, .577f, .66f};
+    constexpr const wchar_t *units[] = {L"virtual", L"per socket", L"per core"};
+    for (int i = 0; i < 3; ++i) {
+        float x = col(edges[i]), width = col(edges[i + 1]) - x;
+        app.text(count(layout.values[i]), x, m - (layout.guest ? 24 : 14), width, 28, 15, c, 500);
+        if (layout.guest)
+            app.text(units[i], x, m, width, 22, 12, muted);
+    }
     app.text(hw.ram ? size(hw.ram) : L"—", col(.66f), m - 14, .103f * u, 28, 14, c, 500);
     bool many = hw.disks.size() > 1;
     float center = m - (many ? 10 : 0);
@@ -87,14 +118,15 @@ inline void App::hardwarePanel(const Host &h, float top, float bottom) {
     };
     float cpu = floorf((w - gap) * .6f), ram = w - cpu - gap, rx = x + cpu + gap;
     card(x, top, cpu, height, Chip, hw.cpu.empty() ? L"CPU model unavailable" : hw.cpu);
+    auto layout = topology(fleet(), h);
     const wchar_t *labels[] = {L"CPU sockets", L"Total cores", L"Logical CPUs"};
-    const int values[] = {hw.sockets, hw.cores, hw.threads};
+    const wchar_t *guestLabels[] = {L"Virtual sockets", L"Cores per socket", L"Threads per core"};
     for (int i = 0; i < 3; ++i) {
         float left = x + 22 + i * (cpu - 28) / 3;
         if (i)
             line(left - 18, top + 55, left - 18, top + height - 21, border);
-        text(labels[i], left, top + 49, 136, 25, 14, muted);
-        text(count(values[i]), left, top + 74, 136, 41, 25, white, 600);
+        text(layout.guest ? guestLabels[i] : labels[i], left, top + 49, 136, 25, 14, muted);
+        text(count(layout.values[i]), left, top + 74, 136, 41, 25, white, 600);
     }
     card(rx, top, ram, height, Layers, L"Memory");
     text(hw.ram ? size(hw.ram) : L"—", rx + 20, top + 45, ram - 40, 36, 23, white, 600);
@@ -145,6 +177,11 @@ inline void App::hardwarePanel(const Host &h, float top, float bottom) {
     if (limit)
         fill(at(W - margin - 6, y + rh * rows * scroll / (rows + limit), 3, rh * rows * rows / (rows + limit)),
              0x535972, 2);
-    text(L"Counts reflect online CPUs and whole disks visible to Linux. Virtual machines show guest resources.",
-         x + 4, end + 5, w - 8, 30, 13, muted);
+    wstring note = L"Counts reflect online CPUs and whole disks visible to Linux.";
+    if (layout.guest) {
+        note = hw.threads ? to_wstring(hw.threads) + (hw.threads == 1 ? L" online vCPU" : L" online vCPUs")
+                          : L"vCPU count unavailable";
+        note += L"  ·  CPU topology and disks as reported by the guest.";
+    }
+    text(note, x + 4, end + 5, w - 8, 30, 13, muted);
 }

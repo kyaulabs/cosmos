@@ -340,6 +340,16 @@ int main(int argc, char **argv) {
                              L"COSMOS_DISKS_END"});
     assert(hw.cpu == L"Test CPU" && hw.sockets == 2 && hw.cores == 6 && hw.threads == 12);
     assert(hw.diskSize() == 246912 && hw.disks.size() == 2);
+    Host guest;
+    for (auto topology : {L"COSMOS_TOPOLOGY 6 6 6", L"COSMOS_TOPOLOGY 1 6 6", L"COSMOS_TOPOLOGY 1 3 6"}) {
+        wstring output = L"COSMOS_START\nLinux\n6.12\nCOSMOS_FACT=guest=vm\n";
+        assert(parse(guest, Task::Routine, {0, output + topology + L"\n", L""}));
+        assert(guest.hardware.threads == 6 && guest.evidence.get(L"guest") == L"vm");
+    }
+    readEvidence(guest, {}, false, true);
+    assert(guest.evidence.get(L"guest") == L"vm");
+    readEvidence(guest, {L"COSMOS_FACT=vm=ok"}, true, false);
+    assert(guest.evidence.get(L"guest").empty());
     assert(hw.ram == 8388608 && hw.memoryKnown && !hw.available);
     assert(hw.storage().total == 300 && hw.storage().used == 115 && hw.storage().available == 175);
     assert(hw.mounts[0].space.percent() == 89 && hw.mounts[1].path == L"/srv/db files");
