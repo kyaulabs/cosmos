@@ -179,10 +179,17 @@ inline wstring command(const Prefs &p, const Host &h, Task task) {
     auto args = sshArguments(h, task);
     auto remote = args.back();
     args.pop_back();
-    // Quote the single remote argument for the Windows argv parser.
+    // MSYS2 can truncate a quoted Windows argument at 8,186 characters.
+    // Split at existing spaces with room for the next token. OpenSSH rejoins
+    // the command arguments with one space before sending the script.
     wstring quoted;
-    size_t slashes = 0;
+    size_t slashes = 0, start = 0;
     for (auto ch : remote) {
+        if (ch == L' ' && !slashes && quoted.size() - start >= 4096) {
+            quoted += L"\" \"";
+            start = quoted.size();
+            continue;
+        }
         if (ch == L'"')
             quoted.append(slashes + 1, L'\\');
         quoted += ch;
