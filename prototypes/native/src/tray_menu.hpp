@@ -109,9 +109,7 @@ struct TrayMenu : Canvas {
         Color color = disabled ? faint : id == 5 && !selected ? 0xffa6b4 : white;
         Color glyph = disabled ? faint : id == 5 ? pink : selected ? 0xcbbcff : body;
         if (id == 1) {
-            float side = logo->GetSize().height;
-            rt->DrawBitmap(logo.Get(), at(11, y - 10, 20, 20), 1, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
-                           at(0, 0, side, side));
+            drawLogo(at(11, y - 10, 20, 20), true);
         } else if (id == 3) {
             path({{15, y + 4}, {16.5f, y + 1}, {17, y - 3}, {18.5f, y - 5}, {21, y - 6},
                   {23.5f, y - 5}, {25, y - 3}, {25.5f, y + 1}, {27, y + 4}, {15, y + 4}}, glyph, 1.4f);
