@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.0.15
+
+COSMOS remembers your window size and whether you left it in the tray. Windows centers the restored window in the available work area. On Plasma Wayland, the compositor chooses its position.
+
+- Read the full online count in the [tray card](https://github.com/kyaulabs/cosmos/blob/v0.0.15/prototypes/native/preview/tray-card.png), including double-digit totals such as **10/10**.
+- Find server details in the [report header](https://github.com/kyaulabs/cosmos/blob/v0.0.15/prototypes/native/preview/server.png). Services and Updates have more room for their lists.
+- Read longer CPU names and grouped disk sizes in [Servers → Hardware](https://github.com/kyaulabs/cosmos/blob/v0.0.15/prototypes/native/preview/wayland/hardware.png). Hover over a CPU model to see the full name.
+- Hover over the green atom in Security to see **Post-Quantum Safe**. The badge still reflects the key exchange observed for SSH and any configured HTTPS endpoints.
+- The COSMOS logo now uses embedded vector paths for sharper edges at different display scales.
+
+Choose **Exit COSMOS** from the tray before upgrading. Existing profiles and cached results carry over. Resize the window once to save your preferred size. If the tray is unavailable at startup, COSMOS opens the window.
+
+### 0.0.15 commits
+
+- 🪟 **Window and tray** — Restore size and visibility ([c90039c](https://github.com/kyaulabs/cosmos/commit/c90039c057859e303f6929dffaa8584326aa57c9)). Test smaller displays ([cac9215](https://github.com/kyaulabs/cosmos/commit/cac9215627b1bc5d71db4e01393898655f2bd914)). Keep full counts visible ([17806c2](https://github.com/kyaulabs/cosmos/commit/17806c2cfa15ed1a646ce42031fd84cd77825a1c)).
+- 🖥️ **Reports** — Consolidate server details ([109fdbe](https://github.com/kyaulabs/cosmos/commit/109fdbec0985db2ad3fa2fbc64043236f921243b)), improve hardware rows ([70207eb](https://github.com/kyaulabs/cosmos/commit/70207ebe196d468db8ccfa159225e19d797b9b45)) and shorten the security badge tooltip ([36347c6](https://github.com/kyaulabs/cosmos/commit/36347c662607cf79d8c2b33c9751e250c781c8c5)).
+- 🌀 **Design and documentation** — Draw the vector logo ([5cf28d8](https://github.com/kyaulabs/cosmos/commit/5cf28d8820fb2e4702c3b0f0fb91e660d5bed2fe)) and update the README with native build details and screenshots ([b771645](https://github.com/kyaulabs/cosmos/commit/b771645e37cb7756ddeb40f8100b7cc5dfba485d)).
+
 ## 0.0.14
 
 Open [Servers → Hardware](https://github.com/kyaulabs/cosmos/blob/v0.0.14/prototypes/native/preview/hardware.png) to compare CPUs, memory and disk capacity across your fleet. Select a server to see its hardware, services, updates, SSH activity and security checks in one report.
