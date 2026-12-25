@@ -105,7 +105,7 @@ Routine checks use [lscpu](https://man7.org/linux/man-pages/man1/lscpu.1.html), 
 
 ## Security
 
-Open [Security](preview/security.png) to compare servers. Filter by **Needs review** or **Incomplete**, then select a row to see its [report](preview/security-report.png). Selecting a server in **Servers** opens the same report on [Services](preview/server.png). Switch tabs to see [Updates](preview/server-updates.png), hardware or SSH activity. Select [Review](preview/security-panel.png) for all findings that need attention. **Back** restores the previous list, search and sort order. Totals use the available results from online servers. Missing access shows **Unverified**. Offline and paused reports label their last results as stale.
+Open [Security](preview/security.png) to compare servers. Filter by **Needs review** or **Incomplete**, then select a row to see its [report](preview/security-report.png). Selecting a server in **Servers** opens the same report on [Services](preview/server.png). [Hardware](preview/hardware-detail.png) sits beside Overview. The tabs show counts for containers, virtual machines, SSH events, services and [updates](preview/server-updates.png) when the count is above zero. Select [Review](preview/security-panel.png) for all findings that need attention. **Back** restores the previous list, search and sort order. Totals use the available results from online servers. Missing access shows **Unverified**. Offline and paused reports label their last results as stale.
 
 Select a group to filter the fleet. Click a server name in the report to switch servers. The back arrow returns to the filtered table. Search checks by name, evidence or expected value.
 

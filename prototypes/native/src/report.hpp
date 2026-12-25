@@ -1,6 +1,20 @@
 #pragma once
 #include "report_panels.hpp"
 
+namespace security {
+inline std::array<wstring, 9> reportTabNames(const Host &h, const Assessment &data, bool compact = false) {
+    auto counted = [](wstring name, size_t n, bool limited = false) {
+        if (n)
+            name += L" · " + to_wstring(n) + (limited ? L"+" : L"");
+        return name;
+    };
+    return {L"Overview", L"Post-quantum", L"Host checks", counted(L"Containers", data.boxes),
+            counted(compact ? L"VMs" : L"Virtual machines", data.guests),
+            counted(compact ? L"SSH" : L"SSH activity", h.sshEvents.size(), h.journalLimited),
+            counted(L"Services", h.units.size()), counted(L"Updates", h.packages.size()), L"Hardware"};
+}
+} // namespace security
+
 inline void App::securityReport(const Host &h) {
     using namespace security;
     auto data = assess(h, prefs, wallNow());
@@ -55,29 +69,29 @@ inline void App::securityReport(const Host &h) {
     int stats[] = {Passed, Review, Unknown, Accepted};
     for (int i = 0; i < nstats; ++i) {
         int k = stats[i];
-        float atX = start + col * i, pad = col < 118 ? 12.f : 21.f;
+        float atX = start + col * i, inset = col < 118 ? 6.f : 15.f;
+        float contentX = atX + inset, labelY = cy + 2;
         Color c = h.online() ? colors[k] : muted;
         auto cell = at(atX, cy - 34, col, 68);
         if (hot(cell))
             fill(cell, hover, 7);
         line(atX, cy - 28, atX, cy + 28, border);
-        icon(i == 0 ? CheckCircle : i == 1 ? Warning : i == 2 ? Find : Shield, atX + pad + 2, cy, 18, c);
-        text(h.online() ? to_wstring(data.totals[k]) : L"—", atX + pad + 16, cy - 34, col - pad - 16, 36, 23, white, 600);
-        text(labels[k], atX + pad + 16, cy + 2, col - pad - 16, 24, 13, c, 600);
+        icon(i == 0 ? CheckCircle : i == 1 ? Warning : i == 2 ? Find : Shield, contentX + 9, labelY + 12, 18, c);
+        text(h.online() ? to_wstring(data.totals[k]) : L"—", contentX, cy - 34, col - inset, 36, 23, white, 600);
+        text(labels[k], contentX + 22, labelY, col - inset - 22, 24, 13, c, 600);
         hit(cell, [this, k] { openTab(0, k); });
     }
     y += banner + 6;
     if ((reportTab == 3 && !data.boxes && e.get(L"docker") == L"absent") ||
         (reportTab == 4 && !data.guests && e.get(L"vm") == L"absent"))
         openTab(0);
-    wstring tabNames[] = {L"Overview", L"Post-quantum", L"Host checks",
-        L"Containers · " + to_wstring(data.boxes), L"Virtual machines · " + to_wstring(data.guests),
-        L"SSH activity", L"Services", L"Updates", L"Hardware"};
+    auto tabNames = reportTabNames(h, data);
     Icon symbols[] = {Overview, Padlock, Shield, Box, Server, Terminal, Pulse, Box, Chip};
     float tabHeight = shortView ? 45.f : 54.f;
     line(x, y + tabHeight, right, y + tabHeight, border);
     vector<int> tabs;
-    for (int i = 0; i < 9; ++i)
+    // Preserve the tab IDs used by navigation and change only the display order.
+    for (int i : {0, 8, 1, 2, 3, 4, 5, 6, 7})
         if (!((i == 3 && e.get(L"docker") == L"absent") || (i == 4 && e.get(L"vm") == L"absent")))
             tabs.push_back(i);
     int size = narrow ? 13 : 14;
@@ -87,10 +101,13 @@ inline void App::securityReport(const Host &h) {
             free -= measure(tabNames[i], size, 600);
         return free / tabs.size();
     };
-    if (spacing() < 36) {
-        tabNames[3] = L"Containers";
-        tabNames[4] = L"VMs";
-        tabNames[5] = L"SSH";
+    if (spacing() < 32)
+        tabNames = reportTabNames(h, data, true);
+    if (spacing() < 30)
+        size = 12;
+    if (spacing() < 27) {
+        tabNames[1] = L"PQ";
+        tabNames[2] = L"Host";
     }
     float gap = min(49.f, spacing());
     pos = x;
