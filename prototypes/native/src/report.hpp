@@ -2,6 +2,22 @@
 #include "report_panels.hpp"
 
 namespace security {
+inline vector<IconLabel> reportMetadata(const Host &h) {
+    wstring ssh = h.address;
+    if (!h.port.empty()) {
+        if (ssh.find(L':') != wstring::npos)
+            ssh = L"[" + ssh + L"]";
+        ssh += L":" + h.port;
+    }
+    if (!h.user.empty())
+        ssh = h.user + L"@" + ssh;
+    vector<IconLabel> fields{{Terminal, h.addressTint(false), ssh}};
+    if (!h.wireguard.empty())
+        fields.push_back({SpiralGate, h.addressTint(true), h.wireguard});
+    fields.push_back({Chip, body, h.kernel.empty() ? L"—" : h.kernel});
+    return fields;
+}
+
 inline std::array<wstring, 9> reportTabNames(const Host &h, const Assessment &data, bool compact = false) {
     auto counted = [](wstring name, size_t n, bool limited = false) {
         if (n)
@@ -15,6 +31,110 @@ inline std::array<wstring, 9> reportTabNames(const Host &h, const Assessment &da
 }
 } // namespace security
 
+inline void App::reportIdentity(const Host &h, RegionF area) {
+    float left = area.left, start = area.right, y = area.top, banner = area.bottom - y;
+    float cy = y + banner / 2, available = start - left - 8;
+    float right = W - margin, w = right - railW - margin;
+    bool shortView = H < 800, narrow = w < 1000;
+    bool badge = monitor::quantumBadge(h, prefs, wallNow());
+    const float titleY = cy - (shortView ? 24 : 28);
+    const float rowY = cy + 2, metaY = cy + (shortView ? 24 : 28);
+    const int metaSize = narrow ? 12 : 13;
+    wstring success = h.lastGood ? age(h.lastGood) : L"Never";
+    float nameSize = float(measure(h.name, 24, 600));
+    bool shortStamp = available < 380 || nameSize + 245 > available;
+    if (!shortStamp)
+        success = L"Last success   " + success;
+    float stampWidth = measure(success, metaSize) + 4.f;
+    float stampX = start - 18 - stampWidth;
+    icon(Clock, stampX - 13, titleY + 1, 15, muted);
+    text(success, stampX, titleY - 10, stampWidth, 22, float(metaSize), muted);
+    float nameWidth = min(stampX - left - (badge ? 80 : 56), nameSize + 5);
+    text(h.name, left, titleY - 17, nameWidth, 34, 24, white, 600);
+    icon(Down, left + nameWidth + 12, titleY + 1, 17, purple);
+    if (badge)
+        icon(Quantum, left + nameWidth + 35, titleY, 20, 0x58eba9, 1.65f);
+    auto picker = at(left, y + 2, nameWidth + 26, rowY - y - 13);
+    hit(picker, [this] {
+        detailScroll = 0;
+        setOverlay(ReportPicker);
+    });
+
+    wstring hint;
+    if (hot(picker) && nameSize > nameWidth)
+        hint = h.name;
+    if (shortStamp && hot(at(stampX - 22, titleY - 11, stampWidth + 22, 22)))
+        hint = L"Last success   ·   " + (h.lastGood ? age(h.lastGood) : L"Never");
+    vector<IconLabel> labelsLine{{h.onWireguard() ? SpiralGate : None, h.tint(), h.status()}, osLabel(h.os)};
+    auto extra = inspectorGroups(fleet(), h);
+    if (extra.empty())
+        extra.push_back({Layers, muted, L"Ungrouped"});
+    labelsLine.insert(labelsLine.end(), extra.begin(), extra.end());
+    float pos = left;
+    for (size_t i = 0; i < labelsLine.size(); ++i) {
+        auto &item = labelsLine[i];
+        float span = measure(item.name, metaSize) + 34.f;
+        if (i && pos + span > start - (i + 1 < labelsLine.size() ? 32 : 0)) {
+            text(L"+" + to_wstring(labelsLine.size() - i), pos, rowY - 10, 32, 20, 12, purple, 600);
+            if (hot(at(pos, rowY - 11, 33, 22)))
+                for (size_t j = i; j < labelsLine.size(); ++j)
+                    hint += (j == i ? L"" : L"   ·   ") + labelsLine[j].name;
+            break;
+        }
+        if (!i && !h.onWireguard())
+            circle(pos + 6, rowY, 4, h.tint());
+        else
+            icon(item.glyph == None ? Server : item.glyph, pos + 7, rowY, 15,
+                 !i ? wireguardColor : item.tint ? item.tint : cyan);
+        text(item.name, pos + 19, rowY - 11, span - 24, 22, float(metaSize), i ? body : h.tint());
+        pos += span;
+    }
+    auto fields = security::reportMetadata(h);
+    pos = left;
+    // Share space between the address, optional tunnel and kernel. A short value
+    // leaves room for the others. Hovering a value reveals its full text.
+    float room = available - 33 * float(fields.size());
+    float share = room / float(fields.size());
+    for (size_t i = 0; i < fields.size(); ++i) {
+        const auto &item = fields[i];
+        float wanted = measure(item.name, metaSize) + 4.f;
+        float reserve = 0;
+        for (size_t j = i + 1; j < fields.size(); ++j)
+            reserve += min(share, measure(fields[j].name, metaSize) + 4.f);
+        float width = min(wanted, room - reserve);
+        room -= width;
+        icon(item.glyph, pos + 7, metaY, 15, item.glyph == Chip ? muted : purple);
+        text(item.name, pos + 19, metaY - 11, width, 22, float(metaSize), item.tint);
+        if (hot(at(pos, metaY - 10, width + 19, 20))) {
+            auto label = item.glyph == Terminal ? L"SSH destination" : item.glyph == Chip ? L"Kernel" :
+                         h.onWireguard() ? L"Active tunnel" : L"Fallback";
+            hint = wstring(label) + L"   ·   " + item.name;
+        }
+        pos += 33 + width;
+    }
+    hit(at(left, rowY - 11, available, y + banner - rowY + 8), [this] { openTab(6); });
+    if (!hint.empty()) {
+        float width = min(w, measure(hint, 13) + 28.f);
+        float hx = min(left - 12, right - width);
+        vector<wstring> lines;
+        while (!hint.empty()) {
+            size_t n = hint.size();
+            while (n > 1 && measure(hint.substr(0, n), 13) > width - 24)
+                n = n * 3 / 4;
+            lines.push_back(hint.substr(0, n));
+            hint.erase(0, n);
+        }
+        float height = 14 + 18.f * lines.size();
+        float hy = max(4.f, y - height - 4);
+        fill(at(hx, hy, width, height), 0x272b40, 7);
+        outline(at(hx, hy, width, height), 0x444a69, 7);
+        for (const auto &part : lines) {
+            text(part, hx + 12, hy + 7, width - 24, 18, 13, white);
+            hy += 18;
+        }
+    }
+}
+
 inline void App::securityReport(const Host &h) {
     using namespace security;
     auto data = assess(h, prefs, wallNow());
@@ -22,50 +142,22 @@ inline void App::securityReport(const Host &h) {
     float x = railW + margin, right = W - margin, w = right - x;
     bool shortView = H < 800, narrow = w < 1000;
     float y = shortView ? 106.f : 122.f, bottom = H - 48;
-    float banner = shortView ? 84.f : 104.f;
-    float cy = y + banner / 2;
+    float identityHeight = shortView ? 84.f : 104.f;
+    float cy = y + identityHeight / 2;
+    wstring statusNote = h.paused ? L"Monitoring paused. Showing last results." : h.reason;
+    float banner = identityHeight + (statusNote.empty() ? 0.f : 30.f);
     card(*this, at(x, y, w, banner));
+    if (!statusNote.empty()) {
+        icon(Warning, x + 137, y + banner - 20, 15, gold);
+        text(statusNote, x + 155, y + banner - 31, w - 173, 22, 13, gold);
+    }
     auto back = at(x + 10, cy - 23, 38, 46);
     icon(Left, x + 28, cy, 22, hot(back) ? white : purple, 2);
     hit(back, [this] { showReport(0); });
     avatar(h.art, x + 85, cy, 56);
-    hit(at(x + 50, y + 4, 76, banner - 8), [this] { openTab(6); });
+    hit(at(x + 50, y + 4, 76, identityHeight - 8), [this] { openTab(6); });
     int nstats = data.totals[Accepted] ? 4 : 3;
     float col = std::clamp(w * .39f / nstats, 94.f, 151.f), start = right - nstats * col;
-    float left = x + 130, available = start - left - 8;
-    bool badge = monitor::quantumBadge(h, prefs, wallNow());
-    float nameWidth = min(available - (badge ? 52 : 28), float(measure(h.name, 24, 600)) + 5);
-    text(h.name, left, cy - 34, nameWidth, 34, 24, white, 600);
-    icon(Down, left + nameWidth + 12, cy - 15, 17, purple);
-    hit(at(left, cy - 36, available, 37), [this] {
-        detailScroll = 0;
-        setOverlay(ReportPicker);
-    });
-    vector<IconLabel> labelsLine{{None, h.tint(), h.status()}, osLabel(h.os)};
-    if (badge)
-        icon(Quantum, left + nameWidth + 35, cy - 16, 20, 0x58eba9, 1.65f);
-    auto extra = inspectorGroups(fleet(), h);
-    labelsLine.insert(labelsLine.end(), extra.begin(), extra.end());
-    float pos = left, ty = cy + 13;
-    for (size_t i = 0; i < labelsLine.size(); ++i) {
-        auto &item = labelsLine[i];
-        float span = measure(item.name, 13) + 35.f;
-        if (pos + span > start && pos > left) {
-            if (ty > cy + 14 || (shortView && ty + 31 > y + banner)) {
-                text(L"+" + to_wstring(labelsLine.size() - i), start - 33, ty - 10, 32, 20, 12, purple, 600);
-                break;
-            }
-            pos = left;
-            ty += 20;
-        }
-        if (!i)
-            circle(pos + 6, ty, 4, h.tint());
-        else
-            icon(item.glyph == None ? Server : item.glyph, pos + 7, ty, 15, item.tint ? item.tint : cyan);
-        text(item.name, pos + 19, ty - 11, min(span - 25, start - pos - 24), 22, 13, i ? body : h.tint());
-        pos += span;
-    }
-    hit(at(left, cy + 1, available, banner / 2 - 3), [this] { openTab(6); });
     int stats[] = {Passed, Review, Unknown, Accepted};
     for (int i = 0; i < nstats; ++i) {
         int k = stats[i];
@@ -81,6 +173,7 @@ inline void App::securityReport(const Host &h) {
         text(h.online() ? to_wstring(data.totals[k]) : L"—", contentX, labelY + 24, col - inset, 36, 23, white, 600);
         hit(cell, [this, k] { openTab(0, k); });
     }
+    reportIdentity(h, {x + 130, y, start, y + identityHeight});
     y += banner + 6;
     if ((reportTab == 3 && !data.boxes && e.get(L"docker") == L"absent") ||
         (reportTab == 4 && !data.guests && e.get(L"vm") == L"absent"))
@@ -110,7 +203,7 @@ inline void App::securityReport(const Host &h) {
         tabNames[2] = L"Host";
     }
     float gap = min(49.f, spacing());
-    pos = x;
+    float pos = x;
     for (int i : tabs) {
         float span = measure(tabNames[i], size, 600) + gap;
         auto tab = at(pos, y, span, tabHeight);
@@ -123,8 +216,8 @@ inline void App::securityReport(const Host &h) {
         pos += span;
     }
     y += tabHeight + (shortView ? 10 : 16);
-    text((h.online() ? L"Routine   " : L"Last known   ") + age(h.lastGood) + L"      ·      Extended   " + age(h.securityAttempt) +
-         L"      ·      Packages   " + age(h.lastPackages), x + 2, bottom + 5, w - 210, 36, 13, muted);
+    text(L"Extended   " + age(h.securityAttempt) + L"      ·      Packages   " + age(h.lastPackages),
+         x + 2, bottom + 5, w - 210, 36, 13, muted);
     const wchar_t *backLabels[] = {L"Back to overview", L"Back to servers", L"Back to services",
                                   L"Back to updates", L"Back to settings", L"Back to fleet"};
     text(backLabels[reportOrigin], right - 194, bottom + 5, 190, 36, 13, purple, 600, End);

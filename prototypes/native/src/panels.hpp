@@ -238,50 +238,12 @@ inline void App::trayOptions() {
     });
     action(x + 436, y + 455, 110, L"Done", Check, [this] { close(); }, 1);
 }
-// Keep each glyph next to its name. Reserve space for every group in at most
-// three rows, including the optional tunnel, even at the smallest window size.
+
 inline void App::serverPanel(const Host &h, float top, float bottom) {
-    float x = railW + margin, right = W - margin, width = right - x;
-    float left = floorf(width * .425f), a = x + 20, edge = x + left - 20;
+    float tx = railW + margin, right = W - margin, w = right - tx;
     bool updates = reportTab == 7;
     float step = H < 800 ? 40.f : 48.f;
-    security::card(*this, at(x, top, left, bottom - top));
-    icon(Server, a + 8, top + 26, 18, purple);
-    text(L"Server details", a + 28, top, left - 60, 52, 18, white, 600);
-    float y = top + 54;
-    auto info = [&](const wstring &title, const wstring &value, Color c = white, Icon glyph = None, Color tint = 0) {
-        line(a, y, edge, y, border);
-        float label = left < 430 ? 113.f : 142.f;
-        text(title, a, y, label, step, 13.5f, muted);
-        if (glyph != None) {
-            icon(glyph, max(a + label + 8, edge - measure(value, 14, 500) - 14), y + step / 2, 16, tint);
-            label += 22;
-        }
-        text(value, a + label, y, edge - a - label, step, 14, c, 500, End);
-        y += step;
-    };
-    auto system = osLabel(h.os);
-    info(L"OS", system.name, white, system.glyph, system.tint);
-    info(L"Kernel", h.kernel.empty() ? L"—" : h.kernel);
-    info(L"SSH destination", (h.user.empty() ? L"" : h.user + L"@") + h.address +
-         (h.port.empty() ? L"" : L"  ·  " + h.port), h.wireguard.empty() ? white : h.addressTint(false));
-    if (!h.wireguard.empty())
-        info(h.onWireguard() ? L"Active tunnel" : L"Fallback", h.wireguard, h.addressTint(true), SpiralGate, purple);
-    info(L"Last success", h.lastGood ? age(h.lastGood) : L"Never");
-    auto groups = inspectorGroups(fleet(), h);
-    line(a, y, edge, y, border);
-    text(groups.empty() ? L"Ungrouped" : L"Groups", a, y, 150, 34, 14, muted);
-    y += 35;
-    int columns = max(1, (int(groups.size()) + 2) / 3);
-    for (int i = 0; i < int(groups.size()); ++i) {
-        float span = (edge - a) / columns, gx = a + i % columns * span, gy = y + i / columns * 25;
-        icon(groups[i].glyph, gx + 8, gy + 11, 15, groups[i].tint);
-        text(groups[i].name, gx + 23, gy, span - 27, 23, 14, body);
-    }
-    if (h.paused || !h.reason.empty())
-        text(h.paused ? L"Monitoring paused. Showing last results." : h.reason, a, bottom - 43, edge - a, 32, 13, gold);
-    float tx = x + left + 16, w = right - tx;
-    y = top;
+    float y = top;
     security::card(*this, at(tx, y, w, bottom - y));
     int n = updates ? int(h.packages.size()) : int(h.units.size());
     icon(updates ? Box : Pulse, tx + 26, y + 26, 19, purple);
@@ -293,7 +255,7 @@ inline void App::serverPanel(const Host &h, float top, float bottom) {
     else if (!h.helper().empty())
         source += L" + AUR (" + h.helper() + L")";
     wstring note = updates ? (!h.packageNote.empty() ? h.packageNote : h.lastPackages ?
-                             source + L"   ·   " + age(h.lastPackages) : L"Waiting for checkupdates…")
+                             source : L"Waiting for checkupdates…")
                           : L"systemd units   ·   " + to_wstring(h.issues()) + L" with issues";
     text(h.online() ? note : L"Last known results   ·   " + note, tx + 20, y + 45, w - 40, 26, 14, muted);
     y += 82;
@@ -308,7 +270,10 @@ inline void App::serverPanel(const Host &h, float top, float bottom) {
         line(tx + 20, y, right - 20, y, border);
         if (updates) {
             auto &p = h.packages[i];
-            packageLabel(p, tx + 20, y + step / 2, w * .43f - 26);
+            float label = w * .43f - 26;
+            if (p.aur)
+                label = min(label, measure(p.name, 14, 600) + 66.f);
+            packageLabel(p, tx + 20, y + step / 2, label);
             text(p.from + L" → " + p.to, tx + w * .43f, y, w * .57f - 20, step, 13, body, 400, End, true);
         } else {
             auto &u = h.units[i];
