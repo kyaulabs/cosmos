@@ -79,7 +79,7 @@ For release, retain separate attempt and successful timestamps for each collecto
 
 ### Systemd
 
-Use the properties returned by [systemctl show](https://man.archlinux.org/man/systemctl.1.en) for machine-readable state. Associate each unit by `Id`, recording `LoadState`, `ActiveState` and `SubState`. Count active units including active/exited. Keep inactive and failed distinguishable. Show not-found separately and exclude those entries from the installed-service ratio. A successful systemd status alone cannot establish that DNS, HTTP or SQL requests work.
+Use the properties returned by [systemctl show](https://man.archlinux.org/man/systemctl.1.en) for machine-readable state. Associate each unit by `Id`, recording `LoadState`, `ActiveState` and `SubState`. Count active units including active/exited. Keep inactive and failed distinguishable. Flag services still activating after three minutes and services with at least three automatic restarts in ten minutes. Use current-boot journal events or changes in the restart counter between recent checks. Show not-found separately and exclude those entries from the installed-service ratio. A successful systemd status alone cannot establish that DNS, HTTP or SQL requests work.
 
 For an inactive `nftables.service` with `Type=oneshot` and `RemainAfterExit=no`, require a successful result, a normal exit with status zero and a completed execution this boot before counting it as **Loaded**. Missing execution evidence gives **Unknown**. Zero start and exit times mean **Inactive**. This unprivileged check reports the loader’s last result. It cannot detect later rule changes or inspect traffic.
 

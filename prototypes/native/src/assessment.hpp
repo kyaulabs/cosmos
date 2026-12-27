@@ -86,6 +86,21 @@ inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
              verdict(q[i] >= 0, !q.review(i)), i == P::Failed || i >= P::Synced ? h.lastGood : h.securityAttempt,
              icons[i], i});
     }
+    // Service startup and sandbox settings are independent. An accepted
+    // isolation exception must never suppress a restart warning.
+    auto startup = [&](const wstring &name, const wstring &status) {
+        add({L"startup/" + name, L"Service startup", name + L" · " + status,
+             L"Stable service startup", L"systemd · " + name + L".service",
+             L"Review the service journal after 3 minutes starting or 3 automatic restarts in 10 minutes.",
+             Review, h.lastGood, Server});
+    };
+    auto service = p.service.empty() ? L"sshd" : p.service;
+    bool targetIssue = get(L"startupUnit") == service && !get(L"startupStatus").empty();
+    if (targetIssue)
+        startup(service, get(L"startupStatus"));
+    for (auto &u : h.units)
+        if (u.startup != Unit::Startup::Normal && (!targetIssue || u.name != service))
+            startup(u.name, u.status());
     auto timer = get(L"aide");
     if (!timer.empty()) {
         auto last = get(L"aideResult");
@@ -117,7 +132,6 @@ inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
     policy(L"tmp", L"Temporary storage", join(flags), p.noexec ? L"nodev, nosuid, noexec" : L"nodev, nosuid",
            L"findmnt · /tmp", verdict(!flags.empty(), has(L"nodev") && has(L"nosuid") &&
            (!p.noexec || has(L"noexec"))), FolderIcon);
-    auto service = p.service.empty() ? L"sshd" : p.service;
     bool match = get(L"service") == service;
     auto mode = match ? get(L"aa") : L"";
     auto want = p.complain ? L"complain" : L"enforce";

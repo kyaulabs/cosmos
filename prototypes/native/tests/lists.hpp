@@ -237,6 +237,19 @@ static void checkLists(App &app, auto render) {
     render();
     auto &host = *app.demo.get(3);
     auto assessment = [&] { return security::assess(host, app.prefs, wallNow()); };
+    Host startupHost;
+    startupHost.units = {{L"sshd", L"loaded", L"activating", L"start"},
+                         {L"worker", L"loaded", L"active", L"running"}};
+    startupHost.units[0].startup = Unit::Startup::Stalled;
+    startupHost.units[1].startup = Unit::Startup::Loop;
+    startupHost.evidence.facts = {{L"startupUnit", L"sshd"}, {L"startupStatus", L"Stuck starting"}};
+    startupHost.policy.exceptions[L"unit"] = L"sshd · Stuck starting";
+    auto findings = security::assess(startupHost, app.prefs, wallNow());
+    assert(findings.find(L"startup/sshd")->status == security::Review);
+    assert(findings.find(L"startup/worker")->status == security::Review);
+    startupHost.units.clear();
+    auto implicit = security::assess(startupHost, app.prefs, wallNow());
+    assert(implicit.find(L"startup/sshd") && findings.rows.size() == implicit.rows.size() + 1);
     auto names = security::reportTabNames(host, assessment());
     assert(names[3] == L"Containers · 4" && names[4] == L"Virtual machines · 3");
     assert(names[5] == L"SSH activity · 24" && names[6] == L"Services · 5" && names[7] == L"Updates · 5");
