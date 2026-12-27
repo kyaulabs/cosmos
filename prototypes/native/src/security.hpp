@@ -7,6 +7,12 @@ inline Color tint(const P &p, int i) {
     return p[i] < 0 ? muted : p.review(i) ? gold : mint;
 }
 inline wstring result(const P &p, int i, bool detail = false) {
+    if (detail && i == P::Pacnew) {
+        if (p.filesPartial && p[i] < 0)
+            return L"Incomplete search of /etc";
+        if (p.filesRestricted && !p.filesPartial && p[i] >= 0)
+            return to_wstring(p[i]) + L" .pacnew · accessible folders in /etc";
+    }
     if (p[i] < 0)
         return detail ? L"Check unavailable to this account" : L"Unverified";
     auto number = to_wstring(p[i]);
@@ -181,11 +187,14 @@ inline void App::securityDetails() {
         if (detailLimit)
             fill(at(end - 4, y + 140 + 306.f * detailScroll / index, 4, 306.f * rows / index), 0x535972, 2);
         if (items.empty())
-            text(missing ? L"No details available. Run Check now to refresh." :
+            text(files && partial ? L"Search incomplete. No files confirmed." :
+                 missing ? L"No details available. Run Check now to refresh." :
+                 files && p.filesRestricted ? L"No .pacnew files in accessible folders." :
                  files ? L"No pending files found." : L"No failed units.",
                  a, y + 245, width - 56, 36, 16, muted, 500, Center);
         text(partial ? (files ? L"Partial results. Some folders could not be searched or the search reached a limit."
                               : L"The unit list is incomplete. Run Check now to refresh.")
+             : files && p.filesRestricted ? L"Some folders were skipped because your SSH account cannot access them."
              : files ? L"Only file paths visible to your SSH account are shown." :
                        L"Includes failed units outside your monitored services.",
              a, bottom - 88, width - 56, 22, 13, partial ? gold : muted);

@@ -4,7 +4,7 @@
 constexpr uint32_t initialFormat = 0x434f5301, protectionFormat = initialFormat + 1,
                    intervalFormat = protectionFormat + 1, observationFormat = intervalFormat + 1,
                    evidenceFormat = observationFormat + 1, hardwareFormat = evidenceFormat + 1,
-                   catalogFormat = 0x434f5401;
+                   monitoringFormat = hardwareFormat + 1, catalogFormat = 0x434f5401;
 
 inline void writeHardware(Writer &out, const Hardware &hw) {
     auto capacity = [&](uint64_t n) {
@@ -34,7 +34,7 @@ inline void writeHardware(Writer &out, const Hardware &hw) {
 
 inline bool observations(Writer &out, const Fleet &real, Tick current) {
     out.portable = true; // Compact UTF-8 strings, including on systems with 32-bit wchar_t.
-    out.number(hardwareFormat);
+    out.number(monitoringFormat);
     out.number(uint32_t(real.hosts.size()));
     auto stamp = [&](Tick value) {
         out.number(uint32_t(value / 1000000000));
@@ -116,6 +116,11 @@ inline bool observations(Writer &out, const Fleet &real, Tick current) {
                 out.string(*v);
         }
         writeHardware(out, h.hardware);
+        out.number(h.protection.filesRestricted);
+        for (auto &unit : h.units) {
+            out.number(uint32_t(unit.startup));
+            out.number(unit.restarts + 1);
+        }
         if (out.bytes.size() > maxBytes)
             return false;
     }
@@ -129,7 +134,7 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
         return hi * 1000000000 + in.number(999999999);
     };
     try {
-        int version = in.number(hardwareFormat, initialFormat);
+        int version = in.number(monitoringFormat, initialFormat);
         Fleet restored = real;
         std::set<int> seen;
         for (int i = in.number(maxHosts); i; --i) {
@@ -240,6 +245,12 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
                     hw.mounts.push_back(std::move(m));
                 }
             }
+            h.protection.filesRestricted = version >= int(monitoringFormat) && in.flag();
+            if (version >= int(monitoringFormat))
+                for (auto &unit : h.units) {
+                    unit.startup = Unit::Startup(in.number(int(Unit::Startup::Loop)));
+                    unit.restarts = in.number(1000000000) - 1;
+                }
             if (!matches || h.checked > current || h.lastGood > current ||
                 h.securityAttempt > current || h.packageAttempt > current || h.lastPackages > current)
                 continue;

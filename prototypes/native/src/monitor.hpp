@@ -98,13 +98,27 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
                L"elif command -v yay >/dev/null; then echo COSMOS_HELPER=yay; "
                L"else echo COSMOS_HELPER=none; fi'";
         if (task == Task::Poll || task == Task::Routine) {
-            cmd += L"; env LC_ALL=C systemctl show --no-pager -p Id -p LoadState -p ActiveState -p SubState"
+            cmd += L"; env LC_ALL=C systemctl show --timestamp=unix --no-pager -p Id -p LoadState -p ActiveState -p SubState"
+                   L" -p NRestarts -p InactiveExitTimestamp"
                    L" -p Type -p RemainAfterExit -p Result -p ExecMainCode -p ExecMainStatus"
                    L" -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic nftables.service";
-            for (auto &s : h.watch)
+            auto names = h.watch;
+            auto target = h.policy.service.empty() ? L"sshd" : h.policy.service;
+            if (target.size() <= 80 && token(target, L"._-@") &&
+                std::find(names.begin(), names.end(), target) == names.end())
+                names.push_back(target);
+            for (auto &s : names)
                 if (s != L"nftables")
                     cmd += L" " + s + L".service";
-            cmd += L"; ";
+            // PID 1's UNIT_RESTART_SCHEDULED events cover a loop even on the first poll.
+            // Only the unit name is requested. Never collect journal messages here.
+            cmd += L"; date +COSMOS_TIME=%s; env LC_ALL=C timeout 3 journalctl -q -b --system --no-pager"
+                   L" --since=-10min -n 4096 -o cat --output-fields=UNIT _PID=1"
+                   L" MESSAGE_ID=5eb03494b6584870a536b337290809b3 UNIT=nftables.service";
+            for (auto &s : names)
+                if (s != L"nftables")
+                    cmd += L" UNIT=" + s + L".service";
+            cmd += L" 2>/dev/null | awk '/^[a-zA-Z0-9_@.-]+[.]service$/ && ++seen[$0]==3 {print \"COSMOS_LOOP=\" $0}'; ";
             cmd += routineQuery;
             cmd += query(hardwareScript, 4);
             if (task == Task::Poll) {
@@ -419,12 +433,16 @@ inline bool parse(Host &h, Task task, const Result &r) {
         return false;
     }
     h.state = State::Online;
+    Tick previous = h.lastGood;
     h.lastGood = h.checked;
     h.reason.clear();
     h.sample();
     h.os = L"Linux";
     h.kernel = lines[1];
     std::map<wstring, Unit> byName;
+    std::map<wstring, Tick> starting;
+    std::set<wstring> loops;
+    Tick remoteTime = 0;
     std::map<wstring, wstring> nftables;
     Unit *u = nullptr;
     for (auto &l : lines) {
@@ -432,6 +450,10 @@ inline bool parse(Host &h, Task task, const Result &r) {
         if (pos == wstring::npos)
             continue;
         auto key = l.substr(0, pos), v = l.substr(pos + 1);
+        if (key == L"COSMOS_TIME" && digits(v))
+            remoteTime = std::stoull(v);
+        if (key == L"COSMOS_LOOP" && v.ends_with(L".service"))
+            loops.insert(v.substr(0, v.size() - 8));
         if (key == L"COSMOS_HELPER")
             h.detectedHelper = v == L"paru" || v == L"yay" ? v : L"";
         if (key == L"PRETTY_NAME") {
@@ -452,6 +474,10 @@ inline bool parse(Host &h, Task task, const Result &r) {
             u->active = v;
         if (key == L"SubState")
             u->sub = v;
+        if (key == L"NRestarts" && v.size() <= 9 && digits(v))
+            u->restarts = std::stoi(v);
+        if (key == L"InactiveExitTimestamp" && v.starts_with(L"@") && digits(v.substr(1)))
+            starting[u->name] = std::stoull(v.substr(1));
         if (u->name == L"nftables")
             nftables[key] = v;
     }
@@ -459,6 +485,29 @@ inline bool parse(Host &h, Task task, const Result &r) {
         session(h.evidence, r.error);
         readEvidence(h, lines, true, task == Task::Poll);
         parseJournal(h, lines);
+        auto &facts = h.evidence.facts;
+        facts.erase(L"startupUnit");
+        facts.erase(L"startupStatus");
+        for (auto &[name, unit] : byName) {
+            if (unit.load != L"loaded" || (unit.active != L"active" && unit.active != L"activating"))
+                continue;
+            // A lifetime count alone cannot distinguish a loop from an old incident.
+            bool repeated = loops.contains(name);
+            if (previous && h.checked >= previous && h.checked - previous <= 600000 && unit.restarts >= 3)
+                for (auto &old : h.units)
+                    if (old.name == name && old.restarts >= 0 && unit.restarts - old.restarts >= 3)
+                        repeated = true;
+            auto since = starting[name];
+            if (repeated)
+                unit.startup = Unit::Startup::Loop;
+            else if (unit.active == L"activating" && since && remoteTime >= since && remoteTime - since >= 180)
+                unit.startup = Unit::Startup::Stalled;
+            // The isolation target need not be on the service watch list.
+            if (unit.issue() && name == (h.policy.service.empty() ? L"sshd" : h.policy.service)) {
+                facts[L"startupUnit"] = name;
+                facts[L"startupStatus"] = unit.status();
+            }
+        }
         auto &firewall = byName[L"nftables"];
         if (firewall.load == L"loaded" && firewall.active == L"inactive")
             firewall.completion = nftablesCompletion(nftables);

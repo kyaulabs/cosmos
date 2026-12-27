@@ -9,19 +9,30 @@ constexpr auto routineQuery =
     L"set -- $(df --output=pcent /var/log); used=${2%\\%}; "
     L"echo COSMOS_PROTECTION ${failed:--1} $sync ${used:--1}' 2>/dev/null";
 
-// Optional wider scan. Do not walk virtual trees, automounts or network shares.
-constexpr auto filesQuery =
-    L"env LC_ALL=C sh -c 'set -f; printf COSMOS_PATHS=; { timeout 20 find / "
-    L"\\( -path /proc -o -path /sys -o -path /dev -o -path /run -o -fstype autofs "
-    L"-o -fstype nfs -o -fstype nfs4 -o -fstype cifs -o -fstype fuse.sshfs \\) -prune -o "
-    L"-type f -name \\*.pacnew -print0; echo $?; } | od -An -v -tx1 | tr -d [:space:]; echo' 2>/dev/null";
+// Keep filenames NUL-delimited on fd 3. Only classify find's C-locale errors
+// on stderr. Never return diagnostics or the names of inaccessible paths.
+inline wstring pendingQuery(bool disks) {
+    wstring root = disks ? L"/" : L"/etc";
+    wstring search = disks ?
+        L"timeout 20 find / "
+        L"\\( -path /proc -o -path /sys -o -path /dev -o -path /run -o -fstype autofs "
+        L"-o -fstype nfs -o -fstype nfs4 -o -fstype cifs -o -fstype fuse.sshfs \\) -prune -o " :
+        L"timeout 3 find /etc ";
+    return L"printf COSMOS_PATHS=; { { if test -r " + root + L" && test -x " + root + L"; then " +
+           search + LR"SH(-type f -name \*.pacnew -print0 2>&1 >&3; echo "rc=$?"; else echo inaccessible; fi; } |
+awk "/^find: .*: Permission denied$/ {denied=1; next}
+     /^rc=0$/ {ok=1; next}
+     /^rc=1$/ {failed=1; next}
+     {other=1}
+     END {print (other ? 1 : denied && failed && !ok ? 13 : ok && !failed && !denied ? 0 : 1)}"
+} 3>&1 | od -An -v -tx1 | tr -d [:space:]; echo; )SH";
+}
 
-constexpr auto extendedQuery =
-    L"env LC_ALL=C timeout 6 sh -c 'set -f; "
-    // Encode NUL-delimited paths and the find exit code as a single line. A
-    // filename with spaces, quotes or newlines cannot inject collector records.
-    L"printf COSMOS_PATHS=; { timeout 3 find /etc -type f -name \\*.pacnew -print0; echo $?; } | "
-    L"od -An -v -tx1 | tr -d [:space:]; echo; "
+inline const auto filesQuery =
+    L"env LC_ALL=C sh -c 'set -f; " + pendingQuery(true) + L"' 2>/dev/null";
+
+inline const auto extendedQuery =
+    L"env LC_ALL=C timeout 6 sh -c 'set -f; " + pendingQuery(false) +
     L"for key in kernel.dmesg_restrict kernel.kptr_restrict fs.protected_regular fs.protected_fifos "
     L"fs.suid_dumpable kernel.unprivileged_bpf_disabled net.ipv4.tcp_syncookies; do "
     L"value=$(sysctl -n $key) || value=-1; echo COSMOS_SYSCTL=$key=$value; done; "
@@ -97,9 +108,10 @@ inline bool pendingPaths(Protection &p, const wstring &hex) {
             p.filesPartial = true;
     }
     auto status = bytes.substr(start);
-    if (status != "0\n" && status != "1\n" && status != "124\n")
+    if (status != "0\n" && status != "1\n" && status != "124\n" && status != "13\n")
         return false;
-    p.filesPartial |= status != "0\n";
+    p.filesRestricted = status == "13\n";
+    p.filesPartial |= !p.filesRestricted && status != "0\n";
     std::sort(files.begin(), files.end());
     p.pendingFiles = std::move(files);
     p.values[Protection::Pacnew] = p.pendingFiles.empty() && p.filesPartial ? -1 : int(p.pendingFiles.size());
@@ -111,7 +123,7 @@ inline bool parseExtended(Host &h, const vector<wstring> &lines, Tick current) {
     h.securityAttempt = current;
     auto &p = h.protection;
     p.pendingFiles.clear();
-    p.filesPartial = false;
+    p.filesPartial = p.filesRestricted = false;
     p.observed = P::missing;
     if (!readChecks(p, lines, L"COSMOS_EXTENDED ", {P::Pacnew, P::Baseline, P::Armor, P::Audit}))
         return false;

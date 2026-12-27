@@ -137,7 +137,12 @@ static void checkRemoteQueries(const std::string &dir) {
         fputs(body, f);
         assert(!fclose(f) && !chmod(path.c_str(), 0700));
     };
-    stub("journalctl", R"(echo '2026-01-01T08:31:22+00:00 sshd-session[10]: Failed password for example from 192.0.2.5 port 22 ssh2'
+    stub("journalctl", R"(case "$*" in
+    *--output-fields=UNIT*MESSAGE_ID=5eb03494b6584870a536b337290809b3*UNIT=sshd.service*)
+        printf 'sshd.service\nother.service\nsshd.service\nsshd.service\n'
+        exit 0 ;;
+esac
+echo '2026-01-01T08:31:22+00:00 sshd-session[10]: Failed password for example from 192.0.2.5 port 22 ssh2'
 echo '2026-01-01T08:20:01+0000 sshd[11]: Invalid user sample from 2001:db8::1 port 2222'
 )");
     stub("openssl", R"(case "$1" in
@@ -163,7 +168,15 @@ esac
     stub("pacman", "exit 1\n");
     stub("resolvectl", "echo 'Link 1 (net): yes'\n");
     stub("checkupdates", "exit 2\n");
-    stub("find", "printf '/etc/one file.pacnew\\0/etc/two.pacnew\\0'\n");
+    stub("find", R"(case "$SCAN_TEST" in
+    "") printf '/etc/one file.pacnew\0/etc/two.pacnew\0'; exit 0 ;;
+    found) printf '/etc/one file.pacnew\0' ;;
+    mixed) echo "find: '/etc/example': Input/output error" >&2 ;;
+    timeout) exit 124 ;;
+esac
+echo "find: '/etc/private': Permission denied" >&2
+exit 1
+)");
     stub("sysctl", "echo 1\n");
     stub("cat", "echo Y\n");
     stub("timedatectl", "echo yes\n");
@@ -182,6 +195,9 @@ esac
 )");
     stub("systemctl", R"(case "$*" in
     *NFailedUnits*) echo 2 ;;
+    *InactiveExitTimestamp*sshd.service*)
+        printf 'Id=nftables.service\nLoadState=loaded\nActiveState=active\n'
+        printf 'Id=sshd.service\nLoadState=loaded\nActiveState=activating\nNRestarts=10\n' ;;
     list-units*) printf 'nginx.service loaded failed failed Web server\nbackup.timer loaded failed failed Backup\n' ;;
     is-active*) echo active ;;
     *) printf 'Id=nftables.service\nLoadState=loaded\nActiveState=active\n' ;;
@@ -191,8 +207,8 @@ esac
     for (auto shell : {"fish", "bash"}) {
         Host h;
         h.policy.endpoint = L"https://service.example";
-        auto run = [&](wstring cmd) {
-            return monitor::execute({"/usr/bin/env", "PATH=" + dir + ":/usr/bin", shell,
+        auto run = [&](wstring cmd, std::string scenario = "") {
+            return monitor::execute({"/usr/bin/env", "PATH=" + dir + ":/usr/bin", "SCAN_TEST=" + scenario, shell,
                                      shell == std::string("fish") ? "--no-config" : "--norc", "-c", utf8(cmd)},
                                     5000, nullptr);
         };
@@ -204,6 +220,7 @@ esac
             auto command = monitor::sshArguments(h, task).back();
             auto response = run(command);
             assert(monitor::parse(h, task, response));
+            assert(h.evidence.get(L"startupUnit") == L"sshd" && h.evidence.get(L"startupStatus") == L"Restart loop");
             assert(h.hardware.diskSize() == 3145728 && h.hardware.disks.size() == 2);
             assert(h.hardware.cpu == L"Test CPU" && h.hardware.sockets == 2 && h.hardware.cores == 2);
             assert(h.hardware.threads == 4 && h.hardware.storage().total == 300);
@@ -225,6 +242,19 @@ esac
         }
         auto files = run(monitor::sshArguments(h, monitor::Task::Files).back());
         assert(monitor::parse(h, monitor::Task::Files, files) && h.protection.pendingFiles.size() == 2);
+        for (auto task : {monitor::Task::Files, monitor::Task::Extended}) {
+            auto check = [&](std::string scenario, int count, bool partial) {
+                auto reply = run(monitor::sshArguments(h, task).back(), scenario);
+                assert(reply.output.find(L"private") == wstring::npos && reply.error.empty());
+                assert(monitor::parse(h, task, reply));
+                assert(h.protection[Protection::Pacnew] == count && h.protection.filesPartial == partial);
+                assert(h.protection.filesRestricted == !partial);
+            };
+            check("denied", 0, false);
+            check("found", 1, false);
+            check("mixed", -1, true);
+            check("timeout", -1, true);
+        }
         h.detectedHelper = L"paru";
         result = run(monitor::sshArguments(h, monitor::Task::Packages).back());
         assert(monitor::parse(h, monitor::Task::Packages, result));
