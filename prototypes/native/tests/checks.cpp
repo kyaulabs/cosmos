@@ -209,6 +209,19 @@ static void checkMonitoringStatus() {
     assert(poll(L"failed", L"failed", L"101", L"@990", true).status() == L"Failed");
     auto cmd = sshArguments(h, Task::Routine).back();
     assert(cmd.find(L"NRestarts") != wstring::npos && cmd.find(L"InactiveExitTimestamp") != wstring::npos);
+
+    auto &e = h.evidence;
+    e.facts[L"aideResult"] = L"success";
+    readEvidence(h, {L"COSMOS_FACT=aide=active", L"COSMOS_FACT=aideRun=exit-code,1,7,1700000000",
+                     L"COSMOS_FACT=aideCounts=1,7,42", L"COSMOS_FACT=aideDb=1690000000"}, false, true);
+    assert(e.get(L"aideResult").empty() && e.get(L"aideDb") == L"1690000000");
+    readEvidence(h, {}, true, false);
+    assert(e.get(L"aideCounts") == L"1,7,42");
+    readEvidence(h, {}, false, true);
+    assert(e.get(L"aide") == L"unknown" && e.get(L"aideRun").empty() && e.get(L"aideCounts").empty());
+    assert(e.get(L"aideDb").empty());
+    readEvidence(h, {L"COSMOS_FACT=aide=absent"}, false, true);
+    assert(e.get(L"aide").empty());
 }
 
 static void checkSecuritySchedule() {
@@ -228,9 +241,10 @@ static void checkSecuritySchedule() {
     for (auto cmd : {L"find /etc", L"sysctl", L"active apparmor", L"active auditd"}) {
         assert(quick.find(cmd) == wstring::npos && extended.find(cmd) != wstring::npos);
     }
-    for (auto cmd : {L"NFailedUnits", L"journalctl", L"nftables.service", L"timedatectl", L"/var/log"}) {
+    for (auto cmd : {L"NFailedUnits", L"-u sshd.service", L"nftables.service", L"timedatectl", L"/var/log"}) {
         assert(quick.find(cmd) != wstring::npos && extended.find(cmd) == wstring::npos);
     }
+    assert(quick.find(L"aidecheck.timer") == wstring::npos && extended.find(L"_SYSTEMD_INVOCATION_ID=") != wstring::npos);
     assert(extended.find(L"sudo") == wstring::npos && extended.find(L"checkupdates") == wstring::npos);
     assert(parse(h, Task::Routine, {0, L"COSMOS_START\nLinux\n6.12\nCOSMOS_PROTECTION 0 0 25\n", L""}));
     auto &p = h.protection;
@@ -459,6 +473,10 @@ int main(int argc, char **argv) {
                 puts("Read-only poll failed.");
                 return 1;
             }
+            printf("AIDE timer %ls, last run %ls, counts %s, baseline timestamp %s\n",
+                   target.evidence.get(L"aide").c_str(), target.evidence.get(L"aideRun").c_str(),
+                   target.evidence.get(L"aideCounts").empty() ? "not reported" : "parsed",
+                   target.evidence.get(L"aideDb").empty() ? "hidden" : "parsed");
             auto &p = target.protection;
             printf("pending %d, restricted %d, partial %d, service %ls, restart counter %s\n",
                    p[Protection::Pacnew], p.filesRestricted, p.filesPartial, target.units.front().status().c_str(),

@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.19
+
+Open **Security → Host checks → AIDE integrity** to see how the last scan ended and whether the timer is active.
+
+- **Verified** requires a completed clean scan. **Changes detected** identifies added, removed and changed entries. **Check failed** highlights execution errors in red.
+- Exact counts come from the same run in the system journal. When the journal is unavailable, COSMOS shows the affected categories from the exit code. Missing or unfinished scans stay unverified.
+- The baseline date appears only when the SSH account can read its timestamp. A baseline replaced after a clean scan needs a new check. COSMOS never updates the database.
+
+Choose **Exit COSMOS** from the tray before upgrading. Select **Check now** to refresh older results. No extra permissions are needed.
+
+### 0.0.19 commits
+
+- 🛡️ **Security** — Show the last AIDE integrity result and change counts ([d450c84](https://github.com/kyaulabs/cosmos/commit/d450c845f652c7481326b28c6ca9ea9abbea3827)).
+
 ## 0.0.18
 
 COSMOS now flags services that stall or keep restarting. The pending configuration check reports what your SSH account could verify.

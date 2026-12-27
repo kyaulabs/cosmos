@@ -149,16 +149,62 @@ if [ -s /etc/resolv.conf ]; then
 fi
 if command -v aide >/dev/null || pacman -Q aide >/dev/null; then
     fact aide unknown
-    for timer in aidecheck.timer aide-check.timer aide.timer; do
-        if [ "$(systemctl show "$timer" -p LoadState --value)" = loaded ]; then
-            state=$(systemctl is-active "$timer")
-            fact timer "$timer"
-            fact aide "$state"
-            systemctl show "${timer%.timer}.service" -p Result -p ExecMainExitTimestampMonotonic |
-              awk -F= '/^Result=/{r=$2} /^ExecMainExitTimestampMonotonic=/{t=$2} END{if(t>0 && r!="") print "COSMOS_FACT=aideResult=" r}'
-            [ "$state" = active ] && break
-        fi
+    timer=
+    for t in aidecheck.timer aide-check.timer aide.timer; do
+        [ "$(systemctl show "$t" -p LoadState --value)" = loaded ] || continue
+        timer=$t
+        state=$(systemctl is-active "$t")
+        [ "$state" = active ] && break
     done
+    if [ -n "$timer" ]; then
+        fact timer "$timer"
+        fact aide "$state"
+        service=${timer%.timer}.service
+        # Read one service snapshot. Only interpret exit bits for a direct AIDE check.
+        systemctl show "$service" --timestamp=unix -p Result -p ActiveState -p ExecStart -p InvocationID \
+            -p ExecMainCode -p ExecMainStatus -p ExecMainExitTimestamp |
+        awk -F= '
+          /^ExecStart=/ {n++; if (/^ExecStart=[{] path=\/(usr\/)?s?bin\/aide ; argv\[\]=\/(usr\/)?s?bin\/aide (--check|-C) ;/) direct=1}
+          /^ActiveState=/{state=$2}
+          /^Result=/{result=$2}
+          /^InvocationID=/{id=$2}
+          /^ExecMainCode=/{code=$2}
+          /^ExecMainStatus=/{status=$2}
+          /^ExecMainExitTimestamp=@[0-9]+$/{t=substr($2,2)}
+          END {
+            if (n!=1 || !direct) exit
+            if (state=="active" || state=="activating") {print "running"; exit}
+            if (state!="inactive" && state!="failed") exit
+            if (state=="failed" && result=="success" && status==0) {print "failure,failed"; exit}
+            if (result!="" && code>0 && status!="" && t>0)
+                print result "," code "," status "," t, id
+            else if (state=="failed" && result!="" && result!="success") print "failure," result
+          }' | while read -r run id; do
+            fact aideRun "$run"
+            case "$run" in *,1,[1-7],*) ;; *) continue;; esac
+            case "$id" in *[!0-9a-f]*|00000000000000000000000000000000) continue;; esac
+            [ "${#id}" = 32 ] || continue
+            # Filter on the server. Neither the invocation ID nor any filenames leave it.
+            counts=$(timeout 2 journalctl -qb --system --no-pager -o cat -n 4 \
+                _SYSTEMD_INVOCATION_ID="$id" _SYSTEMD_UNIT="$service" _COMM=aide \
+                -g '^[[:space:]]*(Added|Removed|Changed) entries:[[:space:]]+[0-9]+[[:space:]]*$') || continue
+            printf '%s\n' "$counts" | awk '
+              NF==3 && $2=="entries:" && $3~/^[0-9]+$/ {v[$1]=$3}
+              END {if(NR==3 && ("Added" in v) && ("Removed" in v) && ("Changed" in v))
+                  print "COSMOS_FACT=aideCounts=" v["Added"] "," v["Removed"] "," v["Changed"]}'
+        done
+    fi
+    # Only stat a known input database. Never evaluate config directives or read its contents.
+    if [ -r /etc/aide.conf ]; then
+        db=$(awk '
+          $1=="@@define" && $2=="DBDIR" {dir=$3}
+          /^[ \t]*database_in[ \t]*=[ \t]*file:\// {sub(/^[^:]+:/,""); print; exit}
+          /^[ \t]*database_in[ \t]*=[ \t]*file:@@[{]DBDIR[}]\// && dir!="" {sub(/^[^}]+}/,""); print dir $0; exit}
+          /^[ \t]*(@@include|database_in)/ {exit}' /etc/aide.conf)
+        case "$db" in /*) if [ -f "$db" ]; then fact aideDb "$(stat -Lc %Y -- "$db")"; fi;; esac
+    fi
+else
+    fact aide absent
 fi
 if command -v php-fpm >/dev/null; then
     fact pools unknown
@@ -196,7 +242,7 @@ esac
     if (!token(service, L"._-@") || service.size() > 80)
         return {};
     if (!httpsOrigin(p.endpoint, name, port))
-        return query(script, 7, service);
+        return query(script, 10, service);
     // Explicit origin only. Check the certificate and SNI on a new connection
     // from the monitored host. No HTTP request or response body is needed.
     script += LR"SH(
@@ -210,7 +256,7 @@ if tls=$(timeout 6 openssl s_client -connect "$2:$3" -servername "$2" -verify_ho
         /^Verification: OK$/{ok=1} END{sub(/,$/,"",g); if(ok && g!="")print "COSMOS_FACT=tls=" g}'
 fi
 )SH";
-    return query(script, 14, service + L" " + name + L" " + port);
+    return query(script, 17, service + L" " + name + L" " + port);
 }
 
 inline bool digits(const wstring &v) {
@@ -223,10 +269,17 @@ inline void readEvidence(Host &h, const vector<wstring> &lines, bool routine, bo
         for (auto k : {L"docker", L"vm", L"guest", L"sockets", L"coresPerSocket", L"threadsPerCore"})
             e.facts.erase(k);
     }
+    static constexpr const wchar_t *extendedKeys[] = {
+        L"tmp", L"aa", L"unit", L"service", L"dns", L"links", L"aide", L"timer", L"aideRun", L"aideCounts",
+        L"aideDb", L"pools", L"kernel", L"boot", L"disk", L"tls", L"tlsOffer"};
     if (extended) {
-        for (auto k : {L"tmp", L"aa", L"unit", L"service", L"dns", L"links", L"aide", L"timer",
-                       L"aideResult", L"pools", L"kernel", L"boot", L"disk", L"tls", L"tlsOffer", L"origin"})
+        bool hadAide = e.facts.contains(L"aide");
+        for (auto k : extendedKeys)
             e.facts.erase(k);
+        e.facts.erase(L"origin");
+        e.facts.erase(L"aideResult"); // Pre-0.0.19 cache lacked the scan exit status.
+        if (hadAide)
+            e.facts[L"aide"] = L"unknown";
     }
     std::set<wstring> seen;
     bool partial[2]{};
@@ -243,9 +296,10 @@ inline void readEvidence(Host &h, const vector<wstring> &lines, bool routine, bo
             bool inventory = f[1] == L"docker" || f[1] == L"vm";
             if (inventory && routine && (f[2] == L"absent" || f[2] == L"ok"))
                 e.facts[f[1]] = f[2];
-            if (extended)
-                for (auto k : {L"tmp", L"aa", L"unit", L"service", L"dns", L"links", L"aide", L"timer",
-                               L"aideResult", L"pools", L"kernel", L"boot", L"disk", L"tls", L"tlsOffer"})
+            if (extended && f[1] == L"aide" && f[2] == L"absent")
+                e.facts.erase(L"aide");
+            else if (extended)
+                for (auto k : extendedKeys)
                     if (f[1] == k)
                         e.facts[k] = f[2];
             continue;
