@@ -137,7 +137,12 @@ static void checkRemoteQueries(const std::string &dir) {
         fputs(body, f);
         assert(!fclose(f) && !chmod(path.c_str(), 0700));
     };
+    stub("aide", "exit 1\n");
     stub("journalctl", R"(case "$*" in
+    *_SYSTEMD_INVOCATION_ID=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*_SYSTEMD_UNIT=aidecheck.service*_COMM=aide*)
+        test "$SCAN_TEST" != rotated || exit 1
+        printf '  Changed entries:\t8\n  Removed entries:\t2\n  Added entries:\t5\n'
+        exit 0 ;;
     *--output-fields=UNIT*MESSAGE_ID=5eb03494b6584870a536b337290809b3*UNIT=sshd.service*)
         printf 'sshd.service\nother.service\nsshd.service\nsshd.service\n'
         exit 0 ;;
@@ -194,6 +199,21 @@ exit 1
     esac
 )");
     stub("systemctl", R"(case "$*" in
+    *aidecheck.timer*LoadState*) echo loaded ;;
+    *aidecheck.service*)
+        case "$SCAN_TEST" in
+            wrapper) echo 'ExecStart={ path=/bin/sh ; argv[]=/bin/sh /example ; }' ;;
+            *) echo 'ExecStart={ path=/usr/bin/aide ; argv[]=/usr/bin/aide --check ; ignore_errors=no ; }' ;;
+        esac
+        echo InvocationID=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        echo ExecMainExitTimestamp=@1700000000
+        echo ExecMainCode=1
+        case "$SCAN_TEST" in
+            running) echo ActiveState=active ;;
+            clean) printf 'ActiveState=inactive\nResult=success\nExecMainStatus=0\n' ;;
+            conflict) printf 'ActiveState=failed\nResult=success\nExecMainStatus=0\n' ;;
+            *) printf 'ActiveState=failed\nResult=exit-code\nExecMainStatus=7\n' ;;
+        esac ;;
     *NFailedUnits*) echo 2 ;;
     *InactiveExitTimestamp*sshd.service*)
         printf 'Id=nftables.service\nLoadState=loaded\nActiveState=active\n'
@@ -220,6 +240,9 @@ esac
             auto command = monitor::sshArguments(h, task).back();
             auto response = run(command);
             assert(monitor::parse(h, task, response));
+            assert(h.evidence.get(L"aideRun") == L"exit-code,1,7,1700000000");
+            assert(h.evidence.get(L"aideCounts") == L"5,2,8");
+            assert(response.output.find(L"aaaaaaaaaaaaaaaa") == wstring::npos);
             assert(h.evidence.get(L"startupUnit") == L"sshd" && h.evidence.get(L"startupStatus") == L"Restart loop");
             assert(h.hardware.diskSize() == 3145728 && h.hardware.disks.size() == 2);
             assert(h.hardware.cpu == L"Test CPU" && h.hardware.sockets == 2 && h.hardware.cores == 2);
@@ -240,6 +263,16 @@ esac
             assert(p[Protection::Logs] == 32 && p[Protection::Pacnew] == 2 && p[Protection::Baseline] == 3);
             assert(p[Protection::Armor] == 1 && p[Protection::Audit] == 1 && h.sshEvents.size() == 2);
         }
+        auto scan = [&](std::string scenario, const wstring &expected) {
+            auto reply = run(monitor::sshArguments(h, monitor::Task::Extended).back(), scenario);
+            assert(monitor::parse(h, monitor::Task::Extended, reply));
+            assert(h.evidence.get(L"aideRun") == expected && h.evidence.get(L"aideCounts").empty());
+        };
+        scan("rotated", L"exit-code,1,7,1700000000");
+        scan("running", L"running");
+        scan("clean", L"success,1,0,1700000000");
+        scan("conflict", L"failure,failed");
+        scan("wrapper", L"");
         auto files = run(monitor::sshArguments(h, monitor::Task::Files).back());
         assert(monitor::parse(h, monitor::Task::Files, files) && h.protection.pendingFiles.size() == 2);
         for (auto task : {monitor::Task::Files, monitor::Task::Extended}) {
@@ -260,7 +293,7 @@ esac
         assert(monitor::parse(h, monitor::Task::Packages, result));
         assert(h.packages.size() == 1 && h.packages[0].aur);
     }
-    for (auto file : {"virsh", "docker", "openssl", "findmnt", "pacman", "resolvectl", "journalctl", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "lsblk", "lscpu", "systemd-detect-virt", "systemctl"})
+    for (auto file : {"aide", "virsh", "docker", "openssl", "findmnt", "pacman", "resolvectl", "journalctl", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "lsblk", "lscpu", "systemd-detect-virt", "systemctl"})
         assert(!unlink((dir + "/" + file).c_str()));
 }
 

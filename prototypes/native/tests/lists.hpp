@@ -237,6 +237,50 @@ static void checkLists(App &app, auto render) {
     render();
     auto &host = *app.demo.get(3);
     auto assessment = [&] { return security::assess(host, app.prefs, wallNow()); };
+    // An active timer without a completed run used to count as a passed check.
+    Host integrity;
+    auto &facts = integrity.evidence.facts;
+    auto verdict = [&] {
+        auto report = security::assess(integrity, app.prefs, wallNow());
+        assert(report.find(L"aide"));
+        return *report.find(L"aide");
+    };
+    assert(!security::assess(integrity, app.prefs, wallNow()).find(L"aide"));
+    facts = {{L"aide", L"active"}, {L"timer", L"aidecheck.timer"}, {L"aideResult", L"success"}};
+    assert(verdict().status == security::Unknown);
+    facts[L"aideRun"] = L"success,1,0,0";
+    assert(verdict().status == security::Unknown);
+    facts[L"aideRun"] = L"success,1,0,1700000000";
+    assert(verdict().status == security::Passed && verdict().observation.starts_with(L"Verified"));
+    facts[L"aideDb"] = L"1700000001";
+    assert(verdict().status == security::Unknown);
+    facts[L"aideDb"] = L"1699999999";
+    assert(verdict().status == security::Passed);
+    facts.erase(L"aideDb");
+    for (int n = 1; n <= 7; ++n) {
+        facts[L"aideRun"] = L"exit-code,1," + to_wstring(n) + L",1700000000";
+        auto row = verdict();
+        assert(row.status == security::Review && row.observation.starts_with(L"Changes detected"));
+    }
+    assert(security::AideScan(integrity.evidence).counts[0] == L"Detected");
+    facts[L"aideCounts"] = L"15,4,29";
+    auto changes = verdict().observation;
+    assert(changes.find(L"15 added") != wstring::npos && changes.find(L"4 removed") != wstring::npos &&
+           changes.find(L"29 changed") != wstring::npos);
+    facts[L"aideCounts"] = L"15,4,0";
+    assert(verdict().observation.find(L"15 added") == wstring::npos);
+    for (auto value : {L"failure,resources", L"exit-code,1,17,1700000000", L"signal,2,7,1700000000", L"timeout,1,1,1700000000"}) {
+        facts[L"aideRun"] = value;
+        assert(verdict().status == security::Review && verdict().observation.starts_with(L"Check failed"));
+        assert(verdict().tint() == pink);
+    }
+    for (auto value : {L"running", L"success,0,0,1700000000", L"success,1,0", L"exit-code,1,0,1700000000"}) {
+        facts[L"aideRun"] = value;
+        assert(verdict().status == security::Unknown);
+    }
+    facts[L"aideRun"] = L"success,1,0,1700000000";
+    facts[L"aide"] = L"inactive";
+    assert(verdict().status == security::Review);
     Host startupHost;
     startupHost.units = {{L"sshd", L"loaded", L"activating", L"start"},
                          {L"worker", L"loaded", L"active", L"running"}};

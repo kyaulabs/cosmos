@@ -89,7 +89,7 @@ inline void App::reportOverlay() {
             {L"Administrator privileges", L"No elevation", 4},
             {L"Private web files", L"No certificate keys", 4},
             {L"Lost audit records", L"Service state only", 4},
-            {L"AIDE timer", L"When installed", 2},
+            {L"AIDE integrity", L"Latest check and timer", 2},
             {L"Packages and reboot", L"Cache and matching kernel", 1},
             {L"Temporary storage", L"Required mount flags", 1},
             {L"PHP-FPM users", L"Visible pool counts", 2},
@@ -196,7 +196,7 @@ inline void App::reportOverlay() {
         return;
     }
     heading(r->title);
-    tag(*this, a, 118, 111, h.online() ? labels[r->status] : L"Stale", h.online() ? colors[r->status] : muted);
+    tag(*this, a, 118, 111, h.online() ? labels[r->status] : L"Stale", h.online() ? r->tint() : muted);
     float y = 162, step = std::clamp((H - 321) / 12, 30.f, 42.f);
     auto pair = [&](wstring label, wstring value) {
         line(a, y, end, y, border);
@@ -204,10 +204,40 @@ inline void App::reportOverlay() {
         text(value.empty() ? L"—" : value, a + 132, y, w - 132, step, 13.5f, white, 500, End);
         y += step;
     };
-    pair(L"Observed", r->observation);
-    pair(L"Expected", r->expected);
-    pair(L"Evidence", r->source);
-    pair(L"Checked", age(r->stamp));
+    if (r->key == L"aide") {
+        auto &e = h.evidence;
+        AideScan integrity(e);
+        auto ago = [](Tick time) {
+            Tick current = wallNow();
+            auto days = current > time ? (current - time) / 86400000 : 0;
+            return days ? to_wstring(days) + (days == 1 ? L" day ago" : L" days ago") : age(time);
+        };
+        text(integrity.result, a + 125, 116, w - 125, 34, 17, h.online() ? r->tint() : muted, 600);
+        if (integrity.changes > 0) {
+            static constexpr const wchar_t *categories[] = {L"Added", L"Removed", L"Changed"};
+            float width = (w - 20) / 3;
+            for (int i = 0; i < 3; ++i) {
+                float left = a + i * (width + 10);
+                fill(at(left, y, width, 76), hover, 9);
+                text(categories[i], left + 12, y + 8, width - 24, 24, 13, muted, 500);
+                text(integrity.counts[i], left + 12, y + 29, width - 24, 37, 19,
+                     h.online() && (integrity.changes & (1 << i)) ? gold : body, 600);
+            }
+            y += 96;
+        }
+        pair(L"Timer", r->source);
+        pair(L"Timer state", e.get(L"aide"));
+        pair(L"Last scan", integrity.finished ? ago(integrity.finished) : L"—");
+        pair(L"Result", integrity.changes == 0 ? L"Exit 0 · No changes" : integrity.reason);
+        if (integrity.baseline && integrity.baseline <= wallNow())
+            pair(L"Baseline updated", ago(integrity.baseline));
+        pair(L"Checked", age(r->stamp));
+    } else {
+        pair(L"Observed", r->observation);
+        pair(L"Expected", r->expected);
+        pair(L"Evidence", r->source);
+        pair(L"Checked", age(r->stamp));
+    }
     if (r->item >= 0) {
         auto &m = h.evidence.items[r->item];
         pair(L"State", m.state);

@@ -48,6 +48,9 @@ inline void previews(App &app) {
     app.preview(L"preview/exchange.png");
     app.openTab(2);
     app.preview(L"preview/host-checks.png");
+    app.openFinding(L"aide");
+    app.preview(L"preview/aide.png");
+    app.close();
     app.customize();
     app.preview(L"preview/customize.png");
     app.openTab(3);

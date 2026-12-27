@@ -675,7 +675,10 @@ inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
     }
     h.evidence.items.clear();
     if (h.id == 3) {
-        h.evidence.facts.insert({{L"aide", L"active"}, {L"pools", L"2,2"}, {L"docker", L"ok"}, {L"vm", L"ok"}});
+        h.evidence.facts.insert({{L"aide", L"active"}, {L"timer", L"aidecheck.timer"},
+            {L"aideRun", L"exit-code,1,7," + to_wstring(wallNow() / 1000 - 7200)},
+            {L"aideCounts", L"12,3,24"}, {L"aideDb", to_wstring(wallNow() / 1000 - 864000)},
+            {L"pools", L"2,2"}, {L"docker", L"ok"}, {L"vm", L"ok"}});
         h.evidence.items = {
             {false, L"gateway", L"running", L"healthy", L"always", L"nginx:stable", L"nginx", L"false", L"0", L"536870912", L"no"},
             {false, L"metrics", L"running", L"healthy", L"unless-stopped", L"metrics:1.4", L"metrics", L"false", L"0", L"268435456", L"yes"},

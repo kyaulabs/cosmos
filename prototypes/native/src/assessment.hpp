@@ -9,7 +9,8 @@ struct Finding {
     Tick stamp;
     Icon symbol;
     int original = -1, item = -1;
-    bool policy = false;
+    bool policy = false, failed = false;
+    Color tint() const { return failed ? pink : colors[status]; }
 };
 struct Assessment {
     vector<Finding> rows;
@@ -36,6 +37,90 @@ inline wstring memory(const Workload &item) {
 inline Verdict verdict(bool known, bool good) {
     return !known ? Unknown : good ? Passed : Review;
 }
+struct AideScan {
+    wstring result = L"Unverified", reason = L"No completed check available", summary;
+    Tick finished = 0, baseline = 0;
+    int changes = -1;
+    bool failed = false;
+    std::array<wstring, 3> counts{};
+    explicit AideScan(const Evidence &e) {
+        auto db = e.get(L"aideDb");
+        if (monitor::digits(db) && db.size() <= 11)
+            baseline = std::stoull(db) * 1000;
+        auto raw = e.get(L"aideRun");
+        auto run = split(raw, L',');
+        if (raw == L"running")
+            reason = L"Check in progress";
+        if (run.size() == 2 && run[0] == L"failure") {
+            result = L"Check failed";
+            reason = run[1];
+            failed = true;
+        }
+        if (run.size() != 4 || join(run, L",") != raw || !monitor::digits(run[1]) ||
+            !monitor::digits(run[2]) || run[2].size() > 3 || !monitor::digits(run[3]) || run[3].size() > 11)
+            return;
+        finished = std::stoull(run[3]) * 1000;
+        if (!finished || run[1] == L"0")
+            return;
+        int code = std::stoi(run[2]);
+        if (run[1] != L"1" || code > 7 || (run[0] != L"success" && run[0] != L"exit-code")) {
+            failed = true;
+            result = L"Check failed";
+            reason = run[0] == L"exit-code" ? L"Exit " + run[2] : run[0];
+            return;
+        }
+        if (!code && run[0] != L"success")
+            return;
+        if (!code && baseline > finished) {
+            reason = L"Baseline changed since last scan";
+            return;
+        }
+        changes = code;
+        result = code ? L"Changes detected" : L"Verified";
+        reason = L"Exit " + run[2];
+        if (!code) {
+            summary = L"No changes";
+            return;
+        }
+        // The exit bits establish which categories changed, even after journal rotation.
+        auto csv = e.get(L"aideCounts");
+        auto values = split(csv, L',');
+        bool valid = values.size() == 3 && join(values, L",") == csv;
+        for (int i = 0; valid && i < 3; ++i)
+            valid = monitor::digits(values[i]) && values[i].size() <= 10 &&
+                    (std::stoull(values[i]) > 0) == bool(code & (1 << i));
+        static constexpr const wchar_t *names[] = {L"added", L"removed", L"changed"};
+        vector<wstring> items;
+        for (int i = 0; i < 3; ++i) {
+            bool present = code & (1 << i);
+            counts[i] = valid ? values[i] : present ? L"Detected" : L"None";
+            if (present)
+                items.push_back((valid ? values[i] + L" " : L"") + names[i]);
+        }
+        summary = join(items, L" · ");
+    }
+};
+
+inline Finding aideFinding(const Host &h) {
+    auto &e = h.evidence;
+    AideScan scan(e);
+    auto timer = e.get(L"aide");
+    bool stopped = timer == L"inactive" || timer == L"failed";
+    auto status = scan.failed || scan.changes > 0 || stopped ? Review :
+                  timer == L"active" && scan.changes == 0 ? Passed : Unknown;
+    auto detail = scan.summary.empty() ? scan.reason : scan.summary;
+    auto obs = scan.result + L" · " + detail;
+    if (timer != L"active")
+        obs = L"Timer " + timer + L" · " + scan.result;
+    auto note = scan.failed ? L"Inspect the service journal. The integrity check could not complete." :
+                scan.changes > 0 ? L"Compare the AIDE report with expected changes before updating the baseline." :
+                stopped ? L"Check the timer schedule. Future scans may not run." :
+                scan.changes < 0 ? L"A completed AIDE check is required to verify file integrity." :
+                L"The last completed scan found no differences from the trusted baseline.";
+    return {L"aide", L"AIDE integrity", obs, L"Active timer and a clean scan", e.get(L"timer"), note,
+            status, h.securityAttempt, Shield, -1, -1, false, scan.failed};
+}
+
 inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
     Assessment a;
     auto &p = h.policy;
@@ -101,15 +186,8 @@ inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
     for (auto &u : h.units)
         if (u.startup != Unit::Startup::Normal && (!targetIssue || u.name != service))
             startup(u.name, u.status());
-    auto timer = get(L"aide");
-    if (!timer.empty()) {
-        auto last = get(L"aideResult");
-        add({L"aide", L"AIDE timer", timer + L" · last result " + (last.empty() ? L"unavailable" : last),
-             L"Active timer and no observed failure", get(L"timer").empty() ? L"systemd timers" : get(L"timer"),
-             L"A scheduled timer alone cannot confirm a successful integrity check.",
-             verdict(timer == L"active" || timer == L"inactive" || timer == L"failed",
-                     timer == L"active" && (last.empty() || last == L"success")), h.securityAttempt, Clock});
-    }
+    if (!get(L"aide").empty())
+        add(aideFinding(h));
     bool fresh = !prefs.updatesDue(h.lastPackages, current) && h.packageNote.empty() && h.aurWarning.empty();
     add({L"packages", L"Package freshness", !h.lastPackages ? L"No successful check" :
          !h.packageNote.empty() ? L"Last check failed" : !h.aurWarning.empty() ? L"AUR unavailable" :

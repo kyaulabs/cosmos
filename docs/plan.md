@@ -89,6 +89,8 @@ Use [checkupdates from pacman-contrib](https://man.archlinux.org/man/extra/pacma
 
 Use the detected [paru](https://github.com/Morganamilo/paru) or [yay](https://github.com/Jguer/yay) helper for AUR-only queries. Allow per-server overrides or disabling the query. Deduplicate by package name and keep official updates visible when the helper fails.
 
+For installed AIDE, check the timer and the last completed integrity scan separately. Read only the added, removed and changed counts from that service invocation. Keep missing evidence unverified and suppress unavailable baseline dates. Never promote a baseline remotely.
+
 Filter SSH journal entries on the server. Limit the view to the latest 200 matching events in 24 hours. Distinguish unavailable data from an empty journal. Encrypt timestamps, categories and source IPs in the local results cache. Drop expired entries at startup and while running. Exclude the cache from server transfers.
 
 ## 5. Tray and notification design
