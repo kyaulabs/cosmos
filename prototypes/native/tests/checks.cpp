@@ -167,6 +167,50 @@ static void checkDetails() {
     assert(sshArguments(h, Task::Files).back().find(L"sudo") == wstring::npos);
 }
 
+static void checkMonitoringStatus() {
+    Host h;
+    h.watch = {L"sample"};
+    auto files = [&](const wstring &hex) {
+        assert(parseExtended(h, {L"COSMOS_EXTENDED -1 -1 1 1", L"COSMOS_PATHS=" + hex}, 1));
+        return h.protection[Protection::Pacnew];
+    };
+    assert(files(L"31330a") == 0 && !h.protection.filesPartial); // permissions only
+    assert(files(L"2f6574632f612e7061636e65770031330a") == 1 && h.protection.review(Protection::Pacnew));
+    assert(files(L"310a") == -1 && h.protection.filesPartial);
+    assert(files(L"3132340a") == -1 && h.protection.filesPartial);
+    assert(files(L"ffff") == -1);
+    assert(files(L"300a") == 0 && !h.protection.filesPartial);
+
+    auto poll = [&](wstring state, wstring sub, wstring count, wstring since, bool repeated = false) {
+        auto output = L"COSMOS_START\nLinux\n6.12\nId=sample.service\nLoadState=loaded\nActiveState=" +
+                      state + L"\nSubState=" + sub + L"\nNRestarts=" + count +
+                      L"\nInactiveExitTimestamp=" + since + L"\nCOSMOS_TIME=1000\n";
+        if (repeated)
+            output += L"COSMOS_LOOP=sample.service\n";
+        assert(parse(h, Task::Routine, {0, output, L""}));
+        assert(h.units.size() == 1);
+        return h.units.front();
+    };
+    assert(!poll(L"activating", L"start", L"80", L"@821").issue());
+    auto slow = poll(L"activating", L"start", L"80", L"@820");
+    assert(slow.issue() && !slow.good() && slow.status() == L"Stuck starting");
+    assert(h.issues() == 1 && !h.healthy());
+    assert(!poll(L"activating", L"start", L"80", L"@1001").issue());
+    assert(!poll(L"activating", L"start", L"80", L"@oops").issue());
+    assert(poll(L"active", L"running", L"80", L"@2").good());
+    assert(!poll(L"activating", L"auto-restart", L"81", L"@999").issue());
+    auto loop = poll(L"activating", L"start", L"84", L"@990");
+    assert(loop.issue() && loop.status() == L"Restart loop");
+    assert(poll(L"active", L"running", L"0", L"@990").good());
+    assert(poll(L"active", L"running", L"3", L"@990", true).issue());
+    assert(poll(L"active", L"running", L"3", L"@990").good());
+    h.lastGood -= 700000;
+    assert(poll(L"active", L"running", L"99", L"@990").good());
+    assert(poll(L"failed", L"failed", L"101", L"@990", true).status() == L"Failed");
+    auto cmd = sshArguments(h, Task::Routine).back();
+    assert(cmd.find(L"NRestarts") != wstring::npos && cmd.find(L"InactiveExitTimestamp") != wstring::npos);
+}
+
 static void checkSecuritySchedule() {
     using P = Protection;
     Host h;
@@ -415,6 +459,10 @@ int main(int argc, char **argv) {
                 puts("Read-only poll failed.");
                 return 1;
             }
+            auto &p = target.protection;
+            printf("pending %d, restricted %d, partial %d, service %ls, restart counter %s\n",
+                   p[Protection::Pacnew], p.filesRestricted, p.filesPartial, target.units.front().status().c_str(),
+                   target.units.front().restarts >= 0 ? "parsed" : "unavailable");
             for (auto key : {L"ssh", L"hostKey", L"userKey", L"sshPolicy", L"tmp", L"kernel", L"docker", L"vm"})
                 printf("%ls %s\n", key, target.evidence.get(key).empty() ? "unavailable" : "parsed");
         }
@@ -422,6 +470,7 @@ int main(int argc, char **argv) {
     }
     checkQuantum();
     checkDetails();
+    checkMonitoringStatus();
     checkSecuritySchedule();
     checkNftables();
     checkJournal();

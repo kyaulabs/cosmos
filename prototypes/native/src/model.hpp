@@ -131,10 +131,23 @@ struct Unit {
     wstring name, load, active, sub;
     enum class Completion { Standard, Loaded, Failed, Unknown };
     Completion completion = Completion::Standard;
-    wstring detail() const { return completion == Completion::Loaded ? L"exit 0" : sub; }
-    bool good() const { return load == L"loaded" && (active == L"active" || completion == Completion::Loaded); }
+    enum class Startup { Normal, Stalled, Loop };
+    Startup startup = Startup::Normal;
+    int restarts = -1;
+    wstring detail() const {
+        if (startup == Startup::Loop)
+            return L"3+ restarts in 10m";
+        if (startup == Startup::Stalled)
+            return L"Starting for 3m+";
+        return completion == Completion::Loaded ? L"exit 0" : sub;
+    }
+    bool good() const {
+        return load == L"loaded" && startup == Startup::Normal &&
+               (active == L"active" || completion == Completion::Loaded);
+    }
     bool issue() const {
-        return load == L"loaded" && (active == L"failed" || completion == Completion::Failed ||
+        return load == L"loaded" && (startup != Startup::Normal || active == L"failed" ||
+                                     completion == Completion::Failed ||
                                      (active == L"inactive" && completion == Completion::Standard));
     }
     wstring status() const {
@@ -144,6 +157,10 @@ struct Unit {
             return L"Unknown";
         if (load != L"loaded")
             return load;
+        if (startup == Startup::Loop)
+            return L"Restart loop";
+        if (startup == Startup::Stalled)
+            return L"Stuck starting";
         if (completion == Completion::Loaded)
             return L"Loaded";
         if (completion == Completion::Failed)
@@ -184,7 +201,7 @@ struct Protection {
     static constexpr Kernel missing{-1, -1, -1, -1, -1, -1, -1};
     Kernel observed = missing;
     vector<wstring> failedUnits, pendingFiles;
-    bool filesPartial = false;
+    bool filesPartial = false, filesRestricted = false;
     static constexpr size_t maxDetails = 8192;
     enum Key { Failed, Pacnew, Baseline, Armor, Audit, Synced, Logs, Loader, Count };
     std::array<int, Count> values{-1, -1, -1, -1, -1, -1, -1, -1};

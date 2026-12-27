@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.18
+
+COSMOS now flags services that stall or keep restarting. The pending configuration check reports what your SSH account could verify.
+
+- **Stuck starting** appears when a service has been activating for at least three minutes. **Restart loop** flags three or more automatic restarts in ten minutes.
+- [Services](https://github.com/kyaulabs/cosmos/blob/v0.0.18/prototypes/native/preview/services.png), Security and the tray surface startup issues. COSMOS uses recent systemd journal events or compares restart counts between polls up to ten minutes apart.
+- An empty `.pacnew` scan passes for accessible folders when permissions are the only limitation. The details explain why folders were skipped. Timeouts and other errors leave an empty scan unverified. Files found always need review.
+
+Choose **Exit COSMOS** from the tray before upgrading. Your profiles and encrypted results carry over. Select **Check now** to refresh older observations. No changes to SSH permissions are required.
+
+### 0.0.18 commits
+
+- 🐛 **Monitoring** — Distinguish restricted scans and flag unstable services ([1df292b](https://github.com/kyaulabs/cosmos/commit/1df292b851179f45c4f058a36492422768765f87)).
+
 ## 0.0.17
 
 Fixes a Windows monitoring failure that could affect every server even when SSH worked in an MSYS2 terminal.

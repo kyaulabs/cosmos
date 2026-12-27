@@ -15,6 +15,9 @@ static void checkCachedResults() {
     h.sshEvents[1].occurred = last - 19 * hour;
     h.sshEvents[2].occurred = last - 23 * hour;
     h.busy = true;
+    h.protection.filesRestricted = true;
+    h.units[0].startup = Unit::Startup::Loop;
+    h.units[0].restarts = 4;
     profile::Writer saved, inventory;
     inventory.encode({}, Fleet{}, source);
     assert(profile::observations(saved, source, last + 2 * hour));
@@ -43,7 +46,16 @@ static void checkCachedResults() {
     profile::Writer hardware;
     hardware.portable = true;
     profile::writeHardware(hardware, h.hardware);
+    assert(r.protection.filesRestricted && r.units[0].startup == Unit::Startup::Loop && r.units[0].restarts == 4);
     auto oldCache = saved.bytes;
+    oldCache.resize(oldCache.size() - sizeof(uint32_t) * (1 + 2 * h.units.size()));
+    auto hardwareVersion = profile::hardwareFormat;
+    memcpy(oldCache.data(), &hardwareVersion, sizeof(hardwareVersion));
+    Fleet prior = base;
+    assert(profile::restoreObservations(oldCache, prior, reopened));
+    auto &prev = prior.hosts.front();
+    assert(prev.hardware.cpu == h.hardware.cpu && !prev.protection.filesRestricted);
+    assert(prev.units[0].startup == Unit::Startup::Normal && prev.units[0].restarts == -1);
     oldCache.resize(oldCache.size() - hardware.bytes.size());
     auto oldVersion = profile::evidenceFormat;
     memcpy(oldCache.data(), &oldVersion, sizeof(oldVersion));
