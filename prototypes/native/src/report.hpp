@@ -336,7 +336,7 @@ inline void App::securityReport(const Host &h) {
             text(r.title, x + 46, y, obs - x - 56, rh, 14, white, 500);
             text(r.observation, obs, y, stamp - obs - 12, rh, 13.5f, body);
             text(age(r.stamp), stamp, y, status - stamp - 6, rh, 13, muted);
-            auto c = h.online() ? colors[r.status] : muted;
+            auto c = h.online() ? r.tint() : muted;
             circle(status + 4, y + rh / 2, 7, c, 0, .14f);
             circle(status + 4, y + rh / 2, 3.5f, c);
             text(h.online() ? labels[r.status] : L"Stale", status + 17, y, 102, rh, 13.5f, c, 600);
