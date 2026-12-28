@@ -107,13 +107,13 @@ shift
 exec "$@")";
     return {utf8(shellPath(p)), "-lc", p.fish ? fish : bash, "--", gpgconf, utf8(p.root)};
 }
-inline Result run(const Prefs &p, Host h, Task task, const Cancel &cancel) {
+inline Result run(const Prefs &p, Host h, Task task, const Cancel &cancel, const wstring &key = {}) {
     const Fleet empty;
     if (!validate(h, empty).empty() || !toolsReady(p))
         return {254, L"", L"Check the selected login shell, OpenSSH and connection fields."};
     // Forward the client filename as data, including any spaces and shell metacharacters.
     auto args = loginCommand(p, "/usr/bin/gpgconf");
-    for (auto &word : sshArguments(h, task))
+    for (auto &word : sshArguments(h, task, key))
         args.push_back(utf8(word));
     return execute(std::move(args), timeoutFor(task), cancel);
 }

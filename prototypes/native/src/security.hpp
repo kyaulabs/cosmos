@@ -57,6 +57,32 @@ inline wstring summary(int n) {
 #include "assessment.hpp"
 #include "report.hpp"
 
+inline void App::checkButton(const Host &h, const wstring &key, float x, float y) {
+    bool active = checkReply.valid() && profiles.current.id == jobProfile && h.id == jobHost && key == activeCheck;
+    if (!h.online() || h.busy || !queuedCheck.empty() || scanRequested) {
+        auto label = h.paused ? L"Paused" : !h.online() ? L"Offline" : active ? L"Refreshing…"
+                   : !queuedCheck.empty() ? L"Queued…" : L"Busy…";
+        text(label, x, y, 120, 32, 14, active ? purple : muted, 600, Center);
+        return;
+    }
+    action(x, y, 120, L"Refresh", Refresh, [this, id = h.id, key] {
+        auto *host = fleet().get(id);
+        if (!host || !host->online() || host->busy || scanRequested || !queuedCheck.empty())
+            return;
+        if (!live) {
+            if (key == L"packages")
+                host->lastPackages = host->packageAttempt = wallNow();
+            else
+                host->checkTimes[key] = wallNow();
+            toast(L"Demo check refreshed");
+            return;
+        }
+        queuedHost = id;
+        queuedCheck = key;
+        repaint();
+    }, 3, 32);
+}
+
 inline void App::showDetails(int id, int key) {
     selected = id;
     detailKey = key;
@@ -76,9 +102,11 @@ inline void App::securityDetails() {
     card(*this, at(x, y, width, height));
     icon(kernel ? Chip : files ? FolderIcon : Pulse, a + 13, y + 39, 24, purple);
     text(files ? L"Pending .pacnew files" : kernel ? L"Kernel baseline" : L"Failed systemd units",
-         a + 40, y + 19, 568, 38, 23, white, 600);
+         a + 40, y + 19, 502, 38, 23, white, 600);
+    auto key = P::key(detailKey);
+    checkButton(*host, key, end - 166, y + 21);
     text(host->name + L"   ·   " + (scanned ? L"On-demand search" :
-         age(detailKey == P::Failed ? host->lastGood : host->securityAttempt)) +
+         age(host->checkStamp(key, detailKey == P::Failed ? host->lastGood : host->securityAttempt))) +
          (host->online() ? L"" : L"   ·   Last known results"), a, y + 63, width - 60, 24, 14, muted);
     auto back = [this] { close(); };
     icon(Close, end - 9, y + 37, 18, body);
@@ -188,17 +216,17 @@ inline void App::securityDetails() {
             fill(at(end - 4, y + 140 + 306.f * detailScroll / index, 4, 306.f * rows / index), 0x535972, 2);
         if (items.empty())
             text(files && partial ? L"Search incomplete. No files confirmed." :
-                 missing ? L"No details available. Run Check now to refresh." :
+                 missing ? L"No details available. Select Refresh to retry." :
                  files && p.filesRestricted ? L"No .pacnew files in accessible folders." :
                  files ? L"No pending files found." : L"No failed units.",
                  a, y + 245, width - 56, 36, 16, muted, 500, Center);
         text(partial ? (files ? L"Partial results. Some folders could not be searched or the search reached a limit."
-                              : L"The unit list is incomplete. Run Check now to refresh.")
+                              : L"The unit list is incomplete. Select Refresh to retry.")
              : files && p.filesRestricted ? L"Some folders were skipped because your SSH account cannot access them."
              : files ? L"Only file paths visible to your SSH account are shown." :
                        L"Includes failed units outside your monitored services.",
              a, bottom - 88, width - 56, 22, 13, partial ? gold : muted);
-        if (files && live && host->online() && !host->paused) {
+        if (files && live && host->online() && !host->busy && queuedCheck.empty()) {
             if (scanRequested)
                 text(L"Searching local disks…", a, bottom - 55, 236, 34, 14, purple);
             else

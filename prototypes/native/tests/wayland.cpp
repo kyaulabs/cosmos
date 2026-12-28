@@ -263,6 +263,16 @@ esac
             assert(p[Protection::Logs] == 32 && p[Protection::Pacnew] == 2 && p[Protection::Baseline] == 3);
             assert(p[Protection::Armor] == 1 && p[Protection::Audit] == 1 && h.sshEvents.size() == 2);
         }
+        auto securityTime = h.securityAttempt;
+        for (auto key : {L"base0", L"base1", L"base2", L"base3", L"base4", L"base5", L"base6", L"base7",
+                         L"tmp", L"dns", L"aide", L"docker", L"vm", L"startup/sshd"}) {
+            auto reply = run(monitor::sshArguments(h, monitor::Task::Check, key).back());
+            assert(monitor::applyCheck(h, key, reply));
+            assert(h.checkTimes.at(key) && h.securityAttempt == securityTime);
+        }
+        assert(h.evidence.get(L"aideCounts") == L"5,2,8" && h.evidence.items.size() == 2);
+        assert(h.protection[Protection::Logs] == 32 && h.protection[Protection::Baseline] == 3);
+        assert(h.protection.failedUnits.size() == 2 && h.protection.pendingFiles.size() == 2);
         auto scan = [&](std::string scenario, const wstring &expected) {
             auto reply = run(monitor::sshArguments(h, monitor::Task::Extended).back(), scenario);
             assert(monitor::parse(h, monitor::Task::Extended, reply));

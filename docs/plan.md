@@ -56,10 +56,10 @@ For the design review, try one small window and one maximized window. Compare ho
 | --- | --- | --- |
 | Add or change address | 5 s connect timeout, 15 s per path | Require the SSH command marker and Linux kernel response before accepting the record. |
 | Routine security | With service checks | Collect failed units, clock sync, log space, nftables loader status and the 24-hour SSH summary. |
-| Extended security | Every 1h by default, also 3h, 6h, 12h, daily or weekly | Check pending configuration, kernel settings, AppArmor and auditd. Share one SSH session when the service poll is also due. |
+| Extended security | Daily by default, also 1h, 3h, 6h, 12h or weekly | Check pending configuration, kernel settings, AppArmor and auditd. Share one SSH session when the service poll is also due. |
 | Identity and services | Every 5 min by default, also 10, 15 or 30 min, 20 s per path | Collect kernel release, OS name and systemd properties in one session. |
 | Arch repositories and AUR | Initially and every 1, 3, 6 (default), 12, 24 or 168 hours, 60 s per path | Compare installed and available package versions. Preserve the last good snapshot on error. |
-| Manual refresh | Requested on demand | Queue a new health and package check. Skip paused hosts. |
+| Manual refresh | Requested on demand | Refresh a server’s health and packages, or refresh one row from Host checks without rescheduling other checks. Skip paused hosts. |
 
 Each check starts with the usual address. If DNS fails or the SSH connection is unreachable, times out or is refused, retry once using the optional WireGuard IP. Never switch on a host-key or login error, a canceled check, a local process timeout or a remote command failure. Record only the final result. Both paths share one server record and one alert history.
 

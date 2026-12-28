@@ -1,13 +1,18 @@
 #pragma once
 // Fixed read-only commands. Collect unit names and filenames without descriptions or file contents.
-constexpr auto routineQuery =
-    L"env LC_ALL=C timeout 3 sh -c 'set -f; "
-    L"failed=$(systemctl show -p NFailedUnits --value) || failed=-1; "
-    L"if [ x$failed != x0 ]; then systemctl list-units --failed --plain --full --no-legend --no-pager | "
-    L"while read -r unit rest; do printf COSMOS_UNIT=%s $unit; echo; done; fi; "
-    L"case $(timedatectl show -p NTPSynchronized --value) in yes) sync=1;; no) sync=0;; *) sync=-1;; esac; "
-    L"set -- $(df --output=pcent /var/log); used=${2%\\%}; "
-    L"echo COSMOS_PROTECTION ${failed:--1} $sync ${used:--1}' 2>/dev/null";
+inline wstring routineQuery(int only = Protection::Count) {
+    using P = Protection;
+    wstring script = L"env LC_ALL=C timeout 3 sh -c 'set -f; failed=-1; sync=-1; used=-1; ";
+    if (only == P::Count || only == P::Failed)
+        script += L"failed=$(systemctl show -p NFailedUnits --value) || failed=-1; "
+                  L"if [ x$failed != x0 ]; then systemctl list-units --failed --plain --full --no-legend --no-pager | "
+                  L"while read -r unit rest; do printf COSMOS_UNIT=%s $unit; echo; done; fi; ";
+    if (only == P::Count || only == P::Synced)
+        script += L"case $(timedatectl show -p NTPSynchronized --value) in yes) sync=1;; no) sync=0;; *) sync=-1;; esac; ";
+    if (only == P::Count || only == P::Logs)
+        script += L"set -- $(df --output=pcent /var/log); used=${2%\\%}; ";
+    return script + L"echo COSMOS_PROTECTION ${failed:--1} $sync ${used:--1}' 2>/dev/null";
+}
 
 // Keep filenames NUL-delimited on fd 3. Only classify find's C-locale errors
 // on stderr. Never return diagnostics or the names of inaccessible paths.
@@ -31,16 +36,25 @@ awk "/^find: .*: Permission denied$/ {denied=1; next}
 inline const auto filesQuery =
     L"env LC_ALL=C sh -c 'set -f; " + pendingQuery(true) + L"' 2>/dev/null";
 
-inline const auto extendedQuery =
-    L"env LC_ALL=C timeout 6 sh -c 'set -f; " + pendingQuery(false) +
-    L"for key in kernel.dmesg_restrict kernel.kptr_restrict fs.protected_regular fs.protected_fifos "
-    L"fs.suid_dumpable kernel.unprivileged_bpf_disabled net.ipv4.tcp_syncookies; do "
-    L"value=$(sysctl -n $key) || value=-1; echo COSMOS_SYSCTL=$key=$value; done; "
-    L"active() { case $(systemctl is-active $1.service) in active) echo 1;; "
-    L"failed|inactive) echo 0;; *) echo -1;; esac; }; "
-    L"armor=-1; case $(cat /sys/module/apparmor/parameters/enabled) in "
-    L"Y) armor=$(active apparmor);; N) armor=0;; esac; "
-    L"echo COSMOS_EXTENDED -1 -1 $armor $(active auditd)' 2>/dev/null";
+inline wstring extendedQuery(int only = Protection::Count) {
+    using P = Protection;
+    wstring script = L"env LC_ALL=C timeout 6 sh -c 'set -f; armor=-1; audit=-1; ";
+    if (only == P::Count || only == P::Pacnew)
+        script += pendingQuery(false);
+    if (only == P::Count || only == P::Baseline)
+        script += L"for key in kernel.dmesg_restrict kernel.kptr_restrict fs.protected_regular fs.protected_fifos "
+                  L"fs.suid_dumpable kernel.unprivileged_bpf_disabled net.ipv4.tcp_syncookies; do "
+                  L"value=$(sysctl -n $key) || value=-1; echo COSMOS_SYSCTL=$key=$value; done; ";
+    if (only == P::Count || only == P::Armor || only == P::Audit)
+        script += L"active() { case $(systemctl is-active $1.service) in active) echo 1;; "
+                  L"failed|inactive) echo 0;; *) echo -1;; esac; }; ";
+    if (only == P::Count || only == P::Armor)
+        script += L"case $(cat /sys/module/apparmor/parameters/enabled) in "
+                  L"Y) armor=$(active apparmor);; N) armor=0;; esac; ";
+    if (only == P::Count || only == P::Audit)
+        script += L"audit=$(active auditd); ";
+    return script + L"echo COSMOS_EXTENDED -1 -1 $armor $audit' 2>/dev/null";
+}
 
 // Clear only the requested fields. A missing or malformed reply must not
 // turn a previous success into a new passing result.

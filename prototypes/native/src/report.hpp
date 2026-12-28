@@ -291,7 +291,7 @@ inline void App::securityReport(const Host &h) {
         std::array<int, 5> total{};
         auto term = lower(inputs[0].value);
         for (auto &r : data.rows) {
-            if (reportTab == 2 && (r.item >= 0 || r.key == L"ssh" || r.key == L"tls"))
+            if (reportTab == 2 && !r.hostCheck())
                 continue;
             ++total[All];
             ++total[r.status];
