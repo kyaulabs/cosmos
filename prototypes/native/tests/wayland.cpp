@@ -450,7 +450,9 @@ static void checkBus() {
         SD_BUS_VTABLE_START(0),
         SD_BUS_METHOD("Notify", "susssasa{sv}i", "u",
                       [](sd_bus_message *m, void *p, sd_bus_error *) {
-                          const char *icon = nullptr, *hint = nullptr, *entry = nullptr;
+                          const char *icon = nullptr;
+                          const char *hint = nullptr;
+                          const char *entry = nullptr;
                           assert(sd_bus_message_skip(m, "su") > 0);
                           assert(sd_bus_message_read(m, "s", &icon) > 0 && !strcmp(icon, desktop::appId));
                           assert(sd_bus_message_skip(m, "ssas") > 0);
