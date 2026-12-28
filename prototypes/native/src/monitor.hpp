@@ -43,7 +43,7 @@ using Cancel = std::shared_ptr<std::atomic_bool>;
 constexpr auto journalQuery =
     L"env LC_ALL=C sh -c 'if journalctl --system -qn 1 --no-pager 2>/dev/null | grep -q .; then "
     L"echo COSMOS_JOURNAL; timeout 5 journalctl --system -q --since=-24h --utc --no-hostname "
-    L"--no-pager -n 201 -o short-iso -u sshd.service -u sshd@\\*.service -g $1 2>&1; "
+    L"--no-pager -n 201 -o short-iso -u sshd.service -u ssh.service -u sshd@\\*.service -u ssh@\\*.service -g $1 2>&1; "
     L"echo COSMOS_JOURNAL_END=$?; fi' sh "
     L"'^(Failed.(password|publickey|keyboard-interactive|none|hostbased)|Invalid.user.|"
     L"error:.maximum.authentication.attempts.exceeded)' | "
@@ -56,13 +56,21 @@ constexpr auto journalQuery =
 #include "evidence.hpp"
 #include "hardware.hpp"
 
-inline wstring unitQuery(const vector<wstring> &names) {
+inline wstring unitQuery(vector<wstring> names, bool debian = false) {
+    // Debian's sshd.service alias can be absent when ssh.service is disabled.
+    if (debian && std::erase(names, L"sshd") && std::find(names.begin(), names.end(), L"ssh") == names.end())
+        names.push_back(L"ssh");
     wstring cmd = L"env LC_ALL=C systemctl show --timestamp=unix --no-pager -p Id -p LoadState -p ActiveState -p SubState"
                   L" -p NRestarts -p InactiveExitTimestamp"
                   L" -p Type -p RemainAfterExit -p Result -p ExecMainCode -p ExecMainStatus"
                   L" -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic";
     for (auto &name : names)
         cmd += L" " + name + L".service";
+    // systemd can print service-specific fields before Id. Keep each record together
+    // and emit its identity first, before whitespace is removed by the line parser.
+    cmd += LR"SH( | awk 'BEGIN {RS=""; FS="\n"} {for(i=1;i<=NF;i++) if($i~/^Id=/) {
+        print $i; for(j=1;j<=NF;j++) if(i!=j) print $j; break
+    }}')SH";
     // PID 1's restart events cover a loop even on the first poll. Return unit names only.
     cmd += L"; date +COSMOS_TIME=%s; env LC_ALL=C timeout 3 journalctl -q -b --system --no-pager"
            L" --since=-10min -n 4096 -o cat --output-fields=UNIT _PID=1"
@@ -101,7 +109,7 @@ inline wstring singleQuery(const Host &h, const wstring &key) {
     if (i < P::Count)
         return i == P::Failed || i >= P::Synced ? routineQuery(i) : extendedQuery(i);
     if (auto name = startupName(h, key); !name.empty())
-        return unitQuery({name});
+        return unitQuery({name}, h.debian());
     if (key == L"docker" || key == L"vm")
         return L"true" + query(key == L"docker" ? dockerScript : vmScript, 10);
     auto q = policyQuery(h.policy, key);
@@ -137,18 +145,37 @@ inline vector<wstring> sshArguments(const Host &h, Task task, const wstring &key
     } else if (task == Task::Extended) {
         cmd += extendedQuery();
     } else if (task == Task::Packages) {
+        // Select on the server even when the first poll has not supplied a display name.
+        // APT simulates upgrades with the existing indexes. New dependencies have no
+        // bracketed installed version and are not updates to an installed package.
+        cmd += L"env LC_ALL=C sh -c 'if " + wstring(debianCheck) + LR"SH(; then
+    echo COSMOS_APT
+    indexes=$(apt-get indextargets --format "\$(FILENAME)" "Created-By: Packages") || exit 1
+    [ -n "$indexes" ] || exit 1
+    set -f
+    for index in $indexes; do
+        [ -r "$index" ] && [ -s "$index" ] || exit 1
+    done
+    updates=$(apt-get --simulate --no-download --with-new-pkgs upgrade) || exit 1
+    printf "%s\n" "$updates" | awk '\''$1=="Inst" && $3 !~ /^\(/ {
+        if ($3 !~ /^\[.+\]$/ || $4 !~ /^\(.+/) exit 1
+        sub(/\)$/, "", $4)
+        print $2,substr($3,2,length($3)-2),"->",substr($4,2)
+    }'\''
+    exit $?
+fi
+)SH";
         // checkupdates refreshes a separate pacman database. Exit 2 means no repository upgrades.
         // The separator lets a failing helper leave the official results intact.
         auto helper = h.helper();
         if (helper.empty())
-            cmd += L"env LC_ALL=C checkupdates --nocolor";
+            cmd += L"checkupdates --nocolor'";
         else {
-            cmd += L"env LC_ALL=C sh -c 'checkupdates --nocolor || { rc=$?; [ $rc = 2 ] || exit $rc; }; "
-                   L"echo COSMOS_AUR; ";
+            cmd += L"checkupdates --nocolor || { rc=$?; [ $rc = 2 ] || exit $rc; }; echo COSMOS_AUR; ";
             cmd += helper == L"paru" ? L"paru -Qua --color never'" : L"yay -Qua --color never'";
         }
     } else {
-        cmd += L"uname -s; uname -r; grep ^PRETTY_NAME= /etc/os-release";
+        cmd += L"uname -s; uname -r; grep -E '^(ID|PRETTY_NAME)=' /etc/os-release";
         cmd += L"; sh -c 'if command -v paru >/dev/null; then echo COSMOS_HELPER=paru; "
                L"elif command -v yay >/dev/null; then echo COSMOS_HELPER=yay; "
                L"else echo COSMOS_HELPER=none; fi'";
@@ -160,7 +187,7 @@ inline vector<wstring> sshArguments(const Host &h, Task task, const wstring &key
             if (target.size() <= 80 && token(target, L"._-@") &&
                 std::find(names.begin(), names.end(), target) == names.end())
                 names.push_back(target);
-            cmd += L"; " + unitQuery(names) + L"; ";
+            cmd += L"; " + unitQuery(names, h.debian()) + L"; ";
             cmd += routineQuery();
             cmd += query(hardwareScript, 4);
             if (task == Task::Poll) {
@@ -439,6 +466,14 @@ inline std::map<wstring, Unit> readUnits(const Host &h, const vector<wstring> &l
         if (u->name == L"nftables")
             nftables[key] = v;
     }
+    // Keep the saved watch name while using systemd's canonical state and restart events.
+    if (h.debian() && byName.contains(L"ssh")) {
+        byName[L"sshd"] = byName.at(L"ssh");
+        byName[L"sshd"].name = L"sshd";
+        starting[L"sshd"] = starting[L"ssh"];
+        if (loops.contains(L"ssh"))
+            loops.insert(L"sshd");
+    }
     for (auto &[name, unit] : byName) {
         if (unit.load != L"loaded" || (unit.active != L"active" && unit.active != L"activating"))
             continue;
@@ -446,7 +481,7 @@ inline std::map<wstring, Unit> readUnits(const Host &h, const vector<wstring> &l
         bool repeated = loops.contains(name);
         if (previous && current >= previous && current - previous <= 600000 && unit.restarts >= 3)
             for (auto &old : h.units)
-                if (old.name == name && old.restarts >= 0 && unit.restarts - old.restarts >= 3)
+                if (h.sameUnit(old.name, name) && old.restarts >= 0 && unit.restarts - old.restarts >= 3)
                     repeated = true;
         auto since = starting[name];
         if (repeated)
@@ -495,10 +530,19 @@ inline bool parse(Host &h, Task task, const Result &r) {
     }
     if (task == Task::Packages) {
         h.packageAttempt = wallNow();
-        auto divider = std::find(lines.begin(), lines.end(), L"COSMOS_AUR");
+        // APT reports both empty and nonempty successful simulations with exit 0.
+        bool apt = !lines.empty() && lines.front() == L"COSMOS_APT";
+        if (apt) {
+            if (!ready || r.code != 0) {
+                h.packageNote = L"APT check unavailable. Check the server's package indexes.";
+                return false;
+            }
+            lines.erase(lines.begin());
+        }
+        auto divider = apt ? lines.end() : std::find(lines.begin(), lines.end(), L"COSMOS_AUR");
         bool combined = divider != lines.end();
         if (!ready || r.code == 255 || r.code == 254 ||
-            (!combined && (!h.helper().empty() || (r.code != 0 && r.code != 2)))) {
+            (!apt && !combined && (!h.helper().empty() || (r.code != 0 && r.code != 2)))) {
             h.packageNote = r.code == 127 ? L"Install pacman-contrib for checkupdates."
                                           : L"Package check unavailable. Retry later.";
             return false;
@@ -515,7 +559,7 @@ inline bool parse(Host &h, Task task, const Result &r) {
             }
             return true;
         };
-        if (!append(lines.begin(), divider, false) || (!combined && (found.empty() != (r.code == 2)))) {
+        if (!append(lines.begin(), divider, false) || (!apt && !combined && (found.empty() != (r.code == 2)))) {
             h.packageNote = L"Unexpected package output.";
             return false;
         }
@@ -550,11 +594,14 @@ inline bool parse(Host &h, Task task, const Result &r) {
     h.sample();
     h.os = L"Linux";
     h.kernel = lines[1];
+    bool isDebian = false;
     for (auto &l : lines) {
         auto pos = l.find(L'=');
         if (pos == wstring::npos)
             continue;
         auto key = l.substr(0, pos), v = l.substr(pos + 1);
+        if (key == L"ID")
+            isDebian = v == L"debian" || v == L"\"debian\"" || v == L"'debian'";
         if (key == L"COSMOS_HELPER")
             h.detectedHelper = v == L"paru" || v == L"yay" ? v : L"";
         if (key == L"PRETTY_NAME") {
@@ -563,6 +610,10 @@ inline bool parse(Host &h, Task task, const Result &r) {
             h.os = v;
         }
     }
+    if (isDebian && !h.debian())
+        h.os = L"Debian";
+    if (h.debian())
+        h.detectedHelper.clear();
     if (task == Task::Poll || task == Task::Routine) {
         session(h.evidence, r.error);
         readEvidence(h, lines, true, task == Task::Poll);

@@ -26,6 +26,17 @@ fi
 
 export XDG_RUNTIME_DIR
 XDG_RUNTIME_DIR=$(mktemp -d)
+
+if [[ ${1-} == gnome ]]; then
+  # A separate bus keeps this GNOME session free of any Plasma tray watcher.
+  export XDG_CURRENT_DESKTOP=GNOME XDG_SESSION_TYPE=wayland
+  export GSETTINGS_BACKEND=memory LIBGL_ALWAYS_SOFTWARE=1
+  timeout --kill-after=5 60 mutter --headless --wayland --no-x11 --virtual-monitor 1440x920 \
+    -- /tmp/cosmos --smoke-gnome | tee "$XDG_RUNTIME_DIR/gnome.log"
+  grep -Fxq 'GNOME Wayland frame delivery, tray fallback and window controls passed.' "$XDG_RUNTIME_DIR/gnome.log"
+  exit 0
+fi
+
 # Use Weston for the frame clock. A virtual KWin output may never tick in a GPU-less container.
 weston --backend=headless --shell=kiosk --renderer=pixman --width=1440 --height=920 \
   --socket=wayland-weston --no-config &

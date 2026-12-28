@@ -160,7 +160,10 @@ int main(int argc, char **argv) {
         c.lpfnWndProc = windowProc;
         c.hInstance = GetModuleHandleW(nullptr);
         c.lpszClassName = L"CosmosTests";
-        assert(RegisterClassW(&c));
+        const auto windowClass = RegisterClassW(&c);
+        if (!windowClass)
+            fprintf(stderr, "Cannot register COSMOS test window (Win32 error %lu)\n", GetLastError());
+        assert(windowClass);
         auto hwnd = CreateWindowExW(0, c.lpszClassName, L"Test", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, 0,
                                     0, 1440, 920, nullptr, nullptr, c.hInstance, &app);
         assert(hwnd);
@@ -266,8 +269,14 @@ int main(int argc, char **argv) {
         assert(app.page == Preferences);
         click(app.W - 226, 78);
         assert(app.overlay == TrayOptions);
-        for (auto &icon : app.trayImages)
+        for (auto &icon : app.trayImages) {
+            if (!icon)
+                fprintf(stderr, "Missing tray preview %td (Win32 error %lu, GDI %lu, USER %lu)\n",
+                        std::addressof(icon) - std::addressof(app.trayImages[0]), GetLastError(),
+                        GetGuiResources(GetCurrentProcess(), GR_GDIOBJECTS),
+                        GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS));
             assert(icon);
+        }
         click(app.W / 2 + 235, app.H / 2 + 70);
         assert(!app.tray.enabled);
         {
@@ -390,6 +399,8 @@ int main(int argc, char **argv) {
         for (int size : {16, 20, 24, 32, 48})
             for (auto state : {Badge::Clear, Badge::Attention, Badge::Offline}) {
                 auto icon = Tray::makeIcon(state, size);
+                if (!icon)
+                    fprintf(stderr, "Cannot create %d px tray icon (Win32 error %lu)\n", size, GetLastError());
                 assert(icon);
                 ICONINFO info = {};
                 assert(GetIconInfo(icon, &info));

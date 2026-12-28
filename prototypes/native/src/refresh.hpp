@@ -28,11 +28,18 @@ inline bool applyCheck(Host &h, const wstring &key, const Result &result) {
         if (i == P::Loader) {
             p.values[i] = unit.good() ? 1 : unit.issue() ? 0 : -1;
         } else {
-            if (name == (h.policy.service.empty() ? L"sshd" : h.policy.service))
-                startupEvidence(h, unit);
+            auto target = h.policy.service.empty() ? L"sshd" : h.policy.service;
+            if (h.sameUnit(name, target)) {
+                auto selected = unit;
+                selected.name = target;
+                startupEvidence(h, selected);
+            }
             for (auto &old : h.units)
-                if (old.name == name)
+                if (h.sameUnit(old.name, name)) {
+                    auto label = old.name;
                     old = unit;
+                    old.name = label;
+                }
         }
     } else if (i < P::Count) {
         auto &fresh = sample.protection;
@@ -83,7 +90,7 @@ inline bool applyCheck(Host &h, const wstring &key, const Result &result) {
         } else if (key == L"reboot") {
             if (fresh.get(L"runningKernel").empty())
                 return false;
-            keys = {L"kernel", L"runningKernel"};
+            keys = {L"kernel", L"runningKernel", L"rebootRequired"};
         } else if (key == L"unit" || key == L"aa") {
             auto service = h.policy.service.empty() ? L"sshd" : h.policy.service;
             if (fresh.get(L"service") != service)

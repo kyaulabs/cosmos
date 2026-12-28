@@ -1,6 +1,6 @@
 # COSMOS on Linux
 
-Choose a [prerelease](https://github.com/kyaulabs/cosmos/releases) for your x86-64 Plasma Wayland desktop and download its matching `.sha256` file. Run **one** pair of commands in the download folder. Replace the version for later releases.
+Choose a [prerelease](https://github.com/kyaulabs/cosmos/releases) for your x86-64 desktop running KDE Plasma or GNOME on Wayland and download its matching `.sha256` file. Run **one** pair of commands in the download folder. Replace the version for later releases.
 
 ```fish
 # Arch Linux
@@ -20,21 +20,23 @@ sha256sum -c cosmos-0.0.8-1.fc44.x86_64.rpm.sha256
 sudo dnf install ./cosmos-0.0.8-1.fc44.x86_64.rpm
 ```
 
-Install only after the checksum passes. If you registered a previous portable build, run `./cosmos --remove-desktop` from its folder before switching. Packages install the launcher, icon and executable together. Open COSMOS from Plasma as your regular user. Monitored servers still run Arch Linux.
+Install only after the checksum passes. If you registered a previous portable build, run `./cosmos --remove-desktop` from its folder before switching. Packages install the launcher, icon and executable together. Open COSMOS from the application launcher as your regular user. The same Linux executable monitors Arch Linux and Debian servers.
 
 ![COSMOS overview on Wayland with example servers](../prototypes/native/preview/wayland/overview.png)
 
-For a standalone build only, to show the COSMOS icon on the executable in Dolphin, move the file to its permanent location and choose **[Settings](../prototypes/native/preview/wayland/settings.png) → Install icon**. This also adds COSMOS to the Plasma application menu. Refresh Dolphin if it already has the folder open.
+For a standalone build only, to show the COSMOS icon on the executable in Dolphin, move the file to its permanent location and choose **[Settings](../prototypes/native/preview/wayland/settings.png) → Install icon**. This also adds COSMOS to the application menu. Refresh Dolphin if it already has the folder open.
 
 The same action is available as `./cosmos --install-desktop`. It uses `update-mime-database` from `shared-mime-info` to register only binaries with the COSMOS ELF marker. The launcher, icon and file type live under `$XDG_DATA_HOME` or `~/.local/share`. Run it again after moving the executable to update the launcher. Use `./cosmos --remove-desktop` to remove the integration and keep your profile.
 
 In **Settings**, set **SSH executable** to the absolute path of an OpenSSH-compatible client. The default is `/bin/ssh`. Choose fish or bash, select **Check tools**, then **Save settings**. Checking verifies the files are executable. Turn off **Demo mode** under **Monitoring**. COSMOS checks authentication when you [add a server](../prototypes/native/README.md#monitor-a-real-machine). Leave the user and port empty to use the SSH alias defaults. Verify unfamiliar host keys independently. A hardware key may require a touch for each check.
 
-COSMOS respects the SSH agent chosen by your login shell and the `IdentityAgent` setting in OpenSSH. When the shell leaves `SSH_AUTH_SOCK` unset, COSMOS asks `gpgconf` for an existing GnuPG SSH socket. This lets a Plasma launch use a YubiKey even when only an interactive terminal sets up the agent. COSMOS never starts an agent or saves the socket path.
+COSMOS respects the SSH agent chosen by your login shell and the `IdentityAgent` setting in OpenSSH. When the shell leaves `SSH_AUTH_SOCK` unset, COSMOS asks `gpgconf` for an existing GnuPG SSH socket. This lets a desktop launch use a YubiKey even when only an interactive terminal sets up the agent. COSMOS never starts an agent or saves the socket path.
 
-Plasma registers the COSMOS icon through its StatusNotifierWatcher. Hover over it for the [status card](../prototypes/native/preview/wayland/tray-card.png). COSMOS renders the image in memory and embeds it in the tooltip for Plasma 6. Plasma controls the frame, padding and placement. Other desktop sessions receive a text summary.
+**GNOME** can run COSMOS without extensions. Minimize to keep monitoring. Closing the window quits COSMOS. For a tray icon and menu, enable [AppIndicator support](https://extensions.gnome.org/extension/615/appindicator-support/). If the tray disappears, COSMOS restores a hidden window. Launching COSMOS again brings back the existing window.
 
-A red dot means a server is unreachable. Yellow means a check needs attention. Click the tray icon to show or hide the window. Right-click for controls, including Exit. The [WireGuard group](../prototypes/native/preview/wayland/wireguard.png) shows servers with a second address. The tray menu supplies a COSMOS icon, a separator under **Open COSMOS** and a disabled state for **Check now** when no check can start. Plasma controls menu styling and banner delivery. A virtual compositor test covers window presentation. Check tray visibility, notifications and fractional scaling on your own desktop.
+**Plasma** registers the COSMOS icon through its StatusNotifierWatcher. Hover over it for the [status card](../prototypes/native/preview/wayland/tray-card.png). COSMOS renders the image in memory and embeds it in the tooltip for Plasma 6. Plasma controls the frame, padding and placement. Other desktop sessions receive a text summary.
+
+A red dot means a server is unreachable. Yellow means a check needs attention. Click the tray icon to show or hide the window. Right-click for controls, including Exit. The [WireGuard group](../prototypes/native/preview/wayland/wireguard.png) shows servers with a second address. The tray menu supplies a COSMOS icon, a separator under **Open COSMOS** and a disabled state for **Check now** when no check can start. The desktop controls menu styling and banner delivery. CI tests Wayland presentation on Weston, KWin and Mutter. Check tray visibility, notifications and fractional scaling on your own desktop.
 
 ## Local profile
 
@@ -62,6 +64,6 @@ make preview
 
 For an optional live check, run `./build/wayland/checks <trusted-ssh-alias>` in fish, replacing the placeholder with your own trusted alias. The check verifies a Linux response without loading a COSMOS profile or printing server details.
 
-The single executable is `dist/cosmos`. It links the system OpenSSL 3 library for encrypted [server transfers](../prototypes/native/README.md#transfer-servers). The tests use synthetic data and a private D-Bus session. The preview command writes sample PNGs under `build/wayland/preview` without opening a display. Run `--smoke` in Wayland to check frame delivery before and after hiding and restoring a temporary window. Both modes skip the user profile and live SSH.
+The single executable is `dist/cosmos`. It links the system OpenSSL 3 library for encrypted [server transfers](../prototypes/native/README.md#transfer-servers). The tests use synthetic data and a private D-Bus session. The preview command writes sample PNGs under `build/wayland/preview` without opening a display. Run `--smoke` in Wayland to check frame delivery before and after hiding and restoring a temporary window. Run `--smoke-gnome` in a GNOME session without a tray to test minimize and close. Preview and smoke tests skip the user profile and live SSH.
 
 The [Wayland code](../prototypes/native/src/wayland/) handles xdg-shell, shared memory buffers, display scaling, keyboard and pointer input, the tray, local files and child processes. The two builds share the C++ views, icons, state, validation, profile serialization, SSH arguments, service and package parsing, scheduling and alert rules. The Linux application links directly to native libraries and needs no Qt or GTK application framework. In any text field, **Ctrl+Left** and **Ctrl+Right** move by word. Hold **Shift** with either shortcut to extend or shrink the selection. Punctuation separates components in hostnames and paths. Full input method support remains open.

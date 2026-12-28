@@ -122,6 +122,13 @@ struct Tray {
     static HICON makeIcon(Badge badge, int size) {
         auto base = HICON(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, size, size,
                                      LR_DEFAULTCOLOR));
+        // If the sized load fails, copy from the shared application icon. Only
+        // the private copy is owned and destroyed by the tray.
+        if (!base) {
+            auto shared = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
+            if (shared)
+                base = HICON(CopyImage(shared, IMAGE_ICON, size, size, LR_COPYFROMRESOURCE));
+        }
         if (!base || badge == Badge::Clear)
             return base;
         BITMAPINFO info = {};

@@ -2,7 +2,7 @@
 pkgname=cosmos
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc='Desktop monitor for Arch Linux servers over SSH'
+pkgdesc='Desktop monitor for Arch Linux and Debian servers over SSH'
 arch=(x86_64)
 url='https://github.com/kyaulabs/cosmos'
 license=(AGPL-3.0-only LicenseRef-Neo-Sans-Pro LicenseRef-Operator-Mono)

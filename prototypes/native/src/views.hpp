@@ -27,6 +27,11 @@ inline vector<IconLabel> inspectorGroups(const Fleet &fleet, const Host &host) {
 inline IconLabel osLabel(const wstring &os) {
     if (os == L"Arch Linux")
         return {Arch, 0x42b6ed, os};
+    if (os == L"Debian" || os.starts_with(L"Debian ")) {
+        auto version = os.find_first_of(L"0123456789");
+        return {Debian, 0xff507d, version == os.npos ? L"Debian" :
+                L"Debian " + os.substr(version, os.find_first_not_of(L"0123456789.", version) - version)};
+    }
     return {None, 0, os.empty() ? L"—" : os};
 }
 
