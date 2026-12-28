@@ -85,7 +85,7 @@ inline wstring query(const wstring &script, int seconds, const wstring &args = {
            L"' sh " + args + L" 2>/dev/null; true";
 }
 
-constexpr auto inventoryScript = LR"SH(
+constexpr auto dockerScript = LR"SH(
 set -f
 if command -v docker >/dev/null; then
     docker_local() { docker --host unix:///var/run/docker.sock "$@"; }
@@ -101,6 +101,9 @@ if command -v docker >/dev/null; then
 else
     echo COSMOS_FACT=docker=absent
 fi
+)SH";
+constexpr auto vmScript = LR"SH(
+set -f
 if command -v virsh >/dev/null; then
     v() { virsh --readonly --connect qemu:///system "$@"; }
     ids=$(v list --all --uuid) || exit
@@ -120,33 +123,44 @@ else
     echo COSMOS_FACT=vm=absent
 fi
 )SH";
+inline const wstring inventoryScript = wstring(dockerScript) + vmScript;
 
-constexpr auto policyScript = LR"SH(
+// Scheduled and individual checks share each command. A manual refresh sends only its own section.
+constexpr auto policyHeader = LR"SH(
 set -f
 fact() { printf 'COSMOS_FACT=%s=%s\n' "$1" "$2"; }
+)SH";
+constexpr auto tmpScript = LR"SH(
 if flags=$(findmnt -no OPTIONS -T /tmp); then
     flags=$(printf '%s\n' "$flags" | tr ',' '\n' | grep -Ex 'nodev|nosuid|noexec' | sort | paste -sd, -)
     fact tmp "${flags:-none}"
 fi
-if [ -n "$1" ]; then
-    fact service "$1"
-    unit="$1.service"
-    if [ "$(systemctl show "$unit" -p LoadState --value)" = loaded ]; then
-        private=$(systemctl show "$unit" -p PrivateTmp --value)
-        system=$(systemctl show "$unit" -p ProtectSystem --value)
-        fact unit "$private,$system"
-        pid=$(systemctl show "$unit" -p MainPID --value)
-        if [ "$pid" -gt 0 ]; then
-            awk '/\(enforce\)$/{print "COSMOS_FACT=aa=enforce"} /\(complain\)$/{print "COSMOS_FACT=aa=complain"} /^unconfined$/{print "COSMOS_FACT=aa=unconfined"}' "/proc/$pid/attr/apparmor/current"
-        fi
+)SH";
+constexpr auto serviceHeader = LR"SH(
+fact service "$1"
+unit="$1.service"
+if [ "$(systemctl show "$unit" -p LoadState --value)" = loaded ]; then
+)SH";
+constexpr auto isolationScript = LR"SH(
+    private=$(systemctl show "$unit" -p PrivateTmp --value)
+    system=$(systemctl show "$unit" -p ProtectSystem --value)
+    fact unit "$private,$system"
+)SH";
+constexpr auto coverageScript = LR"SH(
+    pid=$(systemctl show "$unit" -p MainPID --value)
+    if [ "$pid" -gt 0 ]; then
+        awk '/\(enforce\)$/{print "COSMOS_FACT=aa=enforce"} /\(complain\)$/{print "COSMOS_FACT=aa=complain"} /^unconfined$/{print "COSMOS_FACT=aa=unconfined"}' "/proc/$pid/attr/apparmor/current"
     fi
-fi
+)SH";
+constexpr auto dnsScript = LR"SH(
 if [ -s /etc/resolv.conf ]; then
     fact dns default
     if dns=$(resolvectl dnsovertls); then
         printf '%s\n' "$dns" | awk '/^Link /{n++; if ($NF!="yes") bad++} END{if(n) print "COSMOS_FACT=links=" (bad?"mixed":"strict")}'
     fi
 fi
+)SH";
+constexpr auto aideScript = LR"SH(
 if command -v aide >/dev/null || pacman -Q aide >/dev/null; then
     fact aide unknown
     timer=
@@ -206,11 +220,17 @@ if command -v aide >/dev/null || pacman -Q aide >/dev/null; then
 else
     fact aide absent
 fi
+)SH";
+constexpr auto poolsScript = LR"SH(
 if command -v php-fpm >/dev/null; then
     fact pools unknown
     ps -C php-fpm -o uid=,args= | awk '$2=="php-fpm:" && $3=="pool" && NF==4 {p[$4]=1;u[$1]=1}
       END{if(length(p)) print "COSMOS_FACT=pools=" length(p) "," length(u)}'
+else
+    fact pools absent
 fi
+)SH";
+constexpr auto rebootScript = LR"SH(
 release=$(uname -r)
 case "$release" in
     *-lts) pkg=linux-lts;; *-zen) pkg=linux-zen;; *-hardened) pkg=linux-hardened;;
@@ -221,15 +241,11 @@ if [ -n "$pkg" ]; then
 fi
 )SH";
 
-inline wstring policyQuery(const SecurityPolicy &p) {
-    wstring script = policyScript;
-    if (p.boot)
-        script += LR"SH(
+constexpr auto bootScript = LR"SH(
 od -An -tu1 -j4 -N1 /sys/firmware/efi/efivars/SecureBoot-8be4df61-93ca-11d2-aa0d-00e098032b8c |
     awk 'NF==1 {print "COSMOS_FACT=boot=" $1}'
 )SH";
-    if (p.disk)
-        script += LR"SH(
+constexpr auto diskScript = LR"SH(
 root=$(findmnt -nro SOURCE -T / | cut -d '[' -f 1)
 case "$root" in /dev/*)
     if types=$(lsblk -srno TYPE "$root"); then
@@ -237,11 +253,43 @@ case "$root" in /dev/*)
     fi;;
 esac
 )SH";
-    wstring name, port;
-    auto service = p.service.empty() ? L"sshd" : p.service;
-    if (!token(service, L"._-@") || service.size() > 80)
+
+inline wstring policyQuery(const SecurityPolicy &p, const wstring &only = {}) {
+    auto wants = [&](const wchar_t *key) { return only.empty() || only == key; };
+    wstring script, service;
+    if (wants(L"tmp"))
+        script += tmpScript;
+    if (wants(L"unit") || wants(L"aa")) {
+        service = p.service.empty() ? L"sshd" : p.service;
+        if (!token(service, L"._-@") || service.size() > 80)
+            return {};
+        script += serviceHeader;
+        if (wants(L"unit"))
+            script += isolationScript;
+        if (wants(L"aa"))
+            script += coverageScript;
+        script += L"fi\n";
+    }
+    if (wants(L"dns"))
+        script += dnsScript;
+    if (wants(L"aide"))
+        script += aideScript;
+    if (wants(L"pools"))
+        script += poolsScript;
+    if (wants(L"reboot")) {
+        script += rebootScript;
+        if (!only.empty())
+            script += L"fact runningKernel \"$release\"\n";
+    }
+    if (p.boot && wants(L"boot"))
+        script += bootScript;
+    if (p.disk && wants(L"disk"))
+        script += diskScript;
+    if (script.empty())
         return {};
-    if (!httpsOrigin(p.endpoint, name, port))
+    script.insert(0, policyHeader);
+    wstring name, port;
+    if (!only.empty() || !httpsOrigin(p.endpoint, name, port))
         return query(script, 10, service);
     // Explicit origin only. Check the certificate and SNI on a new connection
     // from the monitored host. No HTTP request or response body is needed.
@@ -271,7 +319,7 @@ inline void readEvidence(Host &h, const vector<wstring> &lines, bool routine, bo
     }
     static constexpr const wchar_t *extendedKeys[] = {
         L"tmp", L"aa", L"unit", L"service", L"dns", L"links", L"aide", L"timer", L"aideRun", L"aideCounts",
-        L"aideDb", L"pools", L"kernel", L"boot", L"disk", L"tls", L"tlsOffer"};
+        L"aideDb", L"pools", L"kernel", L"runningKernel", L"boot", L"disk", L"tls", L"tlsOffer"};
     if (extended) {
         bool hadAide = e.facts.contains(L"aide");
         for (auto k : extendedKeys)
@@ -296,8 +344,8 @@ inline void readEvidence(Host &h, const vector<wstring> &lines, bool routine, bo
             bool inventory = f[1] == L"docker" || f[1] == L"vm";
             if (inventory && routine && (f[2] == L"absent" || f[2] == L"ok"))
                 e.facts[f[1]] = f[2];
-            if (extended && f[1] == L"aide" && f[2] == L"absent")
-                e.facts.erase(L"aide");
+            if (extended && (f[1] == L"aide" || f[1] == L"pools") && f[2] == L"absent")
+                e.facts.erase(f[1]);
             else if (extended)
                 for (auto k : extendedKeys)
                     if (f[1] == k)

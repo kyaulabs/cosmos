@@ -224,12 +224,25 @@ static void checkLists(App &app, auto render) {
     render();
     click(x, app.H < 800 ? 356.f : 410.f);
     assert(app.overlay == SecurityDetails && app.detailKey == Protection::Failed);
+    auto &sample = *app.demo.get(3);
+    sample.lastGood = sample.securityAttempt = wallNow() - 60000;
+    auto last = sample.lastGood, extended = sample.securityAttempt;
+    auto stamp = [&](const wchar_t *key) {
+        return security::assess(sample, app.prefs, wallNow()).find(key)->stamp;
+    };
+    click(app.W / 2 + 253, app.H / 2 - 231);
+    assert(stamp(L"base0") > last && stamp(L"base5") == last && sample.lastGood == last);
     click(app.W / 2 + 310, app.H / 2 + 230);
     app.setInput(0, L"Pending configuration");
     render();
     click(x, app.H < 800 ? 356.f : 410.f);
     assert(app.overlay == SecurityDetails && app.detailKey == Protection::Pacnew);
     click(app.W / 2 + 310, app.H / 2 + 230);
+    app.openFinding(L"aide");
+    render();
+    click(app.W - 137, 52);
+    assert(stamp(L"aide") > extended && stamp(L"base4") == extended);
+    assert(sample.securityAttempt == extended && !app.pending.valid() && app.overlay == ReportFinding);
     app.openTab(4);
     render();
     assert(app.reportTab == 4);
@@ -444,7 +457,7 @@ static void checkLists(App &app, auto render) {
         assert(app.proposed.seconds == seconds);
         offset -= 112;
     }
-    assert(app.proposed.updateHours == 6 && app.proposed.securityHours == 1);
+    assert(app.proposed.updateHours == 6 && app.proposed.securityHours == 24);
     offset = 411;
     for (int hours : {1, 3, 6, 12, 24, 168}) {
         click(app.W - app.margin - 26 - offset, top + 134);
@@ -455,7 +468,7 @@ static void checkLists(App &app, auto render) {
     for (int hours : {1, 3, 6, 12, 24, 168}) {
         click(app.W - app.margin - 26 - offset, top + 192);
         assert(app.proposed.updateHours == hours && app.proposed.seconds == 1800);
-        assert(app.proposed.securityHours == 168 && app.prefs.securityHours == 1);
+        assert(app.proposed.securityHours == 168 && app.prefs.securityHours == 24);
         offset -= 75;
     }
     app.go(Dashboard);
@@ -466,7 +479,7 @@ static void checkIntervals() {
     assert(versionLess(L"1.9-2", L"1.9-12"));
     assert(versionLess(L"12.0", L"1:1.0"));
     assert(!versionLess(L"1.10", L"1.9"));
-    assert(Prefs{}.seconds == 300 && Prefs{}.updateHours == 6 && Prefs{}.securityHours == 1);
+    assert(Prefs{}.seconds == 300 && Prefs{}.updateHours == 6 && Prefs{}.securityHours == 24);
     for (int hours : {1, 3, 6, 12, 24, 168, 0, 2, 169}) {
         profile::Options options, restored;
         options.prefs.securityHours = hours;

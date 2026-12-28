@@ -284,6 +284,11 @@ struct App : Canvas {
     int focus = -1, pressed = -1;
     bool blocking = false, keyboard = false;
     std::future<Host> pending;
+    std::future<monitor::Result> checkReply;
+    wstring queuedCheck, activeCheck;
+    int queuedHost = 0;
+    bool inFlight() const { return pending.valid() || checkReply.valid(); }
+    void checkButton(const Host &h, const wstring &key, float x, float y);
     monitor::Cancel cancel;
     int jobHost = 0, jobProfile = 1;
     monitor::Task task = monitor::Task::Poll;
@@ -308,7 +313,9 @@ struct App : Canvas {
         dirty = true;
 #endif
     }
-    void toast(wstring s) {
+    bool noticeWarning = false;
+    void toast(wstring s, bool warn = false) {
+        noticeWarning = warn;
         notice = s;
         notifyUntil = now() + 3500;
         repaint();
@@ -337,6 +344,7 @@ struct App : Canvas {
         }
     }
     void setOverlay(Overlay o) {
+        queuedCheck.clear();
         if (overlay == SecurityDetails) {
             scanRequested = scanned = false;
             scan = {};
@@ -453,7 +461,7 @@ struct App : Canvas {
     void abandon() {
         if (cancel)
             *cancel = true;
-        if (pending.valid()) {
+        if (inFlight()) {
             discard = true;
             if (auto *set = profiles.find(jobProfile, real))
                 if (auto *h = set->get(jobHost))
@@ -487,6 +495,7 @@ struct App : Canvas {
         if (live && loginChanged) {
             h.securityAttempt = 0;
             h.protection = {};
+            h.checkTimes.clear();
             h.evidence = {};
             h.hardware = {};
             h.policy.exceptions.clear();
@@ -578,7 +587,7 @@ struct App : Canvas {
             problem = L"Check the login shell and SSH client in Settings.";
             return;
         }
-        if (live && pending.valid()) {
+        if (live && inFlight()) {
             abandon();
         }
         Host clean;
@@ -684,6 +693,34 @@ struct App : Canvas {
             }
             repaint();
         }
+        if (checkReply.valid()) {
+            if (checkReply.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return;
+            auto response = checkReply.get();
+            cancel.reset();
+            auto *set = profiles.find(jobProfile, real);
+            auto *h = set ? set->get(jobHost) : nullptr;
+            if (!discard && live && h) {
+                h->busy = false;
+                bool ok = monitor::applyCheck(*h, activeCheck, response);
+                if (ok || activeCheck == L"packages") {
+                    haveCache = cacheDirty = true;
+                    flushCache();
+                    tray.sync(traySummary());
+                }
+                if (jobProfile == profiles.current.id) {
+                    if (ok && overlay == SecurityDetails && selected == jobHost &&
+                        activeCheck == Protection::key(detailKey)) {
+                        scanned = false;
+                        detailScroll = 0;
+                    }
+                    toast(ok ? L"Check refreshed" : L"Refresh failed. Last result kept.", !ok);
+                }
+            }
+            activeCheck.clear();
+            discard = false;
+            repaint();
+        }
         if (pending.valid()) {
             if (pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
                 return;
@@ -731,6 +768,23 @@ struct App : Canvas {
             return;
         }
         Tick current = wallNow();
+        // Serialize manual checks with the existing worker. A queued request belongs to
+        // the open detail panel. Once dispatched, the profile and host IDs own the reply.
+        if (!queuedCheck.empty()) {
+            if (auto *h = real.get(queuedHost); h && h->online() && !h->busy) {
+                jobProfile = profiles.current.id;
+                jobHost = h->id;
+                activeCheck.swap(queuedCheck);
+                h->busy = true;
+                discard = false;
+                cancel = std::make_shared<std::atomic_bool>(false);
+                checkReply = std::async(std::launch::async, monitor::runCheck, *h, prefs, activeCheck, cancel);
+                repaint();
+                return;
+            }
+            queuedCheck.clear();
+            toast(L"Server unavailable", true);
+        }
         if (scanRequested) {
             if (auto *h = real.get(selected); h && !h->paused && h->online()) {
                 runJob(*h, monitor::Task::Files);

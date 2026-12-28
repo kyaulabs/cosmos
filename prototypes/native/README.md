@@ -121,12 +121,14 @@ Use [Customize](preview/customize.png) to set a server's policy. HTTPS accepts a
 
 Choose required `/tmp` flags, a watched service for AppArmor and systemd isolation, and a DNS policy. Strict DNS checks per-link DNS over TLS. Accept a specific observed difference or undo it later. These settings and workload expectations stay in the local encrypted profile. Earlier versions cannot read profiles saved with the new settings.
 
-In **Settings → Monitoring**, choose an interval for **Extended security checks** and select **Save settings**. The default is 1h. Other options are 3h, 6h, 12h, Daily and Weekly. Both the [Windows](preview/settings.png) and [Plasma](preview/wayland/settings.png) settings apply to all servers on that desktop.
+In **Settings → Monitoring**, choose an interval for **Extended security checks** and select **Save settings**. The default is **Daily** (every 24 hours). You can also choose 1h, 3h, 6h, 12h or Weekly. Saved intervals stay in effect. Both the [Windows](preview/settings.png) and [Plasma](preview/wayland/settings.png) settings apply to all servers on that desktop.
 
 - **Routine** runs with SSH and service checks. It covers failed units, the nftables loader, time sync, log space and SSH activity.
 - **Extended** checks for pending configuration files, kernel settings, AppArmor and auditd. It also checks the selected policy, AIDE when installed, visible PHP-FPM pool owners and the installed kernel. Package freshness follows the last update check. Unmatched kernels stay unverified.
 
 The routine inventory uses existing access to the local [Docker socket](https://docs.docker.com/engine/install/linux-postinstall/) and a [read-only libvirt connection](https://www.libvirt.org/manpages/virsh.html). The [Containers tab](preview/containers.png) flags unhealthy containers and management socket mounts. [Virtual machines](preview/guests.png) shows configured vCPUs and RAM, including stopped guests. Select a workload to mark it required or on demand. Required workloads trigger review when stopped. COSMOS never changes their state.
+
+To refresh one result, open a server’s **Host checks**, select a row and choose **Refresh** in its details. Only that check runs. Its timestamp survives a restart, and the routine and extended schedules stay on track. **Package freshness** runs the package check. **AIDE integrity** reads the latest result without starting a scan.
 
 The two schedules share one SSH connection when both are due. If only the extended checks are due, COSMOS skips watched services and SSH activity. The report shows when each set last ran. **Check now** on the Security table refreshes both sets for the filtered fleet. **Refresh** on a server also requests a package check. Paused servers stay paused.
 

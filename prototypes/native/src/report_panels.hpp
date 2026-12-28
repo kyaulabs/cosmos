@@ -74,7 +74,7 @@ inline void App::reportOverlay() {
     float x = W - 542, a = x + 26, end = W - 26, w = end - a;
     fill(at(x, 0, W - x, H), 0x121522);
     line(x, 0, x, H, 0x35394d);
-    text(h.name + L"    /    SECURITY", a, 26, w - 52, 29, 13, muted, 600);
+    text(h.name + L"    /    SECURITY", a, 39, w - (overlay == ReportFinding ? 180 : 52), 26, 13, muted, 600);
     action(end - 34, 36, 34, L"", Close, [this] { close(); }, 0, 32);
     auto heading = [&](const wstring &title) { text(title, a, 69, w, 40, 23, white, 600); };
     if (overlay == ReportScope) {
@@ -192,9 +192,16 @@ inline void App::reportOverlay() {
     auto data = assess(h, prefs, wallNow());
     auto r = data.find(finding);
     if (!r) {
-        heading(L"Observation no longer available");
+        if (finding.starts_with(L"startup/"))
+            heading(L"No current startup warning");
+        else if (finding == L"vm" || finding == L"docker")
+            heading(L"Inventory check complete");
+        else
+            heading(L"Observation no longer available");
         return;
     }
+    if (r->hostCheck())
+        checkButton(h, r->key, end - 166, 36);
     heading(r->title);
     tag(*this, a, 118, 111, h.online() ? labels[r->status] : L"Stale", h.online() ? r->tint() : muted);
     float y = 162, step = std::clamp((H - 321) / 12, 30.f, 42.f);

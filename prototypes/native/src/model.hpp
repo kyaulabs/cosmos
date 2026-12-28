@@ -204,6 +204,7 @@ struct Protection {
     bool filesPartial = false, filesRestricted = false;
     static constexpr size_t maxDetails = 8192;
     enum Key { Failed, Pacnew, Baseline, Armor, Audit, Synced, Logs, Loader, Count };
+    static wstring key(int index) { return L"base" + to_wstring(index); }
     std::array<int, Count> values{-1, -1, -1, -1, -1, -1, -1, -1};
     static constexpr std::array<int, Count> maxValue{1000000, 1000000, 7, 1, 1, 1, 100, 1};
     int operator[](int i) const { return values[i]; }
@@ -306,6 +307,12 @@ struct Host {
     vector<Unit> units;
     vector<Package> packages;
     Protection protection;
+    // A manual refresh must not postpone the rest of a scheduled batch.
+    std::map<wstring, Tick> checkTimes;
+    Tick checkStamp(const wstring &key, Tick batch) const {
+        auto it = checkTimes.find(key);
+        return it == checkTimes.end() ? batch : max(batch, it->second);
+    }
     Protection::Kernel accepted = Protection::missing;
     void compareKernel() {
         auto &score = protection.values[Protection::Baseline];
@@ -421,7 +428,7 @@ struct Prefs {
 #endif
     bool fish = true;
     int seconds = serviceIntervals.front();
-    int updateHours = 6, securityHours = 1;
+    int updateHours = 6, securityHours = 24;
     bool securityDue(Tick lastAttempt, Tick current) const {
         return !lastAttempt || current < lastAttempt || current - lastAttempt >= 3600000ULL * securityHours;
     }
