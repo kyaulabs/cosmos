@@ -37,6 +37,7 @@ if [[ $mode == test ]]; then
     esac
     test "$(cosmos --version)" = "COSMOS $version"
     grep -Fxq 'Exec=/usr/bin/cosmos' "/usr/share/applications/$id.desktop"
+    grep -Fxq 'X-GNOME-UsesNotifications=true' "/usr/share/applications/$id.desktop"
     test -s "/usr/share/icons/hicolor/256x256/apps/$id.png"
     test -s "/usr/share/mime/packages/$id.xml"
     test -s /usr/share/licenses/cosmos/LICENSE
@@ -122,7 +123,7 @@ Maintainer: KYAU Labs <git@kyaulabs.com>
 
 Package: cosmos
 Architecture: amd64
-Description: Desktop monitor for Arch Linux servers over SSH
+Description: Desktop monitor for Arch Linux and Debian servers over SSH
 CONTROL
         deps=$(dpkg-shlibdeps -O -e"$stage/usr/bin/cosmos")
         [[ $deps == shlibs:Depends=* ]]
@@ -137,8 +138,8 @@ Installed-Size: $(du -sk "$stage/usr" | cut -f1)
 Maintainer: KYAU Labs <git@kyaulabs.com>
 Homepage: https://github.com/kyaulabs/cosmos
 Depends: ${deps#shlibs:Depends=}, systemd, openssh-client, fish, shared-mime-info, hicolor-icon-theme
-Description: Desktop monitor for Arch Linux servers over SSH
- Check systemd services, kernel versions and package updates from the Plasma system tray.
+Description: Desktop monitor for Arch Linux and Debian servers over SSH
+ Check systemd services, kernel versions and package updates from GNOME or Plasma.
 CONTROL
         dpkg-deb --root-owner-group --build "$stage" "/output/$file" ;;
     fedora)

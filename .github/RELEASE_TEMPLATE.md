@@ -33,7 +33,7 @@ Get-FileHash -Algorithm SHA256 .\{{WINDOWS}}
 
 **Windows** — Extract the ZIP and run `COSMOS.exe`. There is no installer.
 
-**Linux** — Run the command for your distribution from the download directory. Then open COSMOS from the Plasma launcher in a Wayland session.
+**Linux** — Run the command for your distribution from the download directory. Open COSMOS on KDE Plasma or GNOME Wayland. On GNOME without a tray extension, minimize to keep monitoring. Closing the window quits COSMOS.
 
 | Distribution | Install or upgrade |
 | --- | --- |
@@ -49,7 +49,7 @@ Get-FileHash -Algorithm SHA256 .\{{WINDOWS}}
 
 ## ⚠️ Compatibility and known limitations
 
-Live SSH uses MSYS2 on Windows and system OpenSSH on Linux. The monitored servers still run Arch Linux. Select **fish** (default) or **bash** in Settings. Arch repository checks require `checkupdates` from `pacman-contrib` on the monitored server. A YubiKey that requires a touch for each login may interrupt unattended checks.
+Live SSH uses MSYS2 on Windows and system OpenSSH on Linux. Select **fish** (default) or **bash** in Settings. Arch repository checks require `checkupdates` from `pacman-contrib` on the monitored server. Debian checks use the server’s existing APT indexes. A YubiKey that requires a touch for each login may interrupt unattended checks.
 
 ## 🔒 Security and privacy
 

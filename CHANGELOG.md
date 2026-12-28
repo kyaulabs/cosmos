@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.21
+
+Monitor Debian and Arch Linux servers together on Windows, KDE Plasma or GNOME.
+
+- Run the same Wayland executable on GNOME and Plasma. GNOME supports desktop notifications and an optional AppIndicator tray menu.
+- Check Debian updates against local APT indexes without installing packages. Review pending dpkg configuration files, kernel changes and reboot requests in **Host checks**.
+- Follow Debian’s `ssh.service` with the default SSH watch. Keep restart counters with the correct service even when systemd reports the count before the unit name.
+
+Exit COSMOS before upgrading. On GNOME without a tray extension, minimize to keep monitoring. Closing the window exits COSMOS.
+
+### 0.0.21 commits
+
+- 🐧 **Linux** — Support GNOME Wayland and Debian server monitoring ([0400ee7](https://github.com/kyaulabs/cosmos/commit/0400ee70cb29367256cd7f69ae04cda68f772f8a)).
+
 ## 0.0.20
 
 Open a server’s **Host checks**, select a row and choose **Refresh** to check just that result.

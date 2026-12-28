@@ -166,7 +166,8 @@ inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
         L"auditd.service", L"timedatectl", L"Filesystem containing /var/log", L"nftables.service"};
     for (int i = 0; i < P::Count; ++i) {
         auto &q = h.protection;
-        add({P::key(i), titles[i], result(q, i, true), expected[i], sources[i],
+        add({P::key(i), titles[i], result(q, i, true, h.debian()), expected[i], sources[i],
+             i == P::Pacnew && h.debian() ? L".dpkg-dist is the package copy. .dpkg-old is the previous local file." :
              i == P::Loader ? L"The loader result cannot verify live rules." :
              i == P::Audit ? L"Service state does not verify audit rule coverage or loss counters." :
              L"Only observations available to the monitoring account are included.",
@@ -185,26 +186,42 @@ inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
     bool targetIssue = get(L"startupUnit") == service && !get(L"startupStatus").empty();
     if (targetIssue)
         startup(service, get(L"startupStatus"));
-    for (auto &u : h.units)
-        if (u.startup != Unit::Startup::Normal && (!targetIssue || u.name != service))
-            startup(u.name, u.status());
+    bool sshReported = targetIssue && h.sameUnit(service, L"sshd");
+    for (auto &u : h.units) {
+        if (u.startup == Unit::Startup::Normal || (targetIssue && u.name == service))
+            continue;
+        if (h.sameUnit(u.name, L"sshd")) {
+            if (sshReported)
+                continue;
+            sshReported = true;
+        }
+        startup(u.name, u.status());
+    }
     if (!get(L"aide").empty())
         add(aideFinding(h));
-    bool fresh = !prefs.updatesDue(h.lastPackages, current) && h.packageNote.empty() && h.aurWarning.empty();
+    bool aurIssue = !h.debian() && !h.aurWarning.empty();
+    bool fresh = !prefs.updatesDue(h.lastPackages, current) && h.packageNote.empty() && !aurIssue;
     add({L"packages", L"Package freshness", !h.lastPackages ? L"No successful check" :
-         !h.packageNote.empty() ? L"Last check failed" : !h.aurWarning.empty() ? L"AUR unavailable" :
+         !h.packageNote.empty() ? L"Last check failed" : aurIssue ? L"AUR unavailable" :
          fresh ? L"Update check current" : L"Update check overdue", L"Successful check within " +
          to_wstring(prefs.updateHours) + L"h", L"Saved package results",
-         L"Pending updates appear on the Updates page.", verdict(h.lastPackages != 0, fresh), h.lastPackages, Box});
+         h.debian() ? L"Last successful check against local APT indexes. Index age is not verified." :
+                      L"Pending updates appear on the Updates page.",
+         verdict(h.lastPackages != 0, fresh), h.lastPackages, Box});
     auto installed = get(L"kernel");
     auto runningKernel = get(L"runningKernel");
     if (runningKernel.empty() || h.lastGood > h.checkStamp(L"reboot", h.securityAttempt))
         runningKernel = h.kernel;
-    add({L"reboot", L"Pending reboot", installed.empty() ? L"Installed kernel unmatched" :
+    bool requested = h.debian() && get(L"rebootRequired") == L"1";
+    add({L"reboot", L"Pending reboot", requested ? L"An installed package requested a reboot" :
+         installed.empty() ? L"Installed kernel unmatched" :
          installed == runningKernel ? L"Running kernel matches the installed release" : L"Installed · " + installed,
-         L"Running · " + runningKernel, L"uname and matched Arch kernel package",
-         L"A difference can also mean that a different kernel was selected at boot.",
-         verdict(!installed.empty() && !runningKernel.empty(), installed == runningKernel), h.securityAttempt, Chip});
+         L"Running · " + runningKernel, h.debian() ? L"uname, dpkg and /run/reboot-required" :
+                                                    L"uname and matched Arch kernel package",
+         h.debian() ? L"Compares the newest installed kernel of the same flavor. A package can also request a reboot." :
+                      L"A difference can also mean that a different kernel was selected at boot.",
+         requested ? Review : verdict(!installed.empty() && !runningKernel.empty(), installed == runningKernel),
+         h.securityAttempt, Chip});
     auto policy = [&](wstring k, wstring title, wstring obs, wstring want, wstring src, Verdict v, Icon icon,
                       wstring note = L"Accept only the exact observation on this server. No host settings change.") {
         add({k, title, obs.empty() ? L"Evidence unavailable" : obs, want, src, note, v,

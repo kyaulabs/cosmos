@@ -38,7 +38,7 @@ inline void App::settings() {
     action(x + w - 365, y + 16, 175, L"Import / Export", FolderIcon, [this] { transferForm(); });
     action(x + w - 178, y + 16, 152, L"Install icon", Box, [this] {
         auto error = desktop::configure(false);
-        toast(error ? wide(error) : L"Plasma launcher and Dolphin icon installed.");
+        toast(error ? wide(error) : L"COSMOS launcher and icon installed.");
     });
     text(L"Linux connection", a + 37, y + 18, w - 80, 34, 19, white, 600);
     text(L"COSMOS uses your existing SSH configuration, known hosts and login shell.", a, y + 57, w - 60,
@@ -99,7 +99,7 @@ inline void App::settings() {
         }
     };
     text(L"Extended security checks", a, y + 110, w - 504, 23, 14, body, 600);
-    text(L"Kernel baseline, AppArmor, auditd and .pacnew", a, y + 132, w - 504, 23, 13, muted);
+    text(L"Kernel baseline, AppArmor, auditd and pending files", a, y + 132, w - 504, 23, 13, muted);
     hoursRow(y + 115, &Prefs::securityHours);
     text(L"Package updates", a, y + 176, w - 504, 32, 14, body, 600);
     hoursRow(y + 173, &Prefs::updateHours);
@@ -178,8 +178,16 @@ inline void App::trayOptions() {
     text(L"Tray & alerts", a, y + 20, 435, 38, 23, white, 600);
     icon(Close, x + 538, y + 38, 18, body);
     hit(at(x + 518, y + 18, 40, 40), [this] { close(); });
-    text(L"Close or minimize to keep COSMOS running in the system tray.", a, y + 73, 519, 24, 14, body);
-    text(L"Right-click the icon and choose Exit COSMOS to quit.", a, y + 98, 519, 24, 14, muted);
+#ifndef _WIN32
+    if (!tray.installed) {
+        text(L"Minimize to keep monitoring. Closing the window quits COSMOS.", a, y + 73, 519, 24, 14, body);
+        text(L"For a tray icon on GNOME, enable the AppIndicator extension.", a, y + 98, 519, 24, 14, muted);
+    } else
+#endif
+    {
+        text(L"Close or minimize to keep COSMOS running in the system tray.", a, y + 73, 519, 24, 14, body);
+        text(L"Use Exit COSMOS in the tray menu to quit.", a, y + 98, 519, 24, 14, muted);
+    }
     for (int i = 0; i < 3; i++) {
         float m = y + 161 + i * 49;
         if (!trayImages[i]) {
@@ -249,13 +257,13 @@ inline void App::serverPanel(const Host &h, float top, float bottom) {
     icon(updates ? Box : Pulse, tx + 26, y + 26, 19, purple);
     text(wstring(updates ? L"Package updates" : L"Services") + L"   ·   " + to_wstring(n),
          tx + 46, y, w - 68, 52, 18, white, 600);
-    wstring source = L"Arch repositories";
+    wstring source = h.debian() ? L"Debian · local APT indexes" : L"Arch repositories";
     if (!h.aurWarning.empty())
         source += L"   ·   " + h.aurWarning;
     else if (!h.helper().empty())
         source += L" + AUR (" + h.helper() + L")";
     wstring note = updates ? (!h.packageNote.empty() ? h.packageNote : h.lastPackages ?
-                             source : L"Waiting for checkupdates…")
+                             source : h.debian() ? L"Waiting for APT…" : L"Waiting for checkupdates…")
                           : L"systemd units   ·   " + to_wstring(h.issues()) + L" with issues";
     text(h.online() ? note : L"Last known results   ·   " + note, tx + 20, y + 45, w - 40, 26, 14, muted);
     y += 82;
@@ -348,10 +356,15 @@ inline void App::dialog() {
         if (!k)
             text(L"No groups yet. Create a group in the sidebar.", a, y + 307, 520, 36, 14, muted);
         edit(5, L"Services to watch", a, bottom - 210, 390, L"sshd, nftables, docker");
-        edit(8, L"AUR helper", a + 406, bottom - 210, 174, L"Auto-detect");
         text(L"Separate services with commas.", a, bottom - 135, 380, 22, 13, muted);
-        text(L"paru, yay or none", a + 406, bottom - 135, 174,
-             22, 13, muted);
+        if (draft.debian()) {
+            text(L"Package source", a + 406, bottom - 210, 174, 22, 14, body, 600);
+            text(L"Debian APT", a + 406, bottom - 178, 174, 30, 14, white);
+            text(L"Local indexes", a + 406, bottom - 135, 174, 22, 13, muted);
+        } else {
+            edit(8, L"AUR helper", a + 406, bottom - 210, 174, L"Auto-detect");
+            text(L"Arch only · paru or yay", a + 406, bottom - 135, 174, 22, 13, muted);
+        }
         if (verifying)
             text(live ? L"Testing SSH… Touch your YubiKey if prompted." : L"Simulating the SSH check…", a,
                  bottom - 99, w - 56, 24, 14, cyan);

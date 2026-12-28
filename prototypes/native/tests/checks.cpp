@@ -554,6 +554,19 @@ int main(int argc, char **argv) {
     checkSingleRefresh();
     checkSecuritySchedule();
     checkNftables();
+    {
+        Host deb;
+        deb.watch = {L"sshd"};
+        deb.aurHelper = L"paru";
+        wstring header = L"COSMOS_START\nLinux\n6.12\nPRETTY_NAME=\"Debian GNU/Linux 13 (trixie)\"\n";
+        assert(parse(deb, Task::Routine, {0, header + L"Id=ssh.service\nLoadState=loaded\n"
+                     L"ActiveState=active\nSubState=running\nNRestarts=1\n", L""}));
+        assert(deb.healthy() == 1 && deb.units.front().name == L"sshd");
+        assert(deb.helper().empty());
+        assert(sshArguments(deb, Task::Routine).back().find(L"-u ssh.service") != wstring::npos);
+        assert(readUnits(deb, {L"Id=ssh.service", L"LoadState=loaded", L"ActiveState=active",
+                               L"COSMOS_LOOP=ssh.service"}, 0, 0)[L"sshd"].startup == Unit::Startup::Loop);
+    }
     checkJournal();
     checkRoutes();
     Host h;
@@ -587,6 +600,17 @@ int main(int argc, char **argv) {
     assert(h.packages.size() == 1 && !h.currentPackages());
     assert(parse(h, Task::Packages, {2, L"COSMOS_START\n", L""}));
     assert(h.packages.empty() && h.currentPackages());
+    Host debian = h;
+    debian.aurHelper = L"paru";
+    auto apt = sshArguments(debian, Task::Packages).back();
+    assert(apt.find(L"apt-get --simulate --no-download") != wstring::npos);
+    assert(apt.find(L"sudo") == wstring::npos && apt.find(L"apt-get update") == wstring::npos);
+    assert(parse(debian, Task::Packages, {0, L"COSMOS_START\nCOSMOS_APT\nlibc6:i386 2.31 -> 2.36\n", L""}));
+    assert(debian.packages.size() == 1 && !debian.packages.front().aur && debian.aurWarning.empty());
+    assert(!parse(debian, Task::Packages, {2, L"COSMOS_START\nCOSMOS_APT\n", L""}));
+    assert(!debian.currentPackages() && debian.packages.size() == 1);
+    assert(parse(debian, Task::Packages, {0, L"COSMOS_START\nCOSMOS_APT\n", L""}));
+    assert(debian.currentPackages() && debian.packages.empty());
     Host arch = h;
     assert(parse(arch, Task::Verify, {0, L"COSMOS_START\nLinux\n6.12\nCOSMOS_HELPER=paru\n", L""}));
     assert(arch.helper() == L"paru" && arch.aurHelper.empty());

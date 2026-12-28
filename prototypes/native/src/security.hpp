@@ -6,12 +6,12 @@ constexpr const wchar_t *titles[] = {L"Failed units", L"Pending configuration", 
 inline Color tint(const P &p, int i) {
     return p[i] < 0 ? muted : p.review(i) ? gold : mint;
 }
-inline wstring result(const P &p, int i, bool detail = false) {
+inline wstring result(const P &p, int i, bool detail = false, bool debian = false) {
     if (detail && i == P::Pacnew) {
         if (p.filesPartial && p[i] < 0)
             return L"Incomplete search of /etc";
         if (p.filesRestricted && !p.filesPartial && p[i] >= 0)
-            return to_wstring(p[i]) + L" .pacnew · accessible folders in /etc";
+            return to_wstring(p[i]) + (debian ? L" dpkg files" : L" .pacnew") + L" · accessible folders in /etc";
     }
     if (p[i] < 0)
         return detail ? L"Check unavailable to this account" : L"Unverified";
@@ -20,6 +20,8 @@ inline wstring result(const P &p, int i, bool detail = false) {
     case P::Failed:
         return number + (detail ? (p[i] == 1 ? L" failed systemd unit" : L" failed systemd units") : L"");
     case P::Pacnew:
+        if (debian)
+            return number + (p[i] == 1 ? L" dpkg file" : L" dpkg files") + (detail ? L" in /etc" : L"");
         return number + (detail ? (p[i] == 1 ? L" readable .pacnew file in /etc" : L" readable .pacnew files in /etc") : L" .pacnew");
     case P::Baseline:
         return number + (detail ? L" of 7 settings meet this server’s policy" : L" / 7");
@@ -101,7 +103,7 @@ inline void App::securityDetails() {
     float a = x + 28, end = x + width - 28, bottom = y + height;
     card(*this, at(x, y, width, height));
     icon(kernel ? Chip : files ? FolderIcon : Pulse, a + 13, y + 39, 24, purple);
-    text(files ? L"Pending .pacnew files" : kernel ? L"Kernel baseline" : L"Failed systemd units",
+    text(files ? (host->debian() ? L"Pending dpkg files" : L"Pending .pacnew files") : kernel ? L"Kernel baseline" : L"Failed systemd units",
          a + 40, y + 19, 502, 38, 23, white, 600);
     auto key = P::key(detailKey);
     checkButton(*host, key, end - 166, y + 21);
@@ -217,7 +219,7 @@ inline void App::securityDetails() {
         if (items.empty())
             text(files && partial ? L"Search incomplete. No files confirmed." :
                  missing ? L"No details available. Select Refresh to retry." :
-                 files && p.filesRestricted ? L"No .pacnew files in accessible folders." :
+                 files && p.filesRestricted ? L"No pending files in accessible folders." :
                  files ? L"No pending files found." : L"No failed units.",
                  a, y + 245, width - 56, 36, 16, muted, 500, Center);
         text(partial ? (files ? L"Partial results. Some folders could not be searched or the search reached a limit."
@@ -378,7 +380,9 @@ inline void App::securityFleet() {
     }
     top += 61;
     fill(at(x + 1, top, w - 2, 40), 0x1a1d2c);
-    const wchar_t *names[] = {L"SERVER", L"STATUS", L"SSH EVENTS", L"FAILED UNITS", L".PACNEW", L"BASELINE", L"NFTABLES"};
+    bool mixed = std::any_of(rows.begin(), rows.end(), [](auto h) { return h->debian(); });
+    const wchar_t *names[] = {L"SERVER", L"STATUS", L"SSH EVENTS", L"FAILED UNITS",
+                              mixed ? L"CONFIG" : L".PACNEW", L"BASELINE", L"NFTABLES"};
     constexpr float columns[] = {0, .185f, .33f, .46f, .60f, .71f, .835f, 1};
     auto col = [&](int i) { return x + 20 + (w - 40) * columns[i]; };
     for (int i = 0; i < 7; ++i) {
