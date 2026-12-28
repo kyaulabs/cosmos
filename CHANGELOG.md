@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.20
+
+Open a server’s **Host checks**, select a row and choose **Refresh** to check just that result.
+
+- Refresh a single check in the side panel or in the failed units, pending configuration and kernel baseline dialogs. Each check keeps its own timestamp in the encrypted local cache.
+- **AIDE integrity** reads the latest scan result without starting a scan. **Package freshness** runs the package check. Other checks keep their schedules.
+- Extended security checks now default to **Daily** (every 24 hours). Routine checks still default to 5 minutes and package checks to 6 hours.
+
+Choose **Exit COSMOS** from the tray before upgrading. Saved intervals stay in effect. To switch an existing hourly schedule, select **Settings → Monitoring → Extended security checks → Daily** and save.
+
+### 0.0.20 commits
+
+- 🛡️ **Security** — Refresh individual host checks and default extended checks to daily ([012b1fc](https://github.com/kyaulabs/cosmos/commit/012b1fca32dac0fbe79f93c244dbd2e857b1e995)).
+
 ## 0.0.19
 
 Open **Security → Host checks → AIDE integrity** to see how the last scan ended and whether the timer is active.
