@@ -224,6 +224,66 @@ static void checkMonitoringStatus() {
     assert(e.get(L"aide").empty());
 }
 
+static void checkSingleRefresh() {
+    Host h = *examples().get(3);
+    auto queryFor = [&](const wstring &key) { return sshArguments(h, Task::Check, key).back(); };
+    auto old = h;
+    h.policy.boot = h.policy.disk = true;
+    std::map<wstring, wstring> marker = {
+        {L"base0", L"NFailedUnits"}, {L"base1", L"find /etc"}, {L"base2", L"sysctl -n"},
+        {L"base3", L"active apparmor"}, {L"base4", L"active auditd"}, {L"base5", L"timedatectl"},
+        {L"base6", L"/var/log"}, {L"base7", L"nftables.service"}, {L"aide", L"aidecheck.timer"},
+        {L"tmp", L"OPTIONS -T /tmp"}, {L"unit", L"PrivateTmp"}, {L"aa", L"/attr/apparmor"},
+        {L"dns", L"resolvectl"}, {L"reboot", L"uname -r"}, {L"pools", L"php-fpm"},
+        {L"boot", L"SecureBoot-"}, {L"disk", L"lsblk"}, {L"docker", L"docker_local"},
+        {L"vm", L"virsh"}, {L"startup/sshd", L"sshd.service"}};
+    for (auto &[key, unused] : marker) {
+        auto cmd = queryFor(key);
+        for (auto &[other, fragment] : marker)
+            assert((cmd.find(fragment) != wstring::npos) == (key == other));
+        for (auto unrelated : {L"checkupdates", L"COSMOS_JOURNAL", L"openssl s_client", L"lscpu", L"sudo"})
+            assert(cmd.find(unrelated) == wstring::npos);
+    }
+    for (auto bad : {L"", L"startup/unwatched", L"startup/sshd;id", L"base10", L"unknown"})
+        assert(singleQuery(h, bad).empty());
+    auto apply = [&](const wstring &key, const wstring &output) {
+        return applyCheck(h, key, {0, L"COSMOS_START\n" + output, L""});
+    };
+    assert(apply(L"base4", L"COSMOS_EXTENDED -1 -1 0 0\n"));
+    assert(h.protection[Protection::Audit] == 0 && h.protection[Protection::Armor] == 1);
+    assert(apply(L"base0", L"COSMOS_PROTECTION 0 0 99\n"));
+    assert(h.protection.failedUnits.empty() && !h.protection[Protection::Failed]);
+    assert(h.protection[Protection::Synced] == 1 && h.protection[Protection::Logs] == 18);
+    assert(h.protection.pendingFiles == old.protection.pendingFiles && h.protection.observed == old.protection.observed);
+    assert(apply(L"dns", L"COSMOS_FACT=dns=default\nCOSMOS_FACT=links=strict\nCOSMOS_FACT=tmp=none\n"));
+    assert(h.evidence.get(L"links") == L"strict" && h.evidence.get(L"tmp") == old.evidence.get(L"tmp"));
+    assert(apply(L"aide", L"COSMOS_FACT=aide=active\nCOSMOS_FACT=aideRun=success,1,0,1700000000\n"));
+    assert(h.evidence.get(L"aideCounts").empty() && h.evidence.get(L"timer").empty());
+    assert(h.checked == old.checked && h.lastGood == old.lastGood && h.securityAttempt == old.securityAttempt);
+    assert(h.history == old.history && h.packageAttempt == old.packageAttempt && h.lastPackages == old.lastPackages);
+    auto times = h.checkTimes;
+    assert(times.size() == 4 && times.at(L"base4") && times.at(L"aide"));
+    assert(!applyCheck(h, L"base4", {255, L"", L"Connection timed out"}));
+    assert(!apply(L"base4", L"COSMOS_EXTENDED broken\n") && !apply(L"dns", L"COSMOS_FACT=tmp=none\n"));
+    assert(h.checkTimes == times && h.online() && h.protection[Protection::Audit] == 0);
+    assert(apply(L"base1", L"COSMOS_PATHS=31330a\nCOSMOS_EXTENDED -1 -1 -1 -1\n"));
+    assert(h.protection.filesRestricted && !h.protection[Protection::Pacnew] && h.protection.pendingFiles.empty());
+    assert(apply(L"unit", L"COSMOS_FACT=service=sshd\nCOSMOS_FACT=unit=yes,strict\n"));
+    assert(h.evidence.get(L"aa") == old.evidence.get(L"aa"));
+    assert(apply(L"aa", L"COSMOS_FACT=service=sshd\n"));
+    assert(h.evidence.get(L"aa").empty() && h.evidence.get(L"unit") == L"yes,strict");
+    assert(apply(L"pools", L"COSMOS_FACT=pools=absent\n") && h.evidence.get(L"pools").empty());
+    assert(apply(L"reboot", L"COSMOS_FACT=kernel=6.17\nCOSMOS_FACT=runningKernel=6.17\n"));
+    assert(h.evidence.get(L"runningKernel") == L"6.17" && h.kernel == old.kernel);
+    assert(apply(L"startup/sshd", L"Id=sshd.service\nLoadState=loaded\nActiveState=activating\n"
+                                  L"InactiveExitTimestamp=@100\nCOSMOS_TIME=500\n"));
+    assert(h.units.front().startup == Unit::Startup::Stalled && h.units[2].active == old.units[2].active);
+    assert(apply(L"startup/sshd", L"Id=sshd.service\nLoadState=loaded\nActiveState=active\n"));
+    assert(h.units.front().good() && h.evidence.get(L"startupUnit").empty());
+    assert(apply(L"docker", L"COSMOS_FACT=docker=ok\n"));
+    assert(h.evidence.items.size() == 3 && h.evidence.items.front().vm);
+}
+
 static void checkSecuritySchedule() {
     using P = Protection;
     Host h;
@@ -251,6 +311,8 @@ static void checkSecuritySchedule() {
     assert(h.securityAttempt == hour && p[P::Failed] == 0 && p[P::Synced] == 0 && p[P::Logs] == 25);
     assert(p[P::Pacnew] == 3 && p[P::Baseline] == 7 && p[P::Armor] == 1 && p[P::Audit] == 0);
     h.checked = h.lastGood = 2 * hour - 1000;
+    assert(next(2 * hour) == Task::Idle);
+    prefs.securityHours = 1;
     assert(next(2 * hour - 1) == Task::Idle && next(2 * hour) == Task::Extended);
     h.paused = true;
     assert(next(2 * hour) == Task::Idle);
@@ -489,6 +551,7 @@ int main(int argc, char **argv) {
     checkQuantum();
     checkDetails();
     checkMonitoringStatus();
+    checkSingleRefresh();
     checkSecuritySchedule();
     checkNftables();
     checkJournal();

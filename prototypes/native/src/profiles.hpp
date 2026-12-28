@@ -9,7 +9,7 @@ inline void App::chooseProfile(int id) {
         return;
     // An in-flight check can finish in the old profile only if it is still monitored.
     auto *owner = profiles.label(jobProfile);
-    if (pending.valid() && jobProfile != id && (!owner || !owner->background))
+    if (inFlight() && jobProfile != id && (!owner || !owner->background))
         abandon();
     notifyUntil = 0;
     persist();

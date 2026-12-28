@@ -10,6 +10,7 @@ struct Finding {
     Icon symbol;
     int original = -1, item = -1;
     bool policy = false, failed = false;
+    bool hostCheck() const { return item < 0 && key != L"ssh" && key != L"tls"; }
     Color tint() const { return failed ? pink : colors[status]; }
 };
 struct Assessment {
@@ -127,6 +128,7 @@ inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
     auto &e = h.evidence;
     auto get = [&](const wstring &key) { return e.get(key); };
     auto add = [&](Finding r) {
+        r.stamp = h.checkStamp(r.key, r.stamp);
         if (r.policy && r.status == Review) {
             auto it = p.exceptions.find(r.key);
             if (it != p.exceptions.end() && it->second == r.observation)
@@ -164,7 +166,7 @@ inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
         L"auditd.service", L"timedatectl", L"Filesystem containing /var/log", L"nftables.service"};
     for (int i = 0; i < P::Count; ++i) {
         auto &q = h.protection;
-        add({L"base" + to_wstring(i), titles[i], result(q, i, true), expected[i], sources[i],
+        add({P::key(i), titles[i], result(q, i, true), expected[i], sources[i],
              i == P::Loader ? L"The loader result cannot verify live rules." :
              i == P::Audit ? L"Service state does not verify audit rule coverage or loss counters." :
              L"Only observations available to the monitoring account are included.",
@@ -195,11 +197,14 @@ inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
          to_wstring(prefs.updateHours) + L"h", L"Saved package results",
          L"Pending updates appear on the Updates page.", verdict(h.lastPackages != 0, fresh), h.lastPackages, Box});
     auto installed = get(L"kernel");
+    auto runningKernel = get(L"runningKernel");
+    if (runningKernel.empty() || h.lastGood > h.checkStamp(L"reboot", h.securityAttempt))
+        runningKernel = h.kernel;
     add({L"reboot", L"Pending reboot", installed.empty() ? L"Installed kernel unmatched" :
-         installed == h.kernel ? L"Running kernel matches the installed release" : L"Installed · " + installed,
-         L"Running · " + h.kernel, L"uname and matched Arch kernel package",
+         installed == runningKernel ? L"Running kernel matches the installed release" : L"Installed · " + installed,
+         L"Running · " + runningKernel, L"uname and matched Arch kernel package",
          L"A difference can also mean that a different kernel was selected at boot.",
-         verdict(!installed.empty() && !h.kernel.empty(), installed == h.kernel), h.securityAttempt, Chip});
+         verdict(!installed.empty() && !runningKernel.empty(), installed == runningKernel), h.securityAttempt, Chip});
     auto policy = [&](wstring k, wstring title, wstring obs, wstring want, wstring src, Verdict v, Icon icon,
                       wstring note = L"Accept only the exact observation on this server. No host settings change.") {
         add({k, title, obs.empty() ? L"Evidence unavailable" : obs, want, src, note, v,
@@ -267,7 +272,8 @@ inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
              w.vm ? L"libvirt · qemu:///system" : L"Docker · selected metadata",
              w.vm ? L"CPU and RAM show configured resources, including stopped guests." :
                     L"Review management socket mounts, health failures and unexpected stops.",
-             issue ? Review : known ? Passed : Unknown, h.lastGood, w.vm ? Server : Box, -1, index++});
+             issue ? Review : known ? Passed : Unknown, h.checkStamp(w.vm ? L"vm" : L"docker", h.lastGood),
+             w.vm ? Server : Box, -1, index++});
     }
     std::stable_sort(a.rows.begin(), a.rows.end(), [](auto &l, auto &r) { return l.status < r.status; });
     return a;

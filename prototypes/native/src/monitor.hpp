@@ -13,7 +13,7 @@
 #include <sys/wait.h>
 #endif
 namespace monitor {
-enum class Task { Verify, Poll, Packages, Routine, Extended, Files, Idle };
+enum class Task { Verify, Poll, Packages, Routine, Extended, Files, Check, Idle };
 
 // Poll combines both sets of checks in one login when their deadlines coincide.
 // Zeroing checked queues a full refresh without changing the package deadline.
@@ -56,8 +56,60 @@ constexpr auto journalQuery =
 #include "evidence.hpp"
 #include "hardware.hpp"
 
+inline wstring unitQuery(const vector<wstring> &names) {
+    wstring cmd = L"env LC_ALL=C systemctl show --timestamp=unix --no-pager -p Id -p LoadState -p ActiveState -p SubState"
+                  L" -p NRestarts -p InactiveExitTimestamp"
+                  L" -p Type -p RemainAfterExit -p Result -p ExecMainCode -p ExecMainStatus"
+                  L" -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic";
+    for (auto &name : names)
+        cmd += L" " + name + L".service";
+    // PID 1's restart events cover a loop even on the first poll. Return unit names only.
+    cmd += L"; date +COSMOS_TIME=%s; env LC_ALL=C timeout 3 journalctl -q -b --system --no-pager"
+           L" --since=-10min -n 4096 -o cat --output-fields=UNIT _PID=1"
+           L" MESSAGE_ID=5eb03494b6584870a536b337290809b3";
+    for (auto &name : names)
+        cmd += L" UNIT=" + name + L".service";
+    return cmd + L" 2>/dev/null | awk '/^[a-zA-Z0-9_@.-]+[.]service$/ && ++seen[$0]==3 {print \"COSMOS_LOOP=\" $0}'";
+}
+
+inline int baseIndex(const wstring &key) {
+    for (int i = 0; i < Protection::Count; ++i)
+        if (key == Protection::key(i))
+            return i;
+    return Protection::Count;
+}
+inline wstring startupName(const Host &h, const wstring &key) {
+    if (!key.starts_with(L"startup/"))
+        return {};
+    auto name = key.substr(8);
+    if (name.size() > 80 || !token(name, L"._-@"))
+        return {};
+    if (name == (h.policy.service.empty() ? L"sshd" : h.policy.service) ||
+        std::find(h.watch.begin(), h.watch.end(), name) != h.watch.end())
+        return name;
+    return {};
+}
+
+// Never interpolate a finding key into shell code or fall back to a full poll.
+inline wstring singleQuery(const Host &h, const wstring &key) {
+    using P = Protection;
+    if (key.empty())
+        return {};
+    int i = baseIndex(key);
+    if (i == P::Loader)
+        return unitQuery({L"nftables"});
+    if (i < P::Count)
+        return i == P::Failed || i >= P::Synced ? routineQuery(i) : extendedQuery(i);
+    if (auto name = startupName(h, key); !name.empty())
+        return unitQuery({name});
+    if (key == L"docker" || key == L"vm")
+        return L"true" + query(key == L"docker" ? dockerScript : vmScript, 10);
+    auto q = policyQuery(h.policy, key);
+    return q.empty() ? q : L"true" + q;
+}
+
 // Construct the same argument vector on both systems. No user field is shell source.
-inline vector<wstring> sshArguments(const Host &h, Task task) {
+inline vector<wstring> sshArguments(const Host &h, Task task, const wstring &key = {}) {
     vector<wstring> args{L"-nT"};
     if (task == Task::Poll || task == Task::Routine || task == Task::Extended)
         args.push_back(L"-vvv");
@@ -77,10 +129,13 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
         args.insert(args.end(), {L"-o", L"HostName=" + h.wireguard});
     args.insert(args.end(), {L"--", h.address});
     wstring cmd = L"echo COSMOS_START; ";
-    if (task == Task::Files) {
+    if (task == Task::Check) {
+        auto script = singleQuery(h, key);
+        cmd += script.empty() ? L"false" : script;
+    } else if (task == Task::Files) {
         cmd += filesQuery;
     } else if (task == Task::Extended) {
-        cmd += extendedQuery;
+        cmd += extendedQuery();
     } else if (task == Task::Packages) {
         // checkupdates refreshes a separate pacman database. Exit 2 means no repository upgrades.
         // The separator lets a failing helper leave the official results intact.
@@ -98,32 +153,19 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
                L"elif command -v yay >/dev/null; then echo COSMOS_HELPER=yay; "
                L"else echo COSMOS_HELPER=none; fi'";
         if (task == Task::Poll || task == Task::Routine) {
-            cmd += L"; env LC_ALL=C systemctl show --timestamp=unix --no-pager -p Id -p LoadState -p ActiveState -p SubState"
-                   L" -p NRestarts -p InactiveExitTimestamp"
-                   L" -p Type -p RemainAfterExit -p Result -p ExecMainCode -p ExecMainStatus"
-                   L" -p ExecMainStartTimestampMonotonic -p ExecMainExitTimestampMonotonic nftables.service";
             auto names = h.watch;
+            std::erase(names, L"nftables");
+            names.insert(names.begin(), L"nftables");
             auto target = h.policy.service.empty() ? L"sshd" : h.policy.service;
             if (target.size() <= 80 && token(target, L"._-@") &&
                 std::find(names.begin(), names.end(), target) == names.end())
                 names.push_back(target);
-            for (auto &s : names)
-                if (s != L"nftables")
-                    cmd += L" " + s + L".service";
-            // PID 1's UNIT_RESTART_SCHEDULED events cover a loop even on the first poll.
-            // Only the unit name is requested. Never collect journal messages here.
-            cmd += L"; date +COSMOS_TIME=%s; env LC_ALL=C timeout 3 journalctl -q -b --system --no-pager"
-                   L" --since=-10min -n 4096 -o cat --output-fields=UNIT _PID=1"
-                   L" MESSAGE_ID=5eb03494b6584870a536b337290809b3 UNIT=nftables.service";
-            for (auto &s : names)
-                if (s != L"nftables")
-                    cmd += L" UNIT=" + s + L".service";
-            cmd += L" 2>/dev/null | awk '/^[a-zA-Z0-9_@.-]+[.]service$/ && ++seen[$0]==3 {print \"COSMOS_LOOP=\" $0}'; ";
-            cmd += routineQuery;
+            cmd += L"; " + unitQuery(names) + L"; ";
+            cmd += routineQuery();
             cmd += query(hardwareScript, 4);
             if (task == Task::Poll) {
                 cmd += L"; ";
-                cmd += extendedQuery;
+                cmd += extendedQuery();
             }
             cmd += L"; ";
             cmd += journalQuery;
@@ -137,7 +179,7 @@ inline vector<wstring> sshArguments(const Host &h, Task task) {
     return args;
 }
 inline Tick timeoutFor(Task task) {
-    if (task == Task::Files)
+    if (task == Task::Files || task == Task::Check)
         return 35000;
     if (task == Task::Poll || task == Task::Packages)
         return 60000;
@@ -187,10 +229,10 @@ struct Pipe {
         return s;
     }
 };
-inline wstring command(const Prefs &p, const Host &h, Task task) {
+inline wstring command(const Prefs &p, const Host &h, Task task, const wstring &key = {}) {
     wstring cmd = L"\"" + shellPath(p) + L"\" -lc ";
     cmd += p.fish ? L"\"exec /usr/bin/ssh $argv\" -- " : L"\"exec /usr/bin/ssh \\\"$@\\\"\" -- ";
-    auto args = sshArguments(h, task);
+    auto args = sshArguments(h, task, key);
     auto remote = args.back();
     args.pop_back();
     // MSYS2 can truncate a quoted Windows argument at 8,186 characters.
@@ -211,13 +253,13 @@ inline wstring command(const Prefs &p, const Host &h, Task task) {
     }
     return cmd + join(args, L" ") + L" \"" + quoted + L"\"";
 }
-inline Result run(const Prefs &p, const Host &h, Task task, const Cancel &cancel) {
+inline Result run(const Prefs &p, const Host &h, Task task, const Cancel &cancel, const wstring &key = {}) {
     Tick start = now();
     auto fail = [&](wstring why) { return Result{254, L"", why, int(now() - start)}; };
     Host validated = h;
     if (!validate(validated, Fleet{}).empty() || !toolsReady(p))
         return fail(L"Check MSYS2 settings and connection fields.");
-    wstring args = command(p, validated, task);
+    wstring args = command(p, validated, task, key);
     Pipe out, err;
     if (!out.create() || !err.create())
         return fail(L"Could not open SSH output pipes.");
@@ -361,12 +403,81 @@ inline void parseJournal(Host &h, const vector<wstring> &lines) {
         events.push_back({fields[0].substr(11, 8), kind, fields[2], stamp});
     }
 }
+inline std::map<wstring, Unit> readUnits(const Host &h, const vector<wstring> &lines, Tick previous, Tick current) {
+    std::map<wstring, Unit> byName;
+    std::map<wstring, Tick> starting;
+    std::set<wstring> loops;
+    Tick remoteTime = 0;
+    std::map<wstring, wstring> nftables;
+    Unit *u = nullptr;
+    for (auto &l : lines) {
+        auto pos = l.find(L'=');
+        if (pos == wstring::npos)
+            continue;
+        auto key = l.substr(0, pos), v = l.substr(pos + 1);
+        if (key == L"COSMOS_TIME" && digits(v))
+            remoteTime = std::stoull(v);
+        if (key == L"COSMOS_LOOP" && v.ends_with(L".service"))
+            loops.insert(v.substr(0, v.size() - 8));
+        if (key == L"Id" && v.ends_with(L".service")) {
+            v.resize(v.size() - 8);
+            u = &byName[v];
+            u->name = v;
+        }
+        if (!u)
+            continue;
+        if (key == L"LoadState")
+            u->load = v;
+        if (key == L"ActiveState")
+            u->active = v;
+        if (key == L"SubState")
+            u->sub = v;
+        if (key == L"NRestarts" && v.size() <= 9 && digits(v))
+            u->restarts = std::stoi(v);
+        if (key == L"InactiveExitTimestamp" && v.starts_with(L"@") && digits(v.substr(1)))
+            starting[u->name] = std::stoull(v.substr(1));
+        if (u->name == L"nftables")
+            nftables[key] = v;
+    }
+    for (auto &[name, unit] : byName) {
+        if (unit.load != L"loaded" || (unit.active != L"active" && unit.active != L"activating"))
+            continue;
+        // A lifetime count alone cannot distinguish a loop from an old incident.
+        bool repeated = loops.contains(name);
+        if (previous && current >= previous && current - previous <= 600000 && unit.restarts >= 3)
+            for (auto &old : h.units)
+                if (old.name == name && old.restarts >= 0 && unit.restarts - old.restarts >= 3)
+                    repeated = true;
+        auto since = starting[name];
+        if (repeated)
+            unit.startup = Unit::Startup::Loop;
+        else if (unit.active == L"activating" && since && remoteTime >= since && remoteTime - since >= 180)
+            unit.startup = Unit::Startup::Stalled;
+    }
+    auto &firewall = byName[L"nftables"];
+    if (firewall.load == L"loaded" && firewall.active == L"inactive")
+        firewall.completion = nftablesCompletion(nftables);
+    return byName;
+}
+
+inline void startupEvidence(Host &h, const Unit &target) {
+    auto &facts = h.evidence.facts;
+    facts.erase(L"startupUnit");
+    facts.erase(L"startupStatus");
+    if (target.startup != Unit::Startup::Normal) {
+        facts[L"startupUnit"] = target.name;
+        facts[L"startupStatus"] = target.status();
+    }
+}
+
 inline bool parse(Host &h, Task task, const Result &r) {
     auto lines = split(r.output, L'\n');
     auto mark = std::find(lines.begin(), lines.end(), L"COSMOS_START");
     bool ready = mark != lines.end();
     if (ready)
         lines.erase(lines.begin(), mark + 1);
+    if (task == Task::Check)
+        return false; // Scoped replies must go through applyCheck with their original finding key.
     if (task == Task::Files) {
         h.protection = {};
         if (ready && r.code == 0)
@@ -439,21 +550,11 @@ inline bool parse(Host &h, Task task, const Result &r) {
     h.sample();
     h.os = L"Linux";
     h.kernel = lines[1];
-    std::map<wstring, Unit> byName;
-    std::map<wstring, Tick> starting;
-    std::set<wstring> loops;
-    Tick remoteTime = 0;
-    std::map<wstring, wstring> nftables;
-    Unit *u = nullptr;
     for (auto &l : lines) {
         auto pos = l.find(L'=');
         if (pos == wstring::npos)
             continue;
         auto key = l.substr(0, pos), v = l.substr(pos + 1);
-        if (key == L"COSMOS_TIME" && digits(v))
-            remoteTime = std::stoull(v);
-        if (key == L"COSMOS_LOOP" && v.ends_with(L".service"))
-            loops.insert(v.substr(0, v.size() - 8));
         if (key == L"COSMOS_HELPER")
             h.detectedHelper = v == L"paru" || v == L"yay" ? v : L"";
         if (key == L"PRETTY_NAME") {
@@ -461,56 +562,15 @@ inline bool parse(Host &h, Task task, const Result &r) {
                 v = v.substr(1, v.size() - 2);
             h.os = v;
         }
-        if (key == L"Id" && v.ends_with(L".service")) {
-            v.resize(v.size() - 8);
-            u = &byName[v];
-            u->name = v;
-        }
-        if (!u)
-            continue;
-        if (key == L"LoadState")
-            u->load = v;
-        if (key == L"ActiveState")
-            u->active = v;
-        if (key == L"SubState")
-            u->sub = v;
-        if (key == L"NRestarts" && v.size() <= 9 && digits(v))
-            u->restarts = std::stoi(v);
-        if (key == L"InactiveExitTimestamp" && v.starts_with(L"@") && digits(v.substr(1)))
-            starting[u->name] = std::stoull(v.substr(1));
-        if (u->name == L"nftables")
-            nftables[key] = v;
     }
     if (task == Task::Poll || task == Task::Routine) {
         session(h.evidence, r.error);
         readEvidence(h, lines, true, task == Task::Poll);
         parseJournal(h, lines);
-        auto &facts = h.evidence.facts;
-        facts.erase(L"startupUnit");
-        facts.erase(L"startupStatus");
-        for (auto &[name, unit] : byName) {
-            if (unit.load != L"loaded" || (unit.active != L"active" && unit.active != L"activating"))
-                continue;
-            // A lifetime count alone cannot distinguish a loop from an old incident.
-            bool repeated = loops.contains(name);
-            if (previous && h.checked >= previous && h.checked - previous <= 600000 && unit.restarts >= 3)
-                for (auto &old : h.units)
-                    if (old.name == name && old.restarts >= 0 && unit.restarts - old.restarts >= 3)
-                        repeated = true;
-            auto since = starting[name];
-            if (repeated)
-                unit.startup = Unit::Startup::Loop;
-            else if (unit.active == L"activating" && since && remoteTime >= since && remoteTime - since >= 180)
-                unit.startup = Unit::Startup::Stalled;
-            // The isolation target need not be on the service watch list.
-            if (unit.issue() && name == (h.policy.service.empty() ? L"sshd" : h.policy.service)) {
-                facts[L"startupUnit"] = name;
-                facts[L"startupStatus"] = unit.status();
-            }
-        }
+        auto byName = readUnits(h, lines, previous, h.checked);
+        startupEvidence(h, byName[h.policy.service.empty() ? L"sshd" : h.policy.service]);
         auto &firewall = byName[L"nftables"];
-        if (firewall.load == L"loaded" && firewall.active == L"inactive")
-            firewall.completion = nftablesCompletion(nftables);
+        std::erase_if(h.checkTimes, [](auto &entry) { return entry.first.starts_with(L"startup/"); });
         h.hardware = parseHardware(lines);
         parseRoutine(h.protection, lines, firewall);
         if (task == Task::Poll)
@@ -526,6 +586,8 @@ inline bool parse(Host &h, Task task, const Result &r) {
     }
     return true;
 }
+#include "refresh.hpp"
+
 inline bool unreachable(const Result &r) {
     // Only retry transport failures before a remote command starts. In
     // particular, never retry a failed host key, signing request or login.
@@ -550,14 +612,26 @@ inline bool unreachable(const Result &r) {
 }
 
 template <typename Attempt>
-inline Host collectRoutes(Host h, Task task, const Cancel &stop, Attempt attempt) {
-    bool lastRoute = h.viaWireguard;
+inline Result tryRoutes(Host &h, const Cancel &stop, Attempt attempt) {
     h.viaWireguard = false;
     auto r = attempt(h);
     if (!h.wireguard.empty() && unreachable(r) && !(stop && *stop)) {
         h.viaWireguard = true;
         r = attempt(h);
     }
+    return r;
+}
+
+inline Result runCheck(Host h, Prefs prefs, const wstring &key, Cancel stop) {
+    return tryRoutes(h, stop, [&](const Host &target) {
+        return run(prefs, target, key == L"packages" ? Task::Packages : Task::Check, stop, key);
+    });
+}
+
+template <typename Attempt>
+inline Host collectRoutes(Host h, Task task, const Cancel &stop, Attempt attempt) {
+    bool lastRoute = h.viaWireguard;
+    auto r = tryRoutes(h, stop, attempt);
     // A fallback is still just one sample, one history entry and one alert.
     bool success = parse(h, task, r);
     if (!success && h.viaWireguard && task != Task::Extended) {

@@ -494,7 +494,8 @@ inline void App::render() {
         float x = W / 2 - 193;
         fill(at(x, H - 74, 386, 46), 0x282540, 9);
         outline(at(x, H - 74, 386, 46), 0x584c89, 9);
-        icon(warning ? Warning : CheckCircle, x + 24, H - 51, 19, warning ? gold : mint);
+        bool alert = warning || noticeWarning;
+        icon(alert ? Warning : CheckCircle, x + 24, H - 51, 19, alert ? gold : mint);
         wstring message = storage.blocked   ? L"Profile unavailable. Changes are temporary."
                           : storage.unsaved ? L"Unsaved changes. Check local storage."
                           : cacheFailed     ? L"Could not save monitoring results."

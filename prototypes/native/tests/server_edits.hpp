@@ -47,7 +47,34 @@ static void checkCachedResults() {
     hardware.portable = true;
     profile::writeHardware(hardware, h.hardware);
     assert(r.protection.filesRestricted && r.units[0].startup == Unit::Startup::Loop && r.units[0].restarts == 4);
+
+    h.checkTimes = {{L"base0", last + 3 * hour}, {L"aide", last + 4 * hour}, {L"startup/sshd", reopened}};
+    profile::Writer refreshed, unchanged;
+    unchanged.encode({}, Fleet{}, source);
+    assert(unchanged.bytes == inventory.bytes);
+    assert(profile::observations(refreshed, source, reopened));
+    Fleet recent = base;
+    assert(profile::restoreObservations(refreshed.bytes, recent, reopened - 1));
+    assert(!recent.hosts[0].checked && recent.hosts[0].checkTimes.empty());
+    assert(profile::restoreObservations(refreshed.bytes, recent, reopened));
+    assert(recent.hosts[0].checkTimes == h.checkTimes && recent.hosts[0].securityAttempt == h.securityAttempt);
+    h.checkTimes.clear();
+    profile::Writer invalid;
+    h.checkTimes[wstring(89, L'a')] = reopened;
+    assert(!profile::observations(invalid, source, reopened));
+    h.checkTimes.clear();
+    auto oversized = saved.bytes;
+    uint32_t count = 65;
+    memcpy(oversized.data() + oversized.size() - sizeof(count), &count, sizeof(count));
+    assert(!profile::restoreObservations(oversized, recent, reopened));
+
+    // The previous monitoring format ended just before the per-check timestamp count.
     auto oldCache = saved.bytes;
+    oldCache.resize(oldCache.size() - sizeof(uint32_t));
+    auto monitoringVersion = profile::monitoringFormat;
+    memcpy(oldCache.data(), &monitoringVersion, sizeof(monitoringVersion));
+    assert(profile::restoreObservations(oldCache, recent, reopened));
+    assert(recent.hosts[0].checkTimes.empty() && recent.hosts[0].units[0].restarts == 4);
     oldCache.resize(oldCache.size() - sizeof(uint32_t) * (1 + 2 * h.units.size()));
     auto hardwareVersion = profile::hardwareFormat;
     memcpy(oldCache.data(), &hardwareVersion, sizeof(hardwareVersion));
@@ -167,6 +194,26 @@ static void checkNamedProfiles() {
     app.update();
     assert(!app.pending.valid() && app.real.hosts[0].kernel != result.kernel);
     assert(profiles.find(2, app.real)->hosts[0].kernel == result.kernel);
+    // Two profiles can own the same host ID. A targeted reply belongs only to its original owner.
+    auto &background = profiles.find(2, app.real)->hosts[0];
+    auto deadline = background.securityAttempt;
+    background.busy = true;
+    app.activeCheck = L"base4";
+    std::promise<monitor::Result> reply;
+    app.checkReply = reply.get_future();
+    reply.set_value({0, L"COSMOS_START\nCOSMOS_EXTENDED -1 -1 -1 0\n", L""});
+    app.update();
+    assert(!app.inFlight() && !background.busy && background.protection[Protection::Audit] == 0);
+    assert(background.securityAttempt == deadline && background.checkTimes.contains(L"base4"));
+    assert(app.real.hosts[0].protection[Protection::Audit] == 1 && app.real.hosts[0].checkTimes.empty());
+    std::promise<monitor::Result> canceled;
+    app.activeCheck = L"base4";
+    app.checkReply = canceled.get_future();
+    background.busy = true;
+    app.abandon();
+    canceled.set_value({0, L"COSMOS_START\nCOSMOS_EXTENDED -1 -1 -1 1\n", L""});
+    app.update();
+    assert(!app.inFlight() && !background.busy && background.protection[Protection::Audit] == 0);
     app.toggleBackground(2);
     profiles.find(2, app.real)->hosts[0].checked = 0;
     app.update();
