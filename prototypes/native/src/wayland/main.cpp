@@ -6,6 +6,7 @@
 #include <clocale>
 #include <cstdio>
 #include "xdg-shell.h"
+#include "xdg-activation-v1.h"
 #include "fractional-scale-v1.h"
 #include "viewporter.h"
 #include "xdg-toplevel-icon-v1.h"
@@ -94,6 +95,7 @@ struct Window {
     wl_cursor_theme *theme = nullptr;
     wl_surface *cursor = nullptr, *view = nullptr;
     xdg_wm_base *shell = nullptr;
+    xdg_activation_v1 *activation = nullptr;
     xdg_surface *xdg = nullptr;
     xdg_toplevel *top = nullptr;
     wp_fractional_scale_manager_v1 *scales = nullptr;
@@ -105,7 +107,13 @@ struct Window {
     wl_data_device *device = nullptr;
     wl_data_offer *selection = nullptr;
     struct Offer {
-        bool utf = false, plain = false;
+        std::string mime;
+        void add(const char *name) {
+            // Echo the exact MIME spelling the clipboard source advertised.
+            if (!g_ascii_strcasecmp(name, "text/plain;charset=utf-8") ||
+                (mime.empty() && (!strcmp(name, "text/plain") || !strcmp(name, "UTF8_STRING"))))
+                mime = name;
+        }
     };
     std::map<wl_data_offer *, Offer> offers;
     int pasteFd = -1, pasteTarget = -1;
@@ -168,6 +176,8 @@ struct Window {
             wp_viewporter_destroy(porter);
         if (scales)
             wp_fractional_scale_manager_v1_destroy(scales);
+        if (activation)
+            xdg_activation_v1_destroy(activation);
         if (shell)
             xdg_wm_base_destroy(shell);
         for (auto &slot : frames)
@@ -215,9 +225,17 @@ struct Window {
         auto &tray = app.tray;
         return !app.windowState.hidden || (!tray.installed && (!tray.bus || now() >= tray.registerUntil));
     }
+    void activate() {
+        auto &token = app.tray.activationToken;
+        if (activation && view && !token.empty())
+            xdg_activation_v1_activate(activation, token.c_str(), view);
+        token.clear();
+    }
     void show() {
-        if (view)
+        if (view) {
+            activate();
             return;
+        }
         app.rememberHidden(false);
         boundW = boundH = 0;
         resizing = false;
@@ -300,6 +318,8 @@ struct Window {
                 }
                 slot.busy = true;
                 wl_surface_commit(view);
+                if (!app.tray.activationToken.empty())
+                    activate();
                 break;
             }
     }
@@ -313,9 +333,7 @@ struct Window {
                 self(p).offers[offer] = {};
                 static const wl_data_offer_listener formats{
                     [](void *p, wl_data_offer *offer, const char *name) {
-                        auto &f = self(p).offers[offer];
-                        f.utf |= !strcmp(name, "text/plain;charset=utf-8");
-                        f.plain |= !strcmp(name, "text/plain");
+                        self(p).offers[offer].add(name);
                     }};
                 wl_data_offer_add_listener(offer, &formats, p);
             },
@@ -341,9 +359,9 @@ struct Window {
     void paste() {
         if (app.editing < 0 || !selection || pasteFd >= 0)
             return;
-        auto f = offers[selection];
+        const auto &f = offers[selection];
         int pipe[2];
-        if ((!f.utf && !f.plain) || pipe2(pipe, O_CLOEXEC))
+        if (f.mime.empty() || pipe2(pipe, O_CLOEXEC))
             return;
         if (fcntl(pipe[0], F_SETFL, O_NONBLOCK) < 0) {
             close(pipe[0]);
@@ -353,7 +371,7 @@ struct Window {
         pasteFd = pipe[0];
         pasteTarget = app.editing;
         pasted.clear();
-        wl_data_offer_receive(selection, f.utf ? "text/plain;charset=utf-8" : "text/plain", pipe[1]);
+        wl_data_offer_receive(selection, f.mime.c_str(), pipe[1]);
         close(pipe[1]);
     }
     void receive() {
@@ -510,10 +528,11 @@ struct Window {
         bind(s.scales, wp_fractional_scale_manager_v1_interface);
         bind(s.porter, wp_viewporter_interface);
         bind(s.icons, xdg_toplevel_icon_manager_v1_interface);
+        bind(s.activation, xdg_activation_v1_interface);
     }
 
-    int run(bool probe) {
-        smoke = probe;
+    int run(bool probe, bool gnomeSmoke) {
+        smoke = probe || gnomeSmoke;
         display = wl_display_connect(nullptr);
         if (!display)
             throw std::runtime_error("Open COSMOS from a Wayland session.");
@@ -566,8 +585,13 @@ struct Window {
                 break;
             }
         };
+        if (gnomeSmoke)
+            app.windowState.hidden = true;
         if (!smoke) {
-            if (!app.tray.connect())
+            auto token = getenv("XDG_ACTIVATION_TOKEN");
+            std::string startup = token ? token : "";
+            unsetenv("XDG_ACTIVATION_TOKEN");
+            if (!app.tray.connect(startup))
                 return 0;
             if (!app.openProfile(profile::directory()) && app.storage.inUse)
                 throw std::runtime_error("The local COSMOS profile is already open.");
@@ -582,7 +606,24 @@ struct Window {
         while (!quit) {
             if (wl_display_dispatch_pending(display) < 0)
                 return 2;
-            if (smoke && presented) {
+            if (gnomeSmoke && presented) {
+                if (!view || app.tray.installed || app.windowState.hidden)
+                    return 3;
+                if (reopened) {
+                    control(0);
+                    if (wl_display_roundtrip(display) < 0 || quit || !view || app.windowState.hidden)
+                        return 3;
+                    control(2);
+                    if (!quit)
+                        return 3;
+                    break;
+                }
+                app.go(Preferences);
+                app.setOverlay(TrayOptions);
+                app.repaint();
+                presented = false;
+                reopened = true;
+            } else if (smoke && presented) {
                 if (reopened)
                     break;
                 // Exercise both directions on a real compositor without a desktop tray.
@@ -598,7 +639,10 @@ struct Window {
                 break;
             if (!smoke) {
                 app.tray.syncMenu(!app.verifying && app.fleet().canRefresh());
+                bool installed = app.tray.installed;
                 app.tray.process();
+                if (installed != app.tray.installed)
+                    app.repaint();
                 if (needsWindow())
                     show();
                 if (now() >= nextCheck) {
@@ -625,7 +669,9 @@ struct Window {
         }
         if (smoke && (!reopened || !presented))
             return 3;
-        if (smoke)
+        if (gnomeSmoke)
+            puts("GNOME Wayland frame delivery, tray fallback and window controls passed.");
+        else if (smoke)
             puts("Wayland frame delivery, hide to tray and restored frame passed.");
         return 0;
     }
@@ -646,7 +692,8 @@ int main(int argc, char **argv) {
             return 0;
         }
         if (argc > 2 ||
-            (argc == 2 && argument != "--preview" && argument != "--smoke" && argument != "--version"))
+            (argc == 2 && argument != "--preview" && argument != "--smoke" &&
+             argument != "--smoke-gnome" && argument != "--version"))
             return 1;
         if (argument == "--version") {
             puts("COSMOS " COSMOS_VERSION);
@@ -657,7 +704,7 @@ int main(int argc, char **argv) {
             return 0;
         }
         Window window(app);
-        return window.run(argument == "--smoke");
+        return window.run(argument == "--smoke", argument == "--smoke-gnome");
     } catch (const std::exception &e) {
         fprintf(stderr, "COSMOS: %s\n", e.what());
         return 1;

@@ -1,6 +1,6 @@
 # COSMOS
 
-A Windows and Linux desktop monitor for Arch Linux servers. The prototype starts in Demo with sample data. Turn off **Demo mode** in Settings to monitor your own servers.
+A Windows and Linux desktop monitor for Arch Linux and Debian servers. The prototype starts in Demo with sample data. Turn off **Demo mode** in Settings to monitor your own servers.
 
 [Open the product and engineering plan](../../docs/plan.md) · [Overview](preview/overview.png) · [Compact layout](preview/minimal.png) · [Tray and alerts](preview/tray.png)
 
@@ -8,11 +8,11 @@ A Windows and Linux desktop monitor for Arch Linux servers. The prototype starts
 
 ## Try it
 
-Choose a [release](https://github.com/kyaulabs/cosmos/releases) for Windows, Arch Linux, Ubuntu 26.04 or Fedora 43/44. The [Plasma Wayland guide](../../docs/wayland.md) covers Linux installation and testing.
+Choose a [release](https://github.com/kyaulabs/cosmos/releases) for Windows, Arch Linux, Ubuntu 26.04 or Fedora 43/44. The [GNOME and Plasma Wayland guide](../../docs/wayland.md) covers Linux installation and testing.
 
 Run `dist\COSMOS.exe` after [building the prototype](#build-and-test) on x64 Windows. The executable contains the artwork and all application code. It needs no installer, web view, .NET installation or additional VC++ redistributable. Live checks use your own MSYS2 installation.
 
-Close and Minimize leave COSMOS working in the tray. Choose **Exit COSMOS** on the tray menu to stop it. Click the tray icon to show or hide the window. Launching another copy opens the existing window.
+On GNOME without a tray extension, minimize to keep monitoring. Closing the window quits COSMOS. With a tray, Close and Minimize leave COSMOS running. Choose **Exit COSMOS** on the tray menu to stop it. Click the tray icon to show or hide the window. Launching another copy opens the existing window.
 
 COSMOS remembers the last normal window size and whether you exited with the window hidden. If the tray is unavailable, the window opens. Windows centers it in the available work area. On Wayland, the compositor chooses its position. COSMOS saves these preferences in an encrypted `profile.cosmos.window` file beside the local profile.
 
@@ -30,7 +30,7 @@ The selected profile always runs when Demo is off. Turn on **Background** for ea
 
 ## Local profile
 
-On Arch Linux, COSMOS saves an encrypted, owner-only file in the [XDG configuration directory](../../docs/wayland.md#local-profile). The systemd credentials service protects it for your local account. Profiles from Linux v0.0.3 and v0.0.4 upgrade on first open. Those releases cannot read the encrypted format. Windows and Linux profiles are separate.
+On Linux, COSMOS saves an encrypted, owner-only file in the [XDG configuration directory](../../docs/wayland.md#local-profile). The systemd credentials service protects it for your local account. Profiles from Linux v0.0.3 and v0.0.4 upgrade on first open. Those releases cannot read the encrypted format. Windows and Linux profiles are separate.
 
 On Windows, COSMOS saves your server profiles and Demo inventory in `%LOCALAPPDATA%\COSMOS\profile.cosmos`. Windows [Data Protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata) encrypts the contents for your account. Treat this file as private. Never attach it to an issue or include it in a build.
 
@@ -49,7 +49,11 @@ On Windows, if saving fails, retry after checking disk space and folder permissi
 4. Choose **Test SSH & save**. The existing SSH setup must trust the host and allow noninteractive public-key authentication. A YubiKey may still require a touch. If the host key is unknown or has changed, verify the fingerprint independently with your SSH client. COSMOS cannot approve a key or enter a PIN for you.
 5. A successful test starts system and service checks. In [Settings](preview/settings.png), choose 5, 10, 15 or 30 minutes. The default is 5 minutes. Existing 30-second and 1-minute profiles use 5 minutes on upgrade. Save 5 minutes before returning to v0.0.6, which cannot read longer intervals. Package checks run separately every **6 hours** by default. Choose 1h, 3h, 6h, 12h, Daily (24h) or Weekly (168h). **Check now** requests a fresh check.
 
-Install `pacman-contrib` on each Arch server. `checkupdates` uses a separate pacman database. COSMOS detects `paru`, then `yay`, on the server. The **AUR helper** field shows the detected name. Enter either name to override it, `none` to skip AUR checks or clear it to detect again. The helper queries the AUR from the server and can disclose installed foreign package names to that service. Results carry an **AUR** tag. If the helper fails, the server panel shows a warning and retains valid official updates. COSMOS never installs updates.
+**Debian** uses an [APT simulation](https://manpages.debian.org/trixie/apt/apt-get.8.en.html) against the server’s existing package indexes. Keep those indexes current on the server. COSMOS counts upgrades to installed packages and skips new dependencies and held packages. A failed check keeps the last good list.
+
+The default `sshd` watch follows Debian’s `ssh.service`. Security checks use the same refresh controls as Arch. Pending configuration lists `.dpkg-dist` and `.dpkg-old`. Pending reboot checks the installed kernel for the running flavor and `/run/reboot-required`. COSMOS recognizes `dailyaidecheck.timer`. A wrapper with no readable scan result remains unverified. SSH activity requires access to the system journal.
+
+**Arch Linux** requires `pacman-contrib` on each server. `checkupdates` uses a separate pacman database. COSMOS detects `paru`, then `yay`, on the server. The **AUR helper** field shows the detected name. Enter either name to override it, `none` to skip AUR checks or clear it to detect again. The helper queries the AUR from the server and can disclose installed foreign package names to that service. Results carry an **AUR** tag. If the helper fails, the server panel shows a warning and retains valid official updates. COSMOS never installs updates.
 
 Open [SSH activity](preview/ssh-activity.png) on a server to see up to 200 recent failed login, invalid user and attempt limit events. Each row shows UTC time, event type and source IP. One connection can produce several events. These entries alone cannot establish a break-in. COSMOS queries the last 24 hours of the system journal during service checks. The SSH account needs journal access, for example through `systemd-journal`. No usernames or full messages are returned. COSMOS encrypts these summaries locally and removes events older than 24 hours when running or next opened. Server exports exclude them.
 
@@ -153,7 +157,7 @@ For Linux, see [Build and test on Arch](../../docs/wayland.md#build-and-test). F
 
 The release build uses C++20 and [MSVC static linking with /MT](https://learn.microsoft.com/en-us/cpp/build/reference/md-mt-ld-use-run-time-library?view=msvc-170). The build prints its DLL imports. Distribute only `dist\COSMOS.exe`. The runtime never reads the preview PNGs. The preview command writes screenshots into the existing `preview` folder using the same Direct2D drawing code as the window. It always uses built-in samples and skips profile loading and saving.
 
-The normal tests use synthetic fixtures, temporary profiles and a hidden Win32 window. Two extra tests are opt-in. Run `.\build\ui.exe --tray` to briefly register the icon with Explorer and request a Windows test notification. Run `.\build\checks.exe <trusted-ssh-alias>` with a real alias to perform a fish-based SSH test, a systemd query and an Arch repository check. The latter uses the default MSYS2 root.
+The normal tests use synthetic fixtures, temporary profiles and a hidden Win32 window. Two extra tests are opt-in. Run `.\build\ui.exe --tray` to briefly register the icon with Explorer and request a Windows test notification. Run `.\build\checks.exe <trusted-ssh-alias>` with a real alias to perform a fish-based SSH test, a systemd query and a package check. The latter uses the default MSYS2 root.
 
 Windows and Linux use Neo Sans Pro Regular and Bold for the interface. Operator Mono Medium Italic displays technical values. Bold Italic highlights the active SSH address and package versions. Both italic faces use standard ligatures and contextual alternates.
 

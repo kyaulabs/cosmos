@@ -37,7 +37,8 @@ inline std::string launcher(const std::string &path) {
         !g_utf8_validate(path.c_str(), -1, nullptr))
         return {};
     std::string result = "[Desktop Entry]\nType=Application\nName=COSMOS\nIcon=org.cosmos.Monitor\n"
-                         "Terminal=false\nCategories=Network;Monitor;\nX-COSMOS-Managed=true\nExec=\"";
+                         "Terminal=false\nCategories=Network;Monitor;\nX-GNOME-UsesNotifications=true\n"
+                         "X-COSMOS-Managed=true\nExec=\"";
     for (char ch : path) {
         if (ch == '"' || ch == '$' || ch == '`' || ch == '\\')
             result += "\\\\";

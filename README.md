@@ -11,16 +11,16 @@
 [![linux](https://github.com/kyaulabs/cosmos/actions/workflows/linux-prototype.yml/badge.svg?branch=develop)](https://github.com/kyaulabs/cosmos/actions/workflows/linux-prototype.yml)\
 [![discord](https://img.shields.io/discord/88713030895943680?logo=discord&label=discord)](https://discord.gg/DSvUNYm)
 
-Monitor Arch Linux servers from Windows or KDE Plasma. COSMOS uses your existing SSH setup and needs no server agent.
+Monitor Arch Linux and Debian servers from Windows, KDE Plasma or GNOME. COSMOS uses your existing SSH setup and needs no server agent.
 
 **One C++20 executable per desktop. No UI framework. No managed runtime.**
 
 | Desktop | Graphics | Text | Size |
 | --- | --- | --- | ---: |
-| Windows x64 | Win32, Direct2D | DirectWrite | **378 KiB** |
-| Arch Linux x86-64 | Plasma Wayland, Cairo | Pango, FreeType | **265 KiB** |
+| Windows x64 | Win32, Direct2D | DirectWrite | **~400 KiB** |
+| Linux x86-64 | Wayland, Cairo | Pango, FreeType | **~290 KiB** |
 
-Packed sizes include [Neo Sans Pro and Operator Mono](prototypes/native/art/fonts/font-notices.txt), icons and artwork. Linux uses system libraries.
+Approximate packed sizes for Windows and Arch Linux include [Neo Sans Pro and Operator Mono](prototypes/native/art/fonts/font-notices.txt), icons and artwork. Linux uses system libraries.
 
 [**Download**](https://github.com/kyaulabs/cosmos/releases) · Windows x64 ZIP · Arch Linux · Ubuntu 26.04 · Fedora 43 / 44 · Source
 
@@ -32,7 +32,7 @@ Packed sizes include [Neo Sans Pro and Operator Mono](prototypes/native/art/font
 | **Updates · Windows** | **Security · Plasma** |
 | ![Updates showing installed and available package versions](prototypes/native/preview/updates.png) | ![Security checks and SSH events by server](prototypes/native/preview/wayland/security.png) |
 
-- Get **tray alerts** for outages and failed services. Track Arch and AUR updates.
+- Get **desktop alerts** for outages and failed services. Track Arch, AUR and Debian updates.
 - Compare **hardware** across servers. Inspect disk usage, Docker containers and libvirt VMs.
 - Open a **security report** to review SSH failures, kernel settings and hybrid key exchange for SSH and HTTPS.
 - Switch **profiles**, set a WireGuard fallback IP and transfer encrypted server lists between desktops.

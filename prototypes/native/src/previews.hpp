@@ -27,6 +27,16 @@ inline void previews(App &app) {
     app.preview(L"preview/server-compact.png", 1130, 720);
     app.openTab(7);
     app.preview(L"preview/server-updates.png");
+    {
+        auto &host = *app.demo.get(3);
+        auto original = host;
+        host.os = L"Debian GNU/Linux 13 (trixie)";
+        host.kernel = L"6.12.10+deb13-amd64";
+        host.aurWarning.clear();
+        host.packages = {{L"example:amd64", L"1.2-1", L"1.2-1+deb13u1"}};
+        app.preview(L"preview/debian.png");
+        host = std::move(original);
+    }
     app.openTab(5);
     app.eventList = true;
     app.preview(L"preview/ssh-activity.png");
@@ -76,7 +86,14 @@ inline void previews(App &app) {
     app.transferForm();
     app.preview(L"preview/transfer.png");
     app.setOverlay(TrayOptions);
+#ifndef _WIN32
+    app.tray.installed = true;
+#endif
     app.preview(L"preview/tray.png");
+#ifndef _WIN32
+    app.tray.installed = false;
+    app.preview(L"preview/gnome.png");
+#endif
     app.go(Services);
     app.sort = 2;
     app.preview(L"preview/services.png");

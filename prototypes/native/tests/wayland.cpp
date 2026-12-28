@@ -6,8 +6,29 @@
 #include <sys/un.h>
 #include "server_edits.hpp"
 #include "lists.hpp"
+#include "gnome_menu.hpp"
+#include "distro_security.hpp"
 #include "window.hpp"
 #include "transfer.hpp"
+
+static void checkGnomeDesktop() {
+    auto entry = desktop::launcher("/usr/bin/cosmos");
+    assert(entry.find("\nX-GNOME-UsesNotifications=true\n") != std::string::npos);
+    Window::Offer offer;
+    offer.add("UTF8_STRING");
+    assert(offer.mime == "UTF8_STRING");
+    offer.add("text/plain;charset=UTF-8");
+    offer.add("text/plain");
+    assert(offer.mime == "text/plain;charset=UTF-8");
+    App app;
+    Window window(app);
+    app.windowState.hidden = true;
+    assert(window.needsWindow());
+    app.tray.installed = true;
+    assert(!window.needsWindow());
+    app.tray.installed = false;
+    assert(window.needsWindow());
+}
 
 static void checkWordNavigation() {
     App app;
@@ -172,6 +193,24 @@ esac
     stub("findmnt", "echo rw,nosuid,nodev\n");
     stub("pacman", "exit 1\n");
     stub("resolvectl", "echo 'Link 1 (net): yes'\n");
+    stub("arch-release", "ID=arch\n");
+    stub("debian-release", "ID=\"debian\"\n");
+    stub("apt-get", R"SH(case "$1" in
+    indextargets)
+        test "$SCAN_TEST" = absent || echo /bin/sh
+        ;;
+    --simulate)
+        test "$2" = --no-download || exit 42
+        test "$SCAN_TEST" != error || exit 100
+        test "$SCAN_TEST" != empty || exit 0
+        test "$SCAN_TEST" != malformed || { echo 'Inst example [1]'; exit 0; }
+        echo 'Inst libfoo:amd64 [1:1.1~rc1] (1:1.1+deb13u1 Debian:stable [amd64])'
+        echo 'Inst dependency (2.0 Debian:stable [amd64])'
+        echo 'Conf libfoo:amd64 (1:1.1+deb13u1 Debian:stable [amd64])'
+        ;;
+    *) exit 42 ;;
+esac
+)SH");
     stub("checkupdates", "exit 2\n");
     stub("find", R"(case "$SCAN_TEST" in
     "") printf '/etc/one file.pacnew\0/etc/two.pacnew\0'; exit 0 ;;
@@ -216,8 +255,8 @@ exit 1
         esac ;;
     *NFailedUnits*) echo 2 ;;
     *InactiveExitTimestamp*sshd.service*)
-        printf 'Id=nftables.service\nLoadState=loaded\nActiveState=active\n'
-        printf 'Id=sshd.service\nLoadState=loaded\nActiveState=activating\nNRestarts=10\n' ;;
+        printf 'NRestarts=0\nId=nftables.service\nLoadState=loaded\nActiveState=active\n\n'
+        printf 'NRestarts=10\nId=sshd.service\nLoadState=loaded\nActiveState=activating\n' ;;
     list-units*) printf 'nginx.service loaded failed failed Web server\nbackup.timer loaded failed failed Backup\n' ;;
     is-active*) echo active ;;
     *) printf 'Id=nftables.service\nLoadState=loaded\nActiveState=active\n' ;;
@@ -228,6 +267,9 @@ esac
         Host h;
         h.policy.endpoint = L"https://service.example";
         auto run = [&](wstring cmd, std::string scenario = "") {
+            const wstring release = L"/etc/os-release";
+            for (auto at = cmd.find(release); at != wstring::npos; at = cmd.find(release))
+                cmd.replace(at, release.size(), wide(dir + "/arch-release"));
             return monitor::execute({"/usr/bin/env", "PATH=" + dir + ":/usr/bin", "SCAN_TEST=" + scenario, shell,
                                      shell == std::string("fish") ? "--no-config" : "--norc", "-c", utf8(cmd)},
                                     5000, nullptr);
@@ -243,6 +285,10 @@ esac
             assert(h.evidence.get(L"aideRun") == L"exit-code,1,7,1700000000");
             assert(h.evidence.get(L"aideCounts") == L"5,2,8");
             assert(response.output.find(L"aaaaaaaaaaaaaaaa") == wstring::npos);
+            if (task != monitor::Task::Extended) {
+                auto units = monitor::readUnits(h, split(response.output, L'\n'), 0, 0);
+                assert(units[L"nftables"].restarts == 0 && units[L"sshd"].restarts == 10);
+            }
             assert(h.evidence.get(L"startupUnit") == L"sshd" && h.evidence.get(L"startupStatus") == L"Restart loop");
             assert(h.hardware.diskSize() == 3145728 && h.hardware.disks.size() == 2);
             assert(h.hardware.cpu == L"Test CPU" && h.hardware.sockets == 2 && h.hardware.cores == 2);
@@ -299,11 +345,28 @@ esac
             check("timeout", -1, true);
         }
         h.detectedHelper = L"paru";
-        result = run(monitor::sshArguments(h, monitor::Task::Packages).back());
+        auto packageCommand = [&](const char *fixture) {
+            auto cmd = monitor::sshArguments(h, monitor::Task::Packages).back();
+            const wstring release = L"/etc/os-release";
+            cmd.replace(cmd.find(release), release.size(), wide(dir + "/" + fixture));
+            return cmd;
+        };
+        result = run(packageCommand("arch-release"));
         assert(monitor::parse(h, monitor::Task::Packages, result));
         assert(h.packages.size() == 1 && h.packages[0].aur);
+        auto apt = packageCommand("debian-release");
+        auto deb = run(apt);
+        assert(monitor::parse(h, monitor::Task::Packages, deb));
+        assert(h.packages.size() == 1 && !h.packages[0].aur && h.packages[0].name == L"libfoo:amd64");
+        assert(h.packages[0].from == L"1:1.1~rc1" && h.packages[0].to == L"1:1.1+deb13u1");
+        assert(deb.output.find(L"Debian:stable") == wstring::npos);
+        for (auto failure : {"absent", "error", "malformed"}) {
+            assert(!monitor::parse(h, monitor::Task::Packages, run(apt, failure)));
+            assert(h.packages.size() == 1 && !h.currentPackages());
+        }
+        assert(monitor::parse(h, monitor::Task::Packages, run(apt, "empty")) && h.packages.empty());
     }
-    for (auto file : {"aide", "virsh", "docker", "openssl", "findmnt", "pacman", "resolvectl", "journalctl", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "lsblk", "lscpu", "systemd-detect-virt", "systemctl"})
+    for (auto file : {"aide", "virsh", "docker", "openssl", "findmnt", "pacman", "resolvectl", "journalctl", "arch-release", "debian-release", "apt-get", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "lsblk", "lscpu", "systemd-detect-virt", "systemctl"})
         assert(!unlink((dir + "/" + file).c_str()));
 }
 
@@ -362,7 +425,7 @@ static void checkBus() {
     plasma.sync(examples());
     assert(plasma.tooltip.starts_with("<img "));
     assert(plasma.tooltip.find("data:image/png;base64,iVBOR") != std::string::npos);
-    setenv("XDG_CURRENT_DESKTOP", "other", 1);
+    setenv("XDG_CURRENT_DESKTOP", "ubuntu:GNOME", 1);
     Tray tray;
     int triggered = 0;
     tray.action = [&](int id) { triggered = id; };
@@ -379,6 +442,32 @@ static void checkBus() {
     for (int i = 0; i < 2500 && !tray.installed; i++)
         drain();
     assert(tray.installed);
+    assert(!tray.graphical && !tray.tooltip.starts_with("<img "));
+    bool notified = false;
+    constexpr auto notifications = "org.freedesktop.Notifications";
+    assert(sd_bus_request_name(watch, notifications, 0) >= 0);
+    static const sd_bus_vtable banners[] = {
+        SD_BUS_VTABLE_START(0),
+        SD_BUS_METHOD("Notify", "susssasa{sv}i", "u",
+                      [](sd_bus_message *m, void *p, sd_bus_error *) {
+                          const char *icon = nullptr, *hint = nullptr, *entry = nullptr;
+                          assert(sd_bus_message_skip(m, "su") > 0);
+                          assert(sd_bus_message_read(m, "s", &icon) > 0 && !strcmp(icon, desktop::appId));
+                          assert(sd_bus_message_skip(m, "ssas") > 0);
+                          assert(sd_bus_message_enter_container(m, 'a', "{sv}") > 0);
+                          assert(sd_bus_message_enter_container(m, 'e', "sv") > 0);
+                          assert(sd_bus_message_read(m, "s", &hint) > 0 && !strcmp(hint, "desktop-entry"));
+                          assert(sd_bus_message_read(m, "v", "s", &entry) > 0 && !strcmp(entry, desktop::appId));
+                          *static_cast<bool *>(p) = true;
+                          return sd_bus_reply_method_return(m, "u", 1u);
+                      }, SD_BUS_VTABLE_UNPRIVILEGED),
+        SD_BUS_VTABLE_END};
+    assert(sd_bus_add_object_vtable(watch, nullptr, "/org/freedesktop/Notifications", notifications,
+                                    banners, &notified) >= 0);
+    assert(tray.test());
+    for (int i = 0; i < 500 && !notified; ++i)
+        drain();
+    assert(notified);
     auto request = [&](vector<std::string> args) {
         args.insert(args.begin(), {"/usr/bin/busctl", "--user", "--timeout=3s"});
         auto pending = std::async(std::launch::async, monitor::execute, args, 4000, nullptr);
@@ -468,6 +557,7 @@ static void checkBus() {
     tray.sync(fleet);
     request({"call", dest, "/Menu", Tray::menu, "Event", "isvu", "2", "clicked", "s", "test", "0"});
     assert(triggered == 2);
+    checkGnomeMenu(tray, watch, request, drain);
     request({"call", dest, Tray::path, Tray::item, "Activate", "ii", "0", "0"});
     assert(visible && triggered == 2);
     request({"call", dest, Tray::path, Tray::item, "Activate", "ii", "10", "50"});
@@ -480,6 +570,12 @@ static void checkBus() {
     for (int i = 0; i < 500 && !triggered; ++i)
         drain();
     assert(triggered == 1 && !visible);
+    triggered = 0;
+    Tray relaunch;
+    assert(!relaunch.connect("test-launch-token"));
+    for (int i = 0; i < 500 && !triggered; ++i)
+        drain();
+    assert(triggered == 1 && tray.activationToken == "test-launch-token");
     request({"call", dest, "/Menu", Tray::menu, "Event", "isvu", "3", "clicked", "s", "test", "0"});
     assert(triggered == 3);
     sd_bus_flush_close_unref(watch);
@@ -490,6 +586,8 @@ static void checkBus() {
     assert(!tray.installed);
 }
 int main() {
+    checkGnomeDesktop();
+    checkDistroSecurity();
     checkWordNavigation();
     checkServerEdits();
     char temp[] = "/tmp/cosmos-test-XXXXXX";

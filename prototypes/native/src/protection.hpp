@@ -14,6 +14,9 @@ inline wstring routineQuery(int only = Protection::Count) {
     return script + L"echo COSMOS_PROTECTION ${failed:--1} $sync ${used:--1}' 2>/dev/null";
 }
 
+// Match ID exactly, without sourcing host-supplied shell code.
+constexpr auto debianCheck = LR"SH(tr -d "\"\047" </etc/os-release | grep -qx ID=debian)SH";
+
 // Keep filenames NUL-delimited on fd 3. Only classify find's C-locale errors
 // on stderr. Never return diagnostics or the names of inaccessible paths.
 inline wstring pendingQuery(bool disks) {
@@ -23,8 +26,10 @@ inline wstring pendingQuery(bool disks) {
         L"\\( -path /proc -o -path /sys -o -path /dev -o -path /run -o -fstype autofs "
         L"-o -fstype nfs -o -fstype nfs4 -o -fstype cifs -o -fstype fuse.sshfs \\) -prune -o " :
         L"timeout 3 find /etc ";
-    return L"printf COSMOS_PATHS=; { { if test -r " + root + L" && test -x " + root + L"; then " +
-           search + LR"SH(-type f -name \*.pacnew -print0 2>&1 >&3; echo "rc=$?"; else echo inaccessible; fi; } |
+    return L"if " + wstring(debianCheck) +
+           L"; then set -- -name \\*.dpkg-dist -o -name \\*.dpkg-old; else set -- -name \\*.pacnew; fi; "
+           L"printf COSMOS_PATHS=; { { if test -r " + root + L" && test -x " + root + L"; then " +
+           search + LR"SH(-type f \( "$@" \) -print0 2>&1 >&3; echo "rc=$?"; else echo inaccessible; fi; } |
 awk "/^find: .*: Permission denied$/ {denied=1; next}
      /^rc=0$/ {ok=1; next}
      /^rc=1$/ {failed=1; next}
@@ -42,7 +47,7 @@ inline wstring extendedQuery(int only = Protection::Count) {
     if (only == P::Count || only == P::Pacnew)
         script += pendingQuery(false);
     if (only == P::Count || only == P::Baseline)
-        script += L"for key in kernel.dmesg_restrict kernel.kptr_restrict fs.protected_regular fs.protected_fifos "
+        script += L"PATH=$PATH:/usr/sbin; for key in kernel.dmesg_restrict kernel.kptr_restrict fs.protected_regular fs.protected_fifos "
                   L"fs.suid_dumpable kernel.unprivileged_bpf_disabled net.ipv4.tcp_syncookies; do "
                   L"value=$(sysctl -n $key) || value=-1; echo COSMOS_SYSCTL=$key=$value; done; ";
     if (only == P::Count || only == P::Armor || only == P::Audit)
@@ -104,7 +109,8 @@ inline bool pendingPaths(Protection &p, const wstring &hex) {
             break;
         auto name = bytes.substr(start, end - start);
         start = end + 1;
-        if (name.size() > 4096 || !name.starts_with("/") || !name.ends_with(".pacnew"))
+        if (name.size() > 4096 || !name.starts_with("/") ||
+            !(name.ends_with(".pacnew") || name.ends_with(".dpkg-dist") || name.ends_with(".dpkg-old")))
             return false;
 #ifdef _WIN32
         int size = MultiByteToWideChar(CP_UTF8, 0, name.data(), int(name.size()), nullptr, 0);

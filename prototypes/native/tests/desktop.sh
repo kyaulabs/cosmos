@@ -12,6 +12,7 @@ mime="$XDG_DATA_HOME/mime/packages/org.cosmos.Monitor.xml"
 "$app" --install-desktop
 desktop-file-validate "$entry"
 grep -F 'Icon=org.cosmos.Monitor' "$entry"
+grep -Fx 'X-GNOME-UsesNotifications=true' "$entry"
 grep -F 'COSMOS 100%% test"' "$entry"
 test -s "$icon"
 test -s "$mime"

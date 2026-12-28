@@ -118,7 +118,8 @@ enum Icon {
     Play,
     Eye,
     Quantum,
-    Padlock
+    Padlock,
+    Debian
 };
 constexpr Icon groupIcons[] = {Home, Globe, Cube, Chip, Database, Cloud, Layers, FolderIcon};
 constexpr Color groupColors[] = {cyan, purple, 0x69debe, 0xf4b67a, 0xff92bb, 0x81a2ff, 0xe597ff, 0xc8c988};
@@ -300,7 +301,13 @@ struct Host {
     vector<wstring> watch;
     State state = State::Pending;
     wstring os, kernel, reason, packageNote, detectedHelper, aurWarning;
+    bool debian() const { return os == L"Debian" || os.starts_with(L"Debian "); }
+    bool sameUnit(const wstring &a, const wstring &b) const {
+        return a == b || (debian() && ((a == L"ssh" && b == L"sshd") || (a == L"sshd" && b == L"ssh")));
+    }
     wstring helper() const {
+        if (debian())
+            return {};
         auto &tool = aurHelper.empty() ? detectedHelper : aurHelper;
         return tool == L"paru" || tool == L"yay" ? tool : L"";
     }

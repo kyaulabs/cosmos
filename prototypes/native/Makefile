@@ -4,8 +4,8 @@ out := build/wayland
 app := dist/cosmos
 pkgs := wayland-client wayland-cursor xkbcommon pangocairo libsystemd freetype2 libcrypto
 protocols := $(shell pkg-config --variable=pkgdatadir wayland-protocols)
-schemas := xdg-shell viewporter fractional-scale-v1 xdg-toplevel-icon-v1
-vpath %.xml $(protocols)/stable/xdg-shell:$(protocols)/stable/viewporter:$(protocols)/staging/fractional-scale:$(protocols)/staging/xdg-toplevel-icon
+schemas := xdg-shell viewporter fractional-scale-v1 xdg-toplevel-icon-v1 xdg-activation-v1
+vpath %.xml $(protocols)/stable/xdg-shell:$(protocols)/stable/viewporter:$(protocols)/staging/fractional-scale:$(protocols)/staging/xdg-toplevel-icon:$(protocols)/staging/xdg-activation
 headers := $(schemas:%=$(out)/%.h)
 objects := $(schemas:%=$(out)/%.o) $(out)/fonts.o
 sources := $(wildcard src/*.hpp src/wayland/*.hpp) src/version.h

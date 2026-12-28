@@ -126,8 +126,8 @@ fi
 inline const wstring inventoryScript = wstring(dockerScript) + vmScript;
 
 // Scheduled and individual checks share each command. A manual refresh sends only its own section.
-constexpr auto policyHeader = LR"SH(
-set -f
+inline const wstring policyHeader = L"\nset -f\nPATH=$PATH:/usr/sbin\ndebian=0\n" +
+    wstring(debianCheck) + LR"SH( && debian=1
 fact() { printf 'COSMOS_FACT=%s=%s\n' "$1" "$2"; }
 )SH";
 constexpr auto tmpScript = LR"SH(
@@ -139,6 +139,7 @@ fi
 constexpr auto serviceHeader = LR"SH(
 fact service "$1"
 unit="$1.service"
+if [ "$debian" = 1 ] && [ "$1" = sshd ]; then unit=ssh.service; fi
 if [ "$(systemctl show "$unit" -p LoadState --value)" = loaded ]; then
 )SH";
 constexpr auto isolationScript = LR"SH(
@@ -164,7 +165,7 @@ constexpr auto aideScript = LR"SH(
 if command -v aide >/dev/null || pacman -Q aide >/dev/null; then
     fact aide unknown
     timer=
-    for t in aidecheck.timer aide-check.timer aide.timer; do
+    for t in aidecheck.timer aide-check.timer aide.timer dailyaidecheck.timer; do
         [ "$(systemctl show "$t" -p LoadState --value)" = loaded ] || continue
         timer=$t
         state=$(systemctl is-active "$t")
@@ -209,12 +210,14 @@ if command -v aide >/dev/null || pacman -Q aide >/dev/null; then
         done
     fi
     # Only stat a known input database. Never evaluate config directives or read its contents.
-    if [ -r /etc/aide.conf ]; then
+    cfg=/etc/aide.conf
+    if [ "$debian" = 1 ]; then cfg=/etc/aide/aide.conf; fi
+    if [ -r "$cfg" ]; then
         db=$(awk '
           $1=="@@define" && $2=="DBDIR" {dir=$3}
           /^[ \t]*database_in[ \t]*=[ \t]*file:\// {sub(/^[^:]+:/,""); print; exit}
           /^[ \t]*database_in[ \t]*=[ \t]*file:@@[{]DBDIR[}]\// && dir!="" {sub(/^[^}]+}/,""); print dir $0; exit}
-          /^[ \t]*(@@include|database_in)/ {exit}' /etc/aide.conf)
+          /^[ \t]*(@@include|database_in)/ {exit}' "$cfg")
         case "$db" in /*) if [ -f "$db" ]; then fact aideDb "$(stat -Lc %Y -- "$db")"; fi;; esac
     fi
 else
@@ -222,9 +225,18 @@ else
 fi
 )SH";
 constexpr auto poolsScript = LR"SH(
-if command -v php-fpm >/dev/null; then
+fpm=
+command -v php-fpm >/dev/null && fpm=php-fpm
+if [ "$debian" = 1 ]; then
+    set +f
+    for bin in /usr/sbin/php-fpm[0-9]*; do
+        [ -x "$bin" ] && fpm=${fpm:+$fpm,}${bin##*/}
+    done
+    set -f
+fi
+if [ -n "$fpm" ]; then
     fact pools unknown
-    ps -C php-fpm -o uid=,args= | awk '$2=="php-fpm:" && $3=="pool" && NF==4 {p[$4]=1;u[$1]=1}
+    ps -C "$fpm" -o uid=,args= | awk '$2~/^php-fpm([0-9.]+)?:$/ && $3=="pool" && NF==4 {p[$4]=1;u[$1]=1}
       END{if(length(p)) print "COSMOS_FACT=pools=" length(p) "," length(u)}'
 else
     fact pools absent
@@ -232,12 +244,25 @@ fi
 )SH";
 constexpr auto rebootScript = LR"SH(
 release=$(uname -r)
+if [ "$debian" = 1 ]; then
+    [ -f /run/reboot-required ] && fact rebootRequired 1
+    if kernels=$(dpkg-query -W -f='${db:Status-Status} ${Package}\n' 'linux-image-[0-9]*'); then
+        latest=$(printf '%s\n' "$kernels" | awk -v r="$release" '
+          function flavor(v){return sub(/^[0-9][0-9.]*(-[0-9]+|[+]deb[0-9.]+)?-/,"",v) ? v : ""}
+          $1=="installed" && sub(/^linux-image-/,"",$2) {
+              sub(/-unsigned$/,"",$2)
+              if(flavor(r)!="" && flavor(r)==flavor($2)) print $2
+          }' | sort -V | tail -1)
+        [ -n "$latest" ] && fact kernel "$latest"
+    fi
+else
 case "$release" in
     *-lts) pkg=linux-lts;; *-zen) pkg=linux-zen;; *-hardened) pkg=linux-hardened;;
     *-arch[0-9]*-[0-9]*) pkg=linux;; *) pkg=;;
 esac
 if [ -n "$pkg" ]; then
     pacman -Ql "$pkg" | awk '$2 ~ /^\/usr\/lib\/modules\/[^/]+\/pkgbase$/ {split($2,a,"/"); k=a[5]; n++} END{if(n==1)print "COSMOS_FACT=kernel=" k}'
+fi
 fi
 )SH";
 
@@ -319,7 +344,7 @@ inline void readEvidence(Host &h, const vector<wstring> &lines, bool routine, bo
     }
     static constexpr const wchar_t *extendedKeys[] = {
         L"tmp", L"aa", L"unit", L"service", L"dns", L"links", L"aide", L"timer", L"aideRun", L"aideCounts",
-        L"aideDb", L"pools", L"kernel", L"runningKernel", L"boot", L"disk", L"tls", L"tlsOffer"};
+        L"aideDb", L"pools", L"kernel", L"runningKernel", L"rebootRequired", L"boot", L"disk", L"tls", L"tlsOffer"};
     if (extended) {
         bool hadAide = e.facts.contains(L"aide");
         for (auto k : extendedKeys)
