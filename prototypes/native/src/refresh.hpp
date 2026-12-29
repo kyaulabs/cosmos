@@ -86,6 +86,26 @@ inline bool applyCheck(Host &h, const wstring &key, const Result &result) {
         }
         if (i == P::Baseline)
             p.observed = fresh.observed;
+    } else if (key == L"journal") {
+        parseJournal(sample, lines);
+        if (!sample.journalAvailable)
+            return false;
+        h.sshEvents = std::move(sample.sshEvents);
+        h.journalAvailable = true;
+        h.journalLimited = sample.journalLimited;
+    } else if (key == L"hardware") {
+        bool complete = false;
+        auto hw = parseHardware(lines, &complete);
+        if (!complete)
+            return false;
+        h.hardware = std::move(hw);
+        // Guest topology lives in evidence alongside the two independent inventories.
+        readEvidence(sample, lines, true, false);
+        for (auto k : {L"guest", L"sockets", L"coresPerSocket", L"threadsPerCore"}) {
+            e.facts.erase(k);
+            if (sample.evidence.facts.contains(k))
+                e.facts[k] = sample.evidence.get(k);
+        }
     } else if (key == L"docker" || key == L"vm") {
         bool vm = key == L"vm";
         readEvidence(sample, lines, true, false);

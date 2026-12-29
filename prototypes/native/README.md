@@ -132,7 +132,7 @@ In **Settings → Monitoring**, choose an interval for **Extended security check
 
 The routine inventory uses existing access to the local [Docker socket](https://docs.docker.com/engine/install/linux-postinstall/) and a [read-only libvirt connection](https://www.libvirt.org/manpages/virsh.html). The [Containers tab](preview/containers.png) flags unhealthy containers and management socket mounts. [Virtual machines](preview/guests.png) shows configured vCPUs and RAM, including stopped guests. Select a workload to mark it required or on demand. Required workloads trigger review when stopped. COSMOS never changes their state.
 
-On a server’s **Services** or **Updates** tab, choose **Refresh** to check only the watched services or available packages for that server.
+Use **Refresh** inside **Hardware**, **SSH Activity**, **Containers**, **Virtual Machines**, **Services** or **Updates** to refresh just that tab for one server. The other checks keep their schedules.
 
 To refresh one result, open a server’s **Host Checks**, select a row and choose **Refresh** in its details. Only that check runs. Its timestamp survives a restart, and the routine and extended schedules stay on track. **Package freshness** runs the package check. **AIDE integrity** reads the latest result without starting a scan.
 

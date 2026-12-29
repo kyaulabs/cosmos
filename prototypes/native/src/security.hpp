@@ -242,11 +242,16 @@ inline void App::activityChart(const Host &h, RegionF area) {
     using namespace security;
     float x = area.left + 20, y = area.top, w = area.right - x - 20, height = area.bottom - y;
     card(*this, area);
-    text(L"SSH activity", x, y + 10, w - 95, 28, 16, white, 600);
-    text(L"Last 24h", x + w - 100, y + 10, 80, 28, 13, muted, 500, End);
-    icon(Right, x + w - 5, y + 25, 16, purple);
-    if (reportTab != 5)
+    bool detail = reportTab == 5;
+    float end = x + w - (detail ? 136 : 20);
+    text(L"SSH activity", x, y + 10, end - x - 75, 28, 16, white, 600);
+    text(L"Last 24h", end - 80, y + 10, 80, 28, 13, muted, 500, End);
+    if (detail)
+        checkButton(h, L"journal", x + w - 120, y + 8);
+    else {
+        icon(Right, x + w - 5, y + 25, 16, purple);
         hit(area, [this] { openTab(5); });
+    }
     if (!h.journalAvailable || !h.online()) {
         text(h.online() ? L"Journal unavailable" : L"Last known activity", x, y + 40, w, 28, 14, muted);
         return;
