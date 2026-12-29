@@ -481,7 +481,8 @@ inline void App::securityReport(const Host &h) {
     card(*this, at(x, y, w, bottom - y));
     text(vm ? L"Virtual machines" : L"Containers", x + 18, y, 217, 52, 18, white, 600);
     text((source != L"ok" ? L"Incomplete   ·   " : wstring()) + to_wstring(running) + L" running   ·   " +
-         to_wstring(items.size() - running) + L" stopped", right - 357, y, 338, 52, 13, muted, 500, End);
+         to_wstring(items.size() - running) + L" stopped", right - 494, y, 338, 52, 13, muted, 500, End);
+    checkButton(h, vm ? L"vm" : L"docker", right - 140, y + 10);
     y += 52;
     auto cells = [&](vector<wstring> values, const Finding *r, float rh) {
         constexpr float guests[] = {0, .18f, .30f, .38f, .48f, .59f, .72f, 1};

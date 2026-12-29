@@ -118,6 +118,23 @@ static void checkLists(App &app, auto render) {
     assert(labels[1].glyph == Cube && labels[1].tint == groupColors[vm.icon] && labels[1].name == L"VM");
     assert(groupLabel(Group{3, L"Build nodes", vm.icon}).name == L"Build nodes");
     {
+        Hardware hw;
+        constexpr uint64_t gib = 1024 * 1024;
+        assert(hardware::summary(hw, true) == L"— vCPUs • — RAM • — HD");
+        hw.threads = 1;
+        hw.ram = 2 * gib;
+        hw.available = gib;
+        hw.disks = {25 * gib, 25 * gib};
+        assert(hardware::summary(hw, true) == L"1 vCPU • 2GB RAM • 50GB HD");
+        hw.threads = 6;
+        hw.ram = 512 * 1024;
+        hw.disks = {1024 * gib, 512 * gib};
+        assert(hardware::summary(hw, true) == L"6 vCPUs • 512MB RAM • 1.5TB HD");
+        hw.sockets = 2;
+        hw.threads = 32;
+        assert(hardware::summary(hw, false) == L"32 logical CPUs • 512MB RAM • 1.5TB HD");
+    }
+    {
         Host guest;
         guest.groups = {3};
         auto &hw = guest.hardware;
@@ -223,6 +240,30 @@ static void checkLists(App &app, auto render) {
     auto beforeServices = sample.lastGood, beforeSecurity = sample.securityAttempt;
     auto beforePoll = sample.checked;
     float buttonX = app.W - app.margin - 80, buttonY = tabY + 76;
+    float panelTop = app.H < 800 ? 251.f : 302.f;
+    auto checkTab = [&](int position, const wstring &key, float offset) {
+        click(centers[position], tabY);
+        bool events = app.eventList;
+        auto times = sample.checkTimes;
+        click(buttonX, panelTop + offset);
+        assert(app.reportTab == order[position] && app.eventList == events);
+        times[key] = sample.checkTimes.at(key);
+        assert(times[key] > beforeServices && sample.checkTimes == times);
+        assert(sample.lastGood == beforeServices && sample.checked == beforePoll);
+        assert(sample.securityAttempt == beforeSecurity && sample.lastPackages == beforeServices);
+        sample.busy = true;
+        render();
+        assert(app.locate(buttonX, panelTop + offset) < 0);
+        sample.busy = false;
+        render();
+    };
+    checkTab(1, L"docker", 65);
+    checkTab(2, L"hardware", app.H < 800 ? 14.f : 12.f);
+    // The refresh action belongs to the tab, outside the Memory card.
+    assert(app.locate(app.W - app.margin - 18, panelTop + 7) >= 0);
+    assert(app.locate(buttonX, panelTop + 65) < 0);
+    checkTab(6, L"journal", 24);
+    checkTab(8, L"vm", 65);
     click(centers[5], tabY);
     click(buttonX, buttonY);
     auto serviceStamp = sample.checkTimes.at(L"services");

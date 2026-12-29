@@ -1,6 +1,7 @@
 #pragma once
 namespace hardware {
-inline wstring size(uint64_t kib) {
+inline wstring size(uint64_t kib, bool compact = false) {
+    static constexpr const wchar_t *shortUnits[] = {L"KB", L"MB", L"GB", L"TB", L"PB"};
     static constexpr const wchar_t *units[] = {L" KiB", L" MiB", L" GiB", L" TiB", L" PiB"};
     double n = double(kib);
     int i = 0;
@@ -9,9 +10,18 @@ inline wstring size(uint64_t kib) {
         ++i;
     }
     auto tenths = uint64_t(std::round(n * 10));
-    return to_wstring(tenths / 10) + (tenths % 10 ? L"." + to_wstring(tenths % 10) : L"") + units[i];
+    return to_wstring(tenths / 10) + (tenths % 10 ? L"." + to_wstring(tenths % 10) : L"") +
+           (compact ? shortUnits[i] : units[i]);
 }
 inline wstring count(int n) { return n ? to_wstring(n) : L"—"; }
+
+inline wstring summary(const Hardware &hw, bool guest) {
+    auto capacity = [](uint64_t kib) -> wstring { return kib ? size(kib, true) : L"—"; };
+    auto cpus = count(hw.threads) + (guest ? L" vCPU" : L" logical CPU");
+    if (hw.threads != 1)
+        cpus += L"s";
+    return cpus + L" • " + capacity(hw.ram) + L" RAM • " + capacity(hw.diskSize()) + L" HD";
+}
 
 inline void meter(App &app, float x, float y, float width, int percent, Color c) {
     app.fill(at(x, y, width, 5), 0x303448, 3);
@@ -130,8 +140,9 @@ inline void row(App &app, const Host &h, const Topology &layout, float left,
         app.text(part, x, y, width, 18, float(font), c, 500);
         y += 18;
     }
-    auto stamp = h.lastGood ? age(h.lastGood) : L"Awaiting a check";
-    if (!h.online() && h.lastGood)
+    auto checked = h.checkStamp(L"hardware", h.lastGood);
+    auto stamp = checked ? age(checked) : L"Awaiting a check";
+    if (!h.online() && checked)
         stamp = L"Last known · " + stamp;
     app.text(stamp, x, y, width, 18, 12, muted);
     if (!fits && app.hot(at(x, y - 18.f * cpu.size(), width, 18.f * cpu.size())))
@@ -165,6 +176,14 @@ inline void App::hardwarePanel(const Host &h, float top, float bottom) {
     const auto &hw = h.hardware;
     float x = railW + margin, w = W - margin - x;
     bool compactView = H < 800;
+    auto layout = topology(fleet(), h);
+    float bar = top - (compactView ? 2.f : 4.f), right = x + w;
+    icon(layout.guest ? Cube : Chip, x + 10, bar + 16, 17, layout.guest ? mint : purple);
+    text(hardware::summary(hw, layout.guest), x + 28, bar, w - 326, 32, 13, body);
+    text(L"Last check   " + age(h.checkStamp(L"hardware", h.lastGood)),
+         right - 286, bar, 150, 32, 13, muted, 500, End);
+    checkButton(h, L"hardware", right - 120, bar);
+    top += 39;
     float height = compactView ? 128.f : 151.f, gap = 16;
     auto card = [&](float left, float y, float width, float high, Icon glyph, const wstring &title) {
         fill(at(left, y, width, high), panel, 12);
@@ -174,7 +193,6 @@ inline void App::hardwarePanel(const Host &h, float top, float bottom) {
     };
     float cpu = floorf((w - gap) * .6f), ram = w - cpu - gap, rx = x + cpu + gap;
     card(x, top, cpu, height, Chip, hw.cpu.empty() ? L"CPU model unavailable" : hw.cpu);
-    auto layout = topology(fleet(), h);
     const wchar_t *labels[] = {L"CPU sockets", L"Total cores", L"Logical CPUs"};
     const wchar_t *guestLabels[] = {L"Virtual sockets", L"Cores per socket", L"Threads per core"};
     for (int i = 0; i < 3; ++i) {
@@ -190,7 +208,7 @@ inline void App::hardwarePanel(const Host &h, float top, float bottom) {
          top + 77, ram - 40, 24, 14, body);
     meter(*this, rx + 20, top + height - 21, ram - 40,
           hw.memoryKnown && hw.ram ? int(100 * (hw.ram - hw.available) / hw.ram) : 0, purple);
-    float y = top + height + gap, end = bottom - 39;
+    float y = top + height + gap, end = bottom;
     float leftW = floorf((w - gap) * .32f), mx = x + leftW + gap, mw = w - gap - leftW;
     card(x, y, leftW, end - y, Database, L"Physical disks");
     card(mx, y, mw, end - y, FolderIcon, L"Local filesystems");
@@ -233,11 +251,4 @@ inline void App::hardwarePanel(const Host &h, float top, float bottom) {
     if (limit)
         fill(at(W - margin - 6, y + rh * rows * scroll / (rows + limit), 3, rh * rows * rows / (rows + limit)),
              0x535972, 2);
-    wstring note = L"Counts reflect online CPUs and whole disks visible to Linux.";
-    if (layout.guest) {
-        note = hw.threads ? to_wstring(hw.threads) + (hw.threads == 1 ? L" online vCPU" : L" online vCPUs")
-                          : L"vCPU count unavailable";
-        note += L"  ·  CPU topology and disks as reported by the guest.";
-    }
-    text(note, x + 4, end + 5, w - 8, 30, 13, muted);
 }

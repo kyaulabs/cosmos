@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.23
+
+Refresh **Hardware**, **SSH Activity**, **Containers** or **Virtual Machines** for one server without running a full check.
+
+- Choose **Refresh** inside a tab to update just that report. Other checks keep their schedules.
+- See the CPU count, total RAM and combined disk capacity beside the last hardware check. The server list also shows when hardware was last checked.
+- Keep the last complete hardware or SSH activity results if a manual refresh returns an incomplete reply.
+
+Exit COSMOS before upgrading. Your saved profiles and monitoring schedules carry over.
+
+### 0.0.23 commits
+
+- 🚀 **Reports** — Refresh hardware, SSH activity and workloads independently ([be391ab](https://github.com/kyaulabs/cosmos/commit/be391ab1e0a84da19517e44c03a9912603b4ba87)).
+
 ## 0.0.22
 
 Refresh **Services** or **Updates** for one server without running a full check.

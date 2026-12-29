@@ -35,7 +35,7 @@ if [ -n "$disks" ]; then
 fi
 )SH";
 
-inline Hardware parseHardware(const vector<wstring> &lines) {
+inline Hardware parseHardware(const vector<wstring> &lines, bool *snapshotComplete = nullptr) {
     Hardware hw;
     bool valid = true, devicesDone = false, devicesValid = true;
     // Limiting each field to fifteen digits bounds sums across 128 filesystems.
@@ -100,5 +100,8 @@ inline Hardware parseHardware(const vector<wstring> &lines) {
         hw.disks.clear();
     std::sort(hw.disks.begin(), hw.disks.end());
     hw.complete &= valid && !hw.mounts.empty();
+    // A manual refresh must not replace a good snapshot with a truncated reply.
+    if (snapshotComplete)
+        *snapshotComplete = hw.threads && hw.memoryKnown && devicesDone && devicesValid && hw.complete;
     return hw;
 }
