@@ -226,11 +226,19 @@ fi
 )SH";
 constexpr auto poolsScript = LR"SH(
 fpm=
-command -v php-fpm >/dev/null && fpm=php-fpm
+# is-enabled can also succeed for static units. Only include explicitly enabled services.
+add_fpm() {
+    case "$(systemctl is-enabled "$2.service")" in
+        enabled|enabled-runtime) fpm=${fpm:+$fpm,}$1 ;;
+    esac
+}
+command -v php-fpm >/dev/null && add_fpm php-fpm php-fpm
 if [ "$debian" = 1 ]; then
     set +f
     for bin in /usr/sbin/php-fpm[0-9]*; do
-        [ -x "$bin" ] && fpm=${fpm:+$fpm,}${bin##*/}
+        [ -x "$bin" ] || continue
+        name=${bin##*/}
+        add_fpm "$name" "php${name#php-fpm}-fpm"
     done
     set -f
 fi

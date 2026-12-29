@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.22
+
+Refresh **Services** or **Updates** for one server without running a full check.
+
+- Use **Refresh** inside either tab to check watched services or available packages. Other checks keep their schedules. An incomplete service check keeps the last complete results.
+- Find **Overview** first in each server report, followed by the remaining tabs in alphabetical order.
+- **PHP-FPM pool users** appears only for enabled PHP-FPM services on Arch Linux and Debian. If the SSH account cannot see the workers of an enabled service, the check remains **Unverified**.
+
+Exit COSMOS before upgrading. To clear an old PHP-FPM finding, refresh it in **Host Checks** or wait for the next extended check.
+
+### 0.0.22 commits
+
+- 🚀 **Reports** — Refresh services and updates independently ([a0dc8ff](https://github.com/kyaulabs/cosmos/commit/a0dc8ff58f3ff9eaf7ff214ffa8685c8a1516d1a)).
+
 ## 0.0.21
 
 Monitor Debian and Arch Linux servers together on Windows, KDE Plasma or GNOME.

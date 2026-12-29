@@ -485,7 +485,7 @@ inline void App::list(float top) {
                 case 3:
                     return u.detail() < v.detail();
                 default:
-                    return l.lastGood > r.lastGood;
+                    return l.servicesChecked() > r.servicesChecked();
                 }
             }
             if (page == Updates) {
@@ -725,7 +725,7 @@ inline void App::list(float top) {
                 text(p.from, col(.47f), m - 13, .197f * u - 6, 26, 13, muted, 400, Start, true);
                 text(p.to, col(.667f), m - 13, .193f * u - 6, 26, 13, mint, 600, Start, true);
             }
-            text(age(page == Services ? h.lastGood : h.lastPackages), col(.86f), m - 13, .14f * u - 23, 26,
+            text(age(page == Services ? h.servicesChecked() : h.lastPackages), col(.86f), m - 13, .14f * u - 23, 26,
                  13, muted);
         }
         icon(Right, end - 24, m, 15, hot(r) ? purple : faint, 2);

@@ -256,7 +256,9 @@ inline void App::serverPanel(const Host &h, float top, float bottom) {
     int n = updates ? int(h.packages.size()) : int(h.units.size());
     icon(updates ? Box : Pulse, tx + 26, y + 26, 19, purple);
     text(wstring(updates ? L"Package updates" : L"Services") + L"   ·   " + to_wstring(n),
-         tx + 46, y, w - 68, 52, 18, white, 600);
+         tx + 46, y, w - 206, 52, 18, white, 600);
+    if (updates || !h.watch.empty())
+        checkButton(h, updates ? L"packages" : L"services", right - 140, y + 25);
     wstring source = h.debian() ? L"Debian · local APT indexes" : L"Arch repositories";
     if (!h.aurWarning.empty())
         source += L"   ·   " + h.aurWarning;
@@ -265,7 +267,9 @@ inline void App::serverPanel(const Host &h, float top, float bottom) {
     wstring note = updates ? (!h.packageNote.empty() ? h.packageNote : h.lastPackages ?
                              source : h.debian() ? L"Waiting for APT…" : L"Waiting for checkupdates…")
                           : L"systemd units   ·   " + to_wstring(h.issues()) + L" with issues";
-    text(h.online() ? note : L"Last known results   ·   " + note, tx + 20, y + 45, w - 40, 26, 14, muted);
+    if (!updates && h.servicesChecked() && !h.watch.empty())
+        note += L"   ·   " + age(h.servicesChecked());
+    text(h.online() ? note : L"Last known results   ·   " + note, tx + 20, y + 45, w - 180, 26, 14, muted);
     y += 82;
     int rows = max(1, int((bottom - y - 6) / step));
     limit = max(0, n - rows);
