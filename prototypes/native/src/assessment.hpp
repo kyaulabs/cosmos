@@ -177,10 +177,13 @@ inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
     // Service startup and sandbox settings are independent. An accepted
     // isolation exception must never suppress a restart warning.
     auto startup = [&](const wstring &name, const wstring &status) {
+        bool watched = std::any_of(h.watch.begin(), h.watch.end(), [&](const auto &unit) {
+            return h.sameUnit(name, unit);
+        });
         add({L"startup/" + name, L"Service startup", name + L" · " + status,
              L"Stable service startup", L"systemd · " + name + L".service",
              L"Review the service journal after 3 minutes starting or 3 automatic restarts in 10 minutes.",
-             Review, h.lastGood, Server});
+             Review, watched ? h.servicesChecked() : h.lastGood, Server});
     };
     auto service = p.service.empty() ? L"sshd" : p.service;
     bool targetIssue = get(L"startupUnit") == service && !get(L"startupStatus").empty();

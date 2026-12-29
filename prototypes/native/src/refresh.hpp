@@ -18,7 +18,35 @@ inline bool applyCheck(Host &h, const wstring &key, const Result &result) {
     auto &p = h.protection;
     auto &e = h.evidence;
     Host sample;
-    if (i == P::Loader || !name.empty()) {
+    auto updateStartup = [&](const Unit &unit) {
+        auto target = h.policy.service.empty() ? L"sshd" : h.policy.service;
+        if (h.sameUnit(unit.name, target)) {
+            auto selected = unit;
+            selected.name = target;
+            startupEvidence(h, selected);
+        }
+    };
+    if (key == L"services") {
+        if (h.watch.empty())
+            return false;
+        auto units = readUnits(h, lines, h.servicesChecked(), current);
+        // Reject a partial reply before changing any displayed status or evidence.
+        vector<Unit> watched;
+        for (const auto &wanted : h.watch) {
+            auto &unit = units[wanted];
+            if (unit.load.empty() || unit.active.empty())
+                return false;
+            watched.push_back(std::move(unit));
+        }
+        h.units = std::move(watched);
+        for (const auto &unit : h.units) {
+            updateStartup(unit);
+            if (unit.name == L"nftables") {
+                p.values[P::Loader] = unit.good() ? 1 : unit.issue() ? 0 : -1;
+                h.checkTimes[P::key(P::Loader)] = current;
+            }
+        }
+    } else if (i == P::Loader || !name.empty()) {
         if (i == P::Loader)
             name = L"nftables";
         auto units = readUnits(h, lines, h.checkStamp(key, h.lastGood), current);
@@ -28,12 +56,7 @@ inline bool applyCheck(Host &h, const wstring &key, const Result &result) {
         if (i == P::Loader) {
             p.values[i] = unit.good() ? 1 : unit.issue() ? 0 : -1;
         } else {
-            auto target = h.policy.service.empty() ? L"sshd" : h.policy.service;
-            if (h.sameUnit(name, target)) {
-                auto selected = unit;
-                selected.name = target;
-                startupEvidence(h, selected);
-            }
+            updateStartup(unit);
             for (auto &old : h.units)
                 if (h.sameUnit(old.name, name)) {
                     auto label = old.name;

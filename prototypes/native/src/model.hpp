@@ -337,6 +337,7 @@ struct Host {
     vector<SshEvent> sshEvents;
     bool journalAvailable = false, journalLimited = false;
     Tick checked = 0, lastGood = 0, securityAttempt = 0, lastPackages = 0, packageAttempt = 0;
+    Tick servicesChecked() const { return checkStamp(L"services", lastGood); }
     vector<int> history;
     int elapsed = 0;
     bool busy = false, paused = false, viaWireguard = false;

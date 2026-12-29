@@ -237,7 +237,22 @@ exit 1
         *) printf 'Use%%\n32%%\n' ;;
     esac
 )");
+    for (auto name : {"php-fpm", "php-fpm8.3", "php-fpm8.4"})
+        stub(name, "exit 1\n");
+    stub("ps", R"SH(test "$SCAN_TEST" != hidden || exit 1
+case "$2" in
+    php-fpm|php-fpm8.4) printf '10 php-fpm: pool first\n11 php-fpm: pool second\n' ;;
+    *) echo '10 php-fpm: pool unexpected' ;;
+esac
+)SH");
     stub("systemctl", R"(case "$*" in
+    is-enabled*php*fpm*.service*)
+        case "$SCAN_TEST:$2" in
+            enabled:php-fpm.service|hidden:php-fpm.service) echo enabled ;;
+            mixed:php8.4-fpm.service) echo enabled-runtime ;;
+            static:*) echo static ;;
+            *) echo disabled; exit 1 ;;
+        esac ;;
     *aidecheck.timer*LoadState*) echo loaded ;;
     *aidecheck.service*)
         case "$SCAN_TEST" in
@@ -319,6 +334,31 @@ esac
         assert(h.evidence.get(L"aideCounts") == L"5,2,8" && h.evidence.items.size() == 2);
         assert(h.protection[Protection::Logs] == 32 && h.protection[Protection::Baseline] == 3);
         assert(h.protection.failedUnits.size() == 2 && h.protection.pendingFiles.size() == 2);
+        // A visible worker is not enough if its unit is disabled. A hidden worker
+        // on an enabled unit must still count as an unverified observation.
+        auto pools = monitor::sshArguments(h, monitor::Task::Check, L"pools").back();
+        auto checkPools = [&](const char *state, const wstring &expected) {
+            auto reply = run(pools, state);
+            assert(monitor::applyCheck(h, L"pools", reply));
+            assert(h.evidence.get(L"pools") == expected);
+            assert((security::assess(h, Prefs{}, wallNow()).find(L"pools") != nullptr) == !expected.empty());
+        };
+        checkPools("enabled", L"2,2");
+        checkPools("disabled", L"");
+        checkPools("static", L"");
+        checkPools("hidden", L"unknown");
+        auto release = pools.find(L"/etc/os-release");
+        pools.replace(release, wcslen(L"/etc/os-release"), wide(dir + "/debian-release"));
+        auto bins = pools.find(L"/usr/sbin/php-fpm");
+        pools.replace(bins, wcslen(L"/usr/sbin/php-fpm"), wide(dir + "/php-fpm"));
+        checkPools("mixed", L"2,2");
+        checkPools("disabled", L"");
+        Host services = h;
+        services.watch = {L"sshd", L"nftables"};
+        auto serviceReply = run(monitor::sshArguments(services, monitor::Task::Check, L"services").back());
+        assert(monitor::applyCheck(services, L"services", serviceReply));
+        assert(services.units.size() == 2 && services.units[0].startup == Unit::Startup::Loop);
+        assert(services.units[1].good() && services.securityAttempt == securityTime);
         auto scan = [&](std::string scenario, const wstring &expected) {
             auto reply = run(monitor::sshArguments(h, monitor::Task::Extended).back(), scenario);
             assert(monitor::parse(h, monitor::Task::Extended, reply));
@@ -366,7 +406,7 @@ esac
         }
         assert(monitor::parse(h, monitor::Task::Packages, run(apt, "empty")) && h.packages.empty());
     }
-    for (auto file : {"aide", "virsh", "docker", "openssl", "findmnt", "pacman", "resolvectl", "journalctl", "arch-release", "debian-release", "apt-get", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "lsblk", "lscpu", "systemd-detect-virt", "systemctl"})
+    for (auto file : {"php-fpm", "php-fpm8.3", "php-fpm8.4", "ps", "aide", "virsh", "docker", "openssl", "findmnt", "pacman", "resolvectl", "journalctl", "arch-release", "debian-release", "apt-get", "checkupdates", "paru", "find", "sysctl", "cat", "timedatectl", "df", "lsblk", "lscpu", "systemd-detect-virt", "systemctl"})
         assert(!unlink((dir + "/" + file).c_str()));
 }
 
