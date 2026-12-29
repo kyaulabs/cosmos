@@ -92,7 +92,7 @@ inline void App::reportOverlay() {
             {L"AIDE integrity", L"Latest check and timer", 2},
             {L"Packages and reboot", L"Cache and matching kernel", 1},
             {L"Temporary storage", L"Required mount flags", 1},
-            {L"PHP-FPM users", L"Visible pool counts", 2},
+            {L"PHP-FPM users", L"Enabled services only", 2},
             {L"Workload isolation", L"Selected systemd service", 1},
             {L"Containers", L"Local Docker socket", 2},
             {L"DNS policy", L"Readable resolver policy", 1},
@@ -194,6 +194,8 @@ inline void App::reportOverlay() {
     if (!r) {
         if (finding.starts_with(L"startup/"))
             heading(L"No current startup warning");
+        else if (finding == L"pools")
+            heading(L"No enabled PHP-FPM service");
         else if (finding == L"vm" || finding == L"docker")
             heading(L"Inventory check complete");
         else

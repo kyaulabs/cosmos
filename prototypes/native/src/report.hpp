@@ -24,9 +24,9 @@ inline std::array<wstring, 9> reportTabNames(const Host &h, const Assessment &da
             name += L" · " + to_wstring(n) + (limited ? L"+" : L"");
         return name;
     };
-    return {L"Overview", L"Post-quantum", L"Host checks", counted(L"Containers", data.boxes),
-            counted(compact ? L"VMs" : L"Virtual machines", data.guests),
-            counted(compact ? L"SSH" : L"SSH activity", h.sshEvents.size(), h.journalLimited),
+    return {L"Overview", L"Post-Quantum", L"Host Checks", counted(L"Containers", data.boxes),
+            counted(compact ? L"VMs" : L"Virtual Machines", data.guests),
+            counted(compact ? L"SSH" : L"SSH Activity", h.sshEvents.size(), h.journalLimited),
             counted(L"Services", h.units.size()), counted(L"Updates", h.packages.size()), L"Hardware"};
 }
 } // namespace security
@@ -164,8 +164,8 @@ inline void App::securityReport(const Host &h) {
     float tabHeight = shortView ? 45.f : 54.f;
     line(x, y + tabHeight, right, y + tabHeight, border);
     vector<int> tabs;
-    // Preserve the tab IDs used by navigation and change only the display order.
-    for (int i : {0, 8, 1, 2, 3, 4, 5, 6, 7})
+    // Overview first, then alphabetical by full title. Navigation uses the original IDs.
+    for (int i : {0, 3, 8, 2, 1, 6, 5, 7, 4})
         if (!((i == 3 && e.get(L"docker") == L"absent") || (i == 4 && e.get(L"vm") == L"absent")))
             tabs.push_back(i);
     int size = narrow ? 13 : 14;

@@ -284,6 +284,37 @@ static void checkSingleRefresh() {
     assert(h.evidence.items.size() == 3 && h.evidence.items.front().vm);
 }
 
+static void checkServiceRefresh() {
+    Host h = *examples().get(3);
+    h.watch = {L"sshd", L"nftables"};
+    h.os = L"Debian GNU/Linux 13";
+    h.lastGood = h.checked = wallNow() - 60000;
+    auto old = h;
+    auto cmd = singleQuery(h, L"services");
+    assert(cmd.find(L"ssh.service") != wstring::npos && cmd.find(L"nftables.service") != wstring::npos);
+    for (auto unrelated : {L"sshd.service", L"checkupdates", L"apt-get", L"COSMOS_JOURNAL",
+                           L"lscpu", L"NFailedUnits", L"sysctl", L"openssl", L"sudo"})
+        assert(cmd.find(unrelated) == wstring::npos);
+    auto apply = [&](const wstring &reply) {
+        return applyCheck(h, L"services", {0, L"COSMOS_START\n" + reply, L""});
+    };
+    wstring ssh = L"Id=ssh.service\nLoadState=loaded\nActiveState=active\nSubState=running\n";
+    assert(!apply(ssh) && h.units.size() == old.units.size() && !h.checkTimes.contains(L"services"));
+    assert(apply(ssh + L"COSMOS_LOOP=ssh.service\nId=nftables.service\nLoadState=loaded\nActiveState=failed\n"));
+    assert(h.units.size() == 2 && h.units[0].name == L"sshd" && h.units[0].startup == Unit::Startup::Loop);
+    assert(h.evidence.get(L"startupUnit") == L"sshd" && h.protection[Protection::Loader] == 0);
+    auto when = h.checkTimes.at(L"services");
+    assert(when > old.lastGood && h.lastGood == old.lastGood && h.checked == old.checked);
+    assert(h.packageAttempt == old.packageAttempt && h.lastPackages == old.lastPackages &&
+           h.securityAttempt == old.securityAttempt && h.history == old.history);
+    assert(h.protection.pendingFiles == old.protection.pendingFiles && h.sshEvents.size() == old.sshEvents.size());
+    assert(!apply(ssh) && h.checkTimes.at(L"services") == when && h.units[0].startup == Unit::Startup::Loop);
+    assert(apply(ssh + L"Id=nftables.service\nLoadState=loaded\nActiveState=active\n"));
+    assert(h.units[0].good() && h.evidence.get(L"startupUnit").empty() && h.protection[Protection::Loader] == 1);
+    h.watch.clear();
+    assert(singleQuery(h, L"services").empty() && !apply(ssh));
+}
+
 static void checkSecuritySchedule() {
     using P = Protection;
     Host h;
@@ -552,6 +583,7 @@ int main(int argc, char **argv) {
     checkDetails();
     checkMonitoringStatus();
     checkSingleRefresh();
+    checkServiceRefresh();
     checkSecuritySchedule();
     checkNftables();
     {

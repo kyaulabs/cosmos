@@ -212,19 +212,36 @@ static void checkLists(App &app, auto render) {
             assert(hit.r.right <= app.W - app.margin + 1);
             centers.push_back((hit.r.left + hit.r.right) / 2);
         }
-    constexpr int order[] = {0, 8, 1, 2, 3, 4, 5, 6, 7};
+    constexpr int order[] = {0, 3, 8, 2, 1, 6, 5, 7, 4};
     assert(centers.size() == std::size(order));
     for (size_t i = 0; i < centers.size(); ++i) {
         click(centers[i], tabY);
         assert(app.reportTab == order[i]);
     }
+    auto &sample = *app.demo.get(3);
+    sample.lastGood = sample.lastPackages = sample.packageAttempt = wallNow() - 60000;
+    auto beforeServices = sample.lastGood, beforeSecurity = sample.securityAttempt;
+    auto beforePoll = sample.checked;
+    float buttonX = app.W - app.margin - 80, buttonY = tabY + 76;
+    click(centers[5], tabY);
+    click(buttonX, buttonY);
+    auto serviceStamp = sample.checkTimes.at(L"services");
+    assert(serviceStamp > beforeServices && sample.lastPackages == beforeServices);
+    click(centers[7], tabY);
+    click(buttonX, buttonY);
+    assert(sample.lastPackages > beforeServices && sample.checkTimes.at(L"services") == serviceStamp);
+    assert(sample.lastGood == beforeServices && sample.checked == beforePoll && sample.securityAttempt == beforeSecurity);
+    sample.busy = true;
+    render();
+    assert(app.locate(buttonX, buttonY) < 0);
+    sample.busy = false;
+    render();
     click(centers[3], tabY);
     assert(app.reportTab == 2);
     app.setInput(0, L"Failed units");
     render();
     click(x, app.H < 800 ? 356.f : 410.f);
     assert(app.overlay == SecurityDetails && app.detailKey == Protection::Failed);
-    auto &sample = *app.demo.get(3);
     sample.lastGood = sample.securityAttempt = wallNow() - 60000;
     auto last = sample.lastGood, extended = sample.securityAttempt;
     auto stamp = [&](const wchar_t *key) {
@@ -308,11 +325,12 @@ static void checkLists(App &app, auto render) {
     auto implicit = security::assess(startupHost, app.prefs, wallNow());
     assert(implicit.find(L"startup/sshd") && findings.rows.size() == implicit.rows.size() + 1);
     auto names = security::reportTabNames(host, assessment());
-    assert(names[3] == L"Containers · 4" && names[4] == L"Virtual machines · 3");
-    assert(names[5] == L"SSH activity · 24" && names[6] == L"Services · 5" && names[7] == L"Updates · 5");
+    assert(names[1] == L"Post-Quantum" && names[2] == L"Host Checks");
+    assert(names[3] == L"Containers · 4" && names[4] == L"Virtual Machines · 3");
+    assert(names[5] == L"SSH Activity · 24" && names[6] == L"Services · 5" && names[7] == L"Updates · 5");
     Host empty;
     auto zero = security::reportTabNames(empty, {});
-    assert(zero[3] == L"Containers" && zero[4] == L"Virtual machines" && zero[5] == L"SSH activity");
+    assert(zero[3] == L"Containers" && zero[4] == L"Virtual Machines" && zero[5] == L"SSH Activity");
     assert(zero[6] == L"Services" && zero[7] == L"Updates");
     empty.sshEvents.resize(200);
     empty.journalLimited = true;

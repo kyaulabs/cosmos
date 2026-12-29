@@ -110,6 +110,8 @@ inline wstring singleQuery(const Host &h, const wstring &key) {
         return i == P::Failed || i >= P::Synced ? routineQuery(i) : extendedQuery(i);
     if (auto name = startupName(h, key); !name.empty())
         return unitQuery({name}, h.debian());
+    if (key == L"services")
+        return h.watch.empty() ? wstring{} : unitQuery(h.watch, h.debian());
     if (key == L"docker" || key == L"vm")
         return L"true" + query(key == L"docker" ? dockerScript : vmScript, 10);
     auto q = policyQuery(h.policy, key);
@@ -588,7 +590,7 @@ inline bool parse(Host &h, Task task, const Result &r) {
         return false;
     }
     h.state = State::Online;
-    Tick previous = h.lastGood;
+    Tick previous = h.servicesChecked();
     h.lastGood = h.checked;
     h.reason.clear();
     h.sample();
