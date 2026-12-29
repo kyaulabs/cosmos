@@ -110,6 +110,10 @@ inline wstring singleQuery(const Host &h, const wstring &key) {
         return i == P::Failed || i >= P::Synced ? routineQuery(i) : extendedQuery(i);
     if (auto name = startupName(h, key); !name.empty())
         return unitQuery({name}, h.debian());
+    if (key == L"hardware")
+        return L"true" + query(hardwareScript, 4);
+    if (key == L"journal")
+        return journalQuery;
     if (key == L"services")
         return h.watch.empty() ? wstring{} : unitQuery(h.watch, h.debian());
     if (key == L"docker" || key == L"vm")

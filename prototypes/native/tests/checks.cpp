@@ -284,6 +284,55 @@ static void checkSingleRefresh() {
     assert(h.evidence.items.size() == 3 && h.evidence.items.front().vm);
 }
 
+static void checkTabRefresh() {
+    Host h = *examples().get(3);
+    h.lastGood = wallNow() - 60000;
+    auto old = h;
+    const std::map<wstring, wstring> markers = {
+        {L"hardware", L"lscpu"}, {L"journal", L"COSMOS_JOURNAL"},
+        {L"docker", L"docker_local"}, {L"vm", L"virsh"}};
+    for (const auto &[key, marker] : markers) {
+        auto cmd = sshArguments(h, Task::Check, key).back();
+        assert(cmd.find(marker) != wstring::npos);
+        for (const auto &[other, needle] : markers)
+            assert((cmd.find(needle) != wstring::npos) == (key == other));
+        for (auto unrelated : {L"checkupdates", L"apt-get", L"systemctl show", L"sysctl", L"sudo"})
+            assert(cmd.find(unrelated) == wstring::npos);
+    }
+    auto apply = [&](const wstring &key, const wstring &output) {
+        return applyCheck(h, key, {0, L"COSMOS_START\n" + output, L""});
+    };
+    wstring hw = L"COSMOS_CPU=Fixture\nCOSMOS_FACT=guest=vm\nCOSMOS_FACT=sockets=2\n"
+                 L"COSMOS_FACT=coresPerSocket=3\nCOSMOS_FACT=threadsPerCore=1\n"
+                 L"COSMOS_TOPOLOGY 2 6 6\nCOSMOS_RAM 1000 250\nCOSMOS_DRIVE=1200\n"
+                 L"COSMOS_DRIVES_END\nCOSMOS_DISK|ext4|100|50|49|/\n";
+    assert(!apply(L"hardware", hw) && h.hardware.cpu == old.hardware.cpu);
+    assert(!apply(L"hardware", L"COSMOS_DISKS_END\n") && !h.checkTimes.contains(L"hardware"));
+    assert(apply(L"hardware", hw + L"COSMOS_DISKS_END\n"));
+    assert(h.hardware.cpu == L"Fixture" && h.hardware.threads == 6 && h.hardware.available == 250);
+    assert(h.hardware.diskSize() == 1200 && h.hardware.storage().used == 50);
+    assert(h.evidence.get(L"guest") == L"vm" && h.evidence.get(L"coresPerSocket") == L"3");
+    assert(h.evidence.get(L"sockets") == L"2" && h.evidence.get(L"threadsPerCore") == L"1");
+    assert(h.evidence.items.size() == old.evidence.items.size() && h.sshEvents.size() == old.sshEvents.size());
+    assert(h.checkTimes.at(L"hardware") > h.lastGood);
+    assert(apply(L"hardware", hw.substr(hw.find(L"COSMOS_TOPOLOGY")) + L"COSMOS_DISKS_END\n"));
+    assert(h.evidence.get(L"guest").empty() && h.evidence.get(L"sockets").empty());
+    h.journalLimited = true;
+    assert(!apply(L"journal", L"COSMOS_JOURNAL\nCOSMOS_JOURNAL_END=124\n"));
+    assert(h.sshEvents.size() == old.sshEvents.size() && h.journalLimited && !h.checkTimes.contains(L"journal"));
+    assert(apply(L"journal", L"COSMOS_JOURNAL\n2026-01-01T08:31:22+0000 1 192.0.2.5\nCOSMOS_JOURNAL_END=0\n"));
+    assert(h.journalAvailable && !h.journalLimited && h.sshEvents.size() == 1 && h.checkTimes.at(L"journal"));
+    assert(apply(L"journal", L"COSMOS_JOURNAL\nCOSMOS_JOURNAL_END=1\n"));
+    assert(h.journalAvailable && h.sshEvents.empty() && h.hardware.threads == 6);
+    assert(!apply(L"vm", L"COSMOS_VM|partial\nCOSMOS_FACT=vm=ok\n"));
+    assert(h.evidence.items.size() == old.evidence.items.size());
+    assert(apply(L"vm", L"COSMOS_FACT=vm=ok\n"));
+    assert(h.evidence.items.size() == 4 && !h.evidence.items.front().vm);
+    assert(h.checked == old.checked && h.lastGood == old.lastGood && h.history == old.history);
+    assert(h.securityAttempt == old.securityAttempt && h.packageAttempt == old.packageAttempt);
+    assert(h.lastPackages == old.lastPackages && h.units.size() == old.units.size());
+}
+
 static void checkServiceRefresh() {
     Host h = *examples().get(3);
     h.watch = {L"sshd", L"nftables"};
@@ -584,6 +633,7 @@ int main(int argc, char **argv) {
     checkMonitoringStatus();
     checkSingleRefresh();
     checkServiceRefresh();
+    checkTabRefresh();
     checkSecuritySchedule();
     checkNftables();
     {
