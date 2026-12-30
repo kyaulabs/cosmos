@@ -20,7 +20,9 @@ sha256sum -c cosmos-0.0.8-1.fc44.x86_64.rpm.sha256
 sudo dnf install ./cosmos-0.0.8-1.fc44.x86_64.rpm
 ```
 
-Install only after the checksum passes. If you registered a previous portable build, run `./cosmos --remove-desktop` from its folder before switching. Packages install the launcher, icon and executable together. Open COSMOS from the application launcher as your regular user. The same Linux executable monitors Arch Linux and Debian servers.
+Install only after the checksum passes. If you registered a previous portable build, run `./cosmos --remove-desktop` from its folder before switching. Packages install the launcher, icon and executable together, so **Install icon** is hidden. Open COSMOS from the application launcher as your regular user. The same Linux executable monitors Arch Linux and Debian servers.
+
+Drag any edge or corner to resize a restored window. COSMOS remembers its size. In **Settings → Tray & alerts**, choose a white or black tray icon to suit your panel. The launcher stays in color.
 
 ![COSMOS overview on Wayland with example servers](../prototypes/native/preview/wayland/overview.png)
 

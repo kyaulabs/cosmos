@@ -94,6 +94,8 @@ struct Window {
     wl_keyboard *keyboard = nullptr;
     wl_cursor_theme *theme = nullptr;
     wl_surface *cursor = nullptr, *view = nullptr;
+    std::optional<uint32_t> enterSerial, cursorEdge;
+    float pointerX = -1, pointerY = -1;
     xdg_wm_base *shell = nullptr;
     xdg_activation_v1 *activation = nullptr;
     xdg_surface *xdg = nullptr;
@@ -123,13 +125,14 @@ struct Window {
     std::string pasted;
     Buffer frames[2], icon;
     int width = 1280, height = 800, boundW = 0, boundH = 0;
-    bool resizing = false;
+    bool resizing = false, fullscreen = false;
     float density = 1;
     bool configured = false, quit = false, smoke = false, presented = false;
     wl_callback *frame = nullptr;
     explicit Window(App &a) : app(a), keys{a} {}
     static Window &self(void *p) { return *static_cast<Window *>(p); }
     void destroyView() {
+        leavePointer();
         if (frame)
             wl_callback_destroy(frame);
         if (viewport)
@@ -200,16 +203,17 @@ struct Window {
     }
     void configure(int w, int h, const wl_array &states) {
         bool maximized = false, tiled = false, activeResize = false;
+        fullscreen = false;
         auto values = static_cast<const uint32_t *>(states.data);
         for (size_t i = 0; i < states.size / sizeof(uint32_t); ++i) {
             auto state = values[i];
             maximized |= state == XDG_TOPLEVEL_STATE_MAXIMIZED;
             activeResize |= state == XDG_TOPLEVEL_STATE_RESIZING;
-            tiled |= state == XDG_TOPLEVEL_STATE_FULLSCREEN ||
-                     (state >= XDG_TOPLEVEL_STATE_TILED_LEFT && state <= XDG_TOPLEVEL_STATE_TILED_BOTTOM);
+            fullscreen |= state == XDG_TOPLEVEL_STATE_FULLSCREEN;
+            tiled |= state >= XDG_TOPLEVEL_STATE_TILED_LEFT && state <= XDG_TOPLEVEL_STATE_TILED_BOTTOM;
         }
         // KWin may report the final drag size as it clears the resizing flag.
-        if (!maximized && !tiled && (activeResize || resizing) && w > 0 && h > 0)
+        if (!maximized && !fullscreen && !tiled && (activeResize || resizing) && w > 0 && h > 0)
             app.rememberSize(w, h);
         resizing = activeResize;
         app.maximized = maximized;
@@ -220,6 +224,7 @@ struct Window {
             width = min(width, boundW);
         if (h <= 0 && boundH > 0)
             height = min(height, boundH);
+        updateCursor();
     }
     void hide() {
         app.rememberHidden(true);
@@ -440,18 +445,76 @@ struct Window {
         close(pasteFd);
         pasteFd = -1;
     }
+    struct Grip {
+        uint32_t edge = XDG_TOPLEVEL_RESIZE_EDGE_NONE;
+        const char *name = "left_ptr", *alternate = "default";
+    };
+    Grip resizeGrip() const {
+        // Pointer positions and toplevel sizes are both in logical surface units.
+        // Keep grips independent of the content zoom and fractional buffer scale.
+        constexpr int border = 8, corner = 18;
+        float x = pointerX, y = pointerY;
+        if (app.maximized || fullscreen || x < 0 || y < 0 || x >= width || y >= height ||
+            (x >= border && y >= border && x < width - border && y < height - border))
+            return {};
+        if (y < corner) {
+            if (x < corner)
+                return {XDG_TOPLEVEL_RESIZE_EDGE_TOP_LEFT, "nw-resize", "top_left_corner"};
+            if (x >= width - corner)
+                return {XDG_TOPLEVEL_RESIZE_EDGE_TOP_RIGHT, "ne-resize", "top_right_corner"};
+            return {XDG_TOPLEVEL_RESIZE_EDGE_TOP, "n-resize", "top_side"};
+        }
+        if (y >= height - corner) {
+            if (x < corner)
+                return {XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT, "sw-resize", "bottom_left_corner"};
+            if (x >= width - corner)
+                return {XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT, "se-resize", "bottom_right_corner"};
+            return {XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM, "s-resize", "bottom_side"};
+        }
+        if (x < border)
+            return {XDG_TOPLEVEL_RESIZE_EDGE_LEFT, "w-resize", "left_side"};
+        return {XDG_TOPLEVEL_RESIZE_EDGE_RIGHT, "e-resize", "right_side"};
+    }
+    void updateCursor() {
+        if (!enterSerial || !pointer || !cursor || !theme)
+            return;
+        auto grip = resizeGrip();
+        if (cursorEdge == grip.edge)
+            return;
+        for (auto name : {grip.name, grip.alternate, "left_ptr"}) {
+            auto shape = wl_cursor_theme_get_cursor(theme, name);
+            if (!shape || !shape->image_count)
+                continue;
+            auto image = shape->images[0];
+            auto buffer = wl_cursor_image_get_buffer(image);
+            if (!buffer)
+                continue;
+            // set_cursor needs the most recent enter serial, resize needs the button serial.
+            wl_pointer_set_cursor(pointer, *enterSerial, cursor, image->hotspot_x, image->hotspot_y);
+            wl_surface_attach(cursor, buffer, 0, 0);
+            wl_surface_damage(cursor, 0, 0, image->width, image->height);
+            wl_surface_commit(cursor);
+            cursorEdge = grip.edge;
+            return;
+        }
+    }
+    void leavePointer() {
+        enterSerial.reset();
+        cursorEdge.reset();
+        pointerX = pointerY = -1;
+        app.px = app.py = -10;
+        app.pressed = -1;
+        app.repaint();
+    }
     void button(uint32_t serial, uint32_t state) {
         inputSerial = serial;
         float x = app.px, y = app.py;
         if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
             app.keyboard = false;
             app.focus = app.pressed = -1;
-            if (!app.maximized) {
-                int edge = (y < 5 ? 1 : y >= app.H - 5 ? 2 : 0) | (x < 5 ? 4 : x >= app.W - 5 ? 8 : 0);
-                if (edge) {
-                    xdg_toplevel_resize(top, seat, serial, edge);
-                    return;
-                }
+            if (auto edge = resizeGrip().edge) {
+                xdg_toplevel_resize(top, seat, serial, edge);
+                return;
             }
             if (y < 36 && x < app.W - 138 && app.overlay == Closed) {
                 xdg_toplevel_move(top, seat, serial);
@@ -472,34 +535,27 @@ struct Window {
         app.repaint();
     }
     void motion(wl_fixed_t x, wl_fixed_t y) {
-        app.px = wl_fixed_to_double(x) / app.zoom;
-        app.py = wl_fixed_to_double(y) / app.zoom;
+        pointerX = float(wl_fixed_to_double(x));
+        pointerY = float(wl_fixed_to_double(y));
+        app.px = pointerX / app.zoom;
+        app.py = pointerY / app.zoom;
+        updateCursor();
         app.repaint();
     }
     void devices(uint32_t caps) {
         if ((caps & WL_SEAT_CAPABILITY_POINTER) && !pointer) {
             pointer = wl_seat_get_pointer(seat);
             static const wl_pointer_listener mouse{
-                [](void *p, wl_pointer *ptr, uint32_t serial, wl_surface *, wl_fixed_t x, wl_fixed_t y) {
+                [](void *p, wl_pointer *, uint32_t serial, wl_surface *, wl_fixed_t x, wl_fixed_t y) {
                     auto &s = self(p);
+                    s.enterSerial = serial;
+                    s.cursorEdge.reset();
                     s.motion(x, y);
-                    auto c = s.theme ? wl_cursor_theme_get_cursor(s.theme, "left_ptr") : nullptr;
-                    if (c && c->image_count) {
-                        auto i = c->images[0];
-                        wl_pointer_set_cursor(ptr, serial, s.cursor, i->hotspot_x, i->hotspot_y);
-                        wl_surface_attach(s.cursor, wl_cursor_image_get_buffer(i), 0, 0);
-                        wl_surface_damage(s.cursor, 0, 0, i->width, i->height);
-                        wl_surface_commit(s.cursor);
-                    }
                 },
-                [](void *p, auto *, uint32_t, wl_surface *) {
-                    auto &a = self(p).app;
-                    a.px = a.py = -10;
-                    a.repaint();
-                },
+                [](void *p, auto *, uint32_t, wl_surface *) { self(p).leavePointer(); },
                 [](void *p, auto *, uint32_t, wl_fixed_t x, wl_fixed_t y) { self(p).motion(x, y); },
                 [](void *p, auto *, uint32_t serial, uint32_t, uint32_t button, uint32_t state) {
-                    if (self(p).top && button == BTN_LEFT)
+                    if (self(p).top && self(p).enterSerial && button == BTN_LEFT)
                         self(p).button(serial, state);
                 },
                 [](void *p, auto *, uint32_t, uint32_t axis, wl_fixed_t delta) {
@@ -514,6 +570,7 @@ struct Window {
                 }};
             wl_pointer_add_listener(pointer, &mouse, this);
         } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && pointer) {
+            leavePointer();
             wl_pointer_release(pointer);
             pointer = nullptr;
         }

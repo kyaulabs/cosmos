@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.26
+
+Choose a white or black tray icon on Windows and Linux. On Wayland, resize the window by dragging any edge or corner.
+
+- Turn on **Monochrome tray icon** in **Settings → Tray & alerts** and choose **White** or **Black**. Each computer remembers its own choice. Attention and offline dots keep their colors.
+- Linux packages point the application menu directly to the full-color COSMOS icon. Only portable builds offer **Install icon**.
+- On Wayland, the pointer changes shape over each resize handle. Drag an edge or corner of the restored window to resize it.
+
+Exit COSMOS from the tray before upgrading. The full-color tray icon remains the default. Linux packages install the launcher icon automatically.
+
+### 0.0.26 commits
+
+- 🚀 **Desktop** — Add monochrome tray icons and improve Wayland resizing ([a314591](https://github.com/kyaulabs/cosmos/commit/a3145911d15c49621928a33f97baf216f04bce8c)).
+
 ## 0.0.25
 
 Run SSH checks on one desktop and view the results from your other computers.

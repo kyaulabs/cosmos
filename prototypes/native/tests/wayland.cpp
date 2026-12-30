@@ -31,6 +31,44 @@ static void checkGnomeDesktop() {
     assert(window.needsWindow());
 }
 
+static void checkResizeGrips() {
+    App app;
+    Window window(app);
+    window.configure(940, 600, {});
+    // Smallest window and fractional display scaling. Wayland motion is already in surface units.
+    app.zoom = 940.f / 1130;
+    window.density = 1.5f;
+    auto check = [&](double x, double y, uint32_t expected, const char *cursor) {
+        window.motion(wl_fixed_from_double(x), wl_fixed_from_double(y));
+        auto grip = window.resizeGrip();
+        assert(grip.edge == expected && !strcmp(grip.name, cursor));
+    };
+    check(6, 280, XDG_TOPLEVEL_RESIZE_EDGE_LEFT, "w-resize");
+    check(933, 280, XDG_TOPLEVEL_RESIZE_EDGE_RIGHT, "e-resize");
+    check(400, 7.5, XDG_TOPLEVEL_RESIZE_EDGE_TOP, "n-resize");
+    check(400, 592, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM, "s-resize");
+    check(13, 5, XDG_TOPLEVEL_RESIZE_EDGE_TOP_LEFT, "nw-resize");
+    check(939.75, 12, XDG_TOPLEVEL_RESIZE_EDGE_TOP_RIGHT, "ne-resize");
+    check(3, 587, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_LEFT, "sw-resize");
+    check(926, 598, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT, "se-resize");
+    check(310, 16, XDG_TOPLEVEL_RESIZE_EDGE_NONE, "left_ptr"); // Title drag
+    check(921, 14, XDG_TOPLEVEL_RESIZE_EDGE_NONE, "left_ptr"); // Close button
+    check(-1, 90, XDG_TOPLEVEL_RESIZE_EDGE_NONE, "left_ptr");
+    app.overlay = TrayOptions;
+    check(470, 300, XDG_TOPLEVEL_RESIZE_EDGE_NONE, "left_ptr");
+    assert(app.px == 470 / app.zoom && app.py == 300 / app.zoom);
+    app.overlay = Closed;
+    for (uint32_t state : {XDG_TOPLEVEL_STATE_MAXIMIZED, XDG_TOPLEVEL_STATE_FULLSCREEN}) {
+        wl_array states{sizeof(state), sizeof(state), &state};
+        window.configure(1920, 1080, states);
+        check(1, 1, XDG_TOPLEVEL_RESIZE_EDGE_NONE, "left_ptr");
+    }
+    window.configure(1280, 800, {});
+    check(1278, 798, XDG_TOPLEVEL_RESIZE_EDGE_BOTTOM_RIGHT, "se-resize");
+    window.leavePointer();
+    assert(window.resizeGrip().edge == XDG_TOPLEVEL_RESIZE_EDGE_NONE);
+}
+
 static void checkWordNavigation() {
     App app;
     for (int i = 0; i < int(app.inputs.size()); ++i) {
@@ -532,7 +570,19 @@ static void checkBus() {
         return r.output;
     };
     std::string dest = "org.cosmos.Monitor";
-    assert(request({"get-property", dest, Tray::path, Tray::item, "IconPixmap"}).starts_with(L"a(iiay) 5"));
+    auto pixmaps = [&] { return request({"get-property", dest, Tray::path, Tray::item, "IconPixmap"}); };
+    auto color = pixmaps();
+    assert(color.starts_with(L"a(iiay) 5"));
+    tray.monochrome = true;
+    tray.sync(examples());
+    auto whiteIcon = pixmaps();
+    assert(whiteIcon != color);
+    tray.blackIcon = true;
+    tray.sync(examples());
+    assert(pixmaps() != whiteIcon);
+    tray.monochrome = false;
+    tray.sync(examples());
+    assert(pixmaps() == color);
     auto checkTip = [&](const std::string &body) {
         assert(tray.tooltip == body);
         auto value = request({"get-property", dest, Tray::path, Tray::item, "ToolTip"});
@@ -642,6 +692,7 @@ int main() {
     if (access(profile::credentials::endpoint, F_OK) == 0)
         checkSharedSession();
     checkGnomeDesktop();
+    checkResizeGrips();
     checkDistroSecurity();
     checkWordNavigation();
     checkServerEdits();
@@ -864,6 +915,13 @@ esac
         auto pixels = reinterpret_cast<unsigned *>(cairo_image_surface_get_data(image.get()));
         assert(pixels[24 * 32 + 24] == (state == Badge::Offline ? 0xffff334a : 0xffffce24));
     }
+    for (int size : {16, 22, 32, 48, 64})
+        for (auto ink : {TrayInk::Black, TrayInk::White})
+            for (auto state : {Badge::Clear, Badge::Attention, Badge::Offline}) {
+                auto image = trayIcon(int(state), size, ink);
+                checkTrayInk(reinterpret_cast<unsigned *>(cairo_image_surface_get_data(image.get())),
+                             size, ink, state);
+            }
     checkBus();
     puts("Wayland UI, private profile, child deadline, tray pixels, watcher and menu tests passed.");
 }

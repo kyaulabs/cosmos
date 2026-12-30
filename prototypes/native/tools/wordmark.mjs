@@ -1,5 +1,5 @@
-// Rebuild the native paths after changing art/COSMOS.svg. No packages required.
-// This handles the specific Illustrator export used here, not arbitrary SVG.
+// Rebuild the native paths for art/COSMOS.svg and art/blackhole.svg.
+// Supports the two Illustrator exports in this repository. No packages required.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { strict as assert } from 'node:assert';
 
@@ -23,9 +23,10 @@ function path(d) {
     const number = () => Number(tokens[i++]);
     while (i < tokens.length) {
         if (/^[a-z]$/i.test(tokens[i])) command = tokens[i++];
-        if (command === 'c' || command === 's') {
-            const a = command === 's' ? rx : number(), b = command === 's' ? ry : number();
-            const c = number(), e = number(), dx = number(), dy = number();
+        if (command === 'c' || command === 'C' || command === 's') {
+            const ox = command === 'C' ? x : 0, oy = command === 'C' ? y : 0;
+            const a = command === 's' ? rx : number() - ox, b = command === 's' ? ry : number() - oy;
+            const c = number() - ox, e = number() - oy, dx = number() - ox, dy = number() - oy;
             emit(3, x + a, y + b, x + c, y + e, x + dx, y + dy);
             rx = dx - c; ry = dy - e;
             x += dx; y += dy;
@@ -37,6 +38,7 @@ function path(d) {
         case 'l': x += number(); y += number(); emit(2, x, y); break;
         case 'h': x += number(); emit(2, x, y); break;
         case 'v': y += number(); emit(2, x, y); break;
+        case 'z':
         case 'Z': assert(i === tokens.length || tokens[i] === 'M'); command = null; break;
         default: throw Error('Unsupported SVG command ' + command);
         }
@@ -61,6 +63,28 @@ function ellipse(attrs) {
         emit(3, ...point(u-k*v, v+k*u), ...point(k*u-v, u+k*v), ...point(-v,u));
 }
 
+function encodeLayer() {
+    // Each layer fits in 16-bit deltas at hundredth-unit precision.
+    const origin = Math.min(...xs.map(i => data[i]));
+    let x = origin, y = 0;
+    for (const i of xs) {
+        const [a,b] = [data[i], data[i + 1]];
+        assert(a - origin < 65536 && 0 <= b && b < 65536);
+        data[i] = (a - x) & 65535;
+        data[i + 1] = (b - y) & 65535;
+        x = a; y = b;
+    }
+    xs.length = 0;
+    return origin;
+}
+
+function pathLines() {
+    assert(data.every(n => Number.isInteger(n) && n >= 0 && n <= 65535));
+    const lines = [];
+    for (let i=0; i<data.length; i+=14) lines.push('    ' + data.slice(i,i+14).join(', ') + ',');
+    return lines;
+}
+
 let symbolCount = 0;
 for (const [,tag,body] of source.matchAll(/<(\w+)\b([^>]*)>/g)) {
     const a = attributes(body);
@@ -78,32 +102,33 @@ for (const [,tag,body] of source.matchAll(/<(\w+)\b([^>]*)>/g)) {
         assert(['circle','ellipse'].includes(tag));
         ellipse(a);
     }
-    // Each shape fits a 16-bit coordinate range at the SVG's original precision.
-    const origin = Math.min(...xs.map(i => data[i]));
-    let x = origin, y = 0;
-    for (const i of xs) {
-        const [a,b] = [data[i], data[i + 1]];
-        assert(a - origin < 65536 && 0 <= b && b < 65536);
-        data[i] = (a - x) & 65535;
-        data[i + 1] = (b - y) & 65535;
-        x = a; y = b;
-    }
-    xs.length = 0;
+    const origin = encodeLayer();
     layers.push('    {0x' + fill + ', ' + origin + ', ' + data.length + ', ' + !!stroke + '},');
 }
 assert(symbolCount > 0 && symbolCount < layers.length && data.length < 65536);
-assert(data.every(n => Number.isInteger(n) && n >= 0 && n <= 65535));
-const lines = [];
-for (let i=0; i<data.length; i+=14) lines.push('    ' + data.slice(i,i+14).join(', ') + ',');
+const lines = pathLines();
+
+// All five contours use the same ink, so both renderers can fill them together.
+data.length = 0;
+const blackhole = readFileSync(new URL('../art/blackhole.svg', import.meta.url), 'utf8');
+assert.equal(attributes(blackhole).viewBox, '0 0 486 486');
+assert(!blackhole.includes('transform='));
+const contours = [...blackhole.matchAll(/<path\b([^>]*)>/g)];
+assert.equal(contours.length, 5);
+for (const [,body] of contours) path(attributes(body).d);
+assert.equal(encodeLayer(), 0);
+
 const header = [
     '#pragma once',
-    '// Generated from art/COSMOS.svg by tools/wordmark.mjs. Deltas are in hundredths.',
+    '// Generated from art/COSMOS.svg and art/blackhole.svg by tools/wordmark.mjs. Deltas are in hundredths.',
     'namespace wordmark {',
     'inline constexpr float width = '+width+'f, height = '+height+'f;',
     'inline constexpr unsigned symbolCount = '+symbolCount+';',
     'struct Layer { unsigned color; int origin; unsigned short end; bool stroke; };',
     'inline constexpr Layer layers[] = {', ...layers, '};',
     'inline constexpr unsigned short paths[] = {', ...lines, '};',
+    'inline constexpr float blackholeSize = 486.f;',
+    'inline constexpr unsigned short blackholePaths[] = {', ...pathLines(), '};',
     '} // namespace wordmark', ''
 ].join('\n');
 if (process.argv.includes('--check'))

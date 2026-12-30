@@ -6,6 +6,19 @@
 namespace desktop {
 inline constexpr char appId[] = "org.cosmos.Monitor";
 
+// The distribution packages already own their launcher and icon. Avoid
+// installing a user-local desktop file that shadows future package updates.
+inline bool packagedLauncher() {
+    static const bool installed = [] {
+        auto path = g_file_read_link("/proc/self/exe", nullptr);
+        bool packaged = path && std::string_view(path) == "/usr/bin/cosmos" &&
+            g_file_test("/usr/share/applications/org.cosmos.Monitor.desktop", G_FILE_TEST_IS_REGULAR);
+        g_free(path);
+        return packaged;
+    }();
+    return installed;
+}
+
 // A version-independent ELF note lets Dolphin identify this binary even after a rename.
 // Require both ELF magic and this marker. Never associate names or all ELF files with COSMOS.
 struct Note {

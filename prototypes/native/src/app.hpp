@@ -140,6 +140,12 @@ struct App : Canvas {
         if (!storage.saveWindow(windowState))
             storage.unsaved = true;
     }
+    void saveTrayStyle() {
+        windowState.monochrome = tray.monochrome;
+        windowState.blackIcon = tray.blackIcon;
+        saveWindowAt = 1;
+        flushWindow();
+    }
     void rememberHidden(bool hidden) {
         if (capture)
             return;
@@ -185,6 +191,8 @@ struct App : Canvas {
         plain = o.plain;
         tray.enabled = o.alerts;
         tray.includeUpdates = o.updates;
+        tray.monochrome = windowState.monochrome;
+        tray.blackIcon = windowState.blackIcon;
         syncActive = true;
         if (server() && !listener.start(link))
             syncStatus = L"Server unavailable. Check the bind address and port.";
