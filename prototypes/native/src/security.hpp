@@ -68,6 +68,10 @@ inline void App::checkButton(const Host &h, const wstring &key, float x, float y
         return;
     }
     action(x, y, 120, L"Refresh", Refresh, [this, id = h.id, key] {
+        if (client()) {
+            requestRefresh(id,key);
+            return;
+        }
         auto *host = fleet().get(id);
         if (!host || !host->online() || host->busy || scanRequested || !queuedCheck.empty())
             return;
@@ -154,7 +158,7 @@ inline void App::securityDetails() {
             text(allowed >= 0 ? to_wstring(allowed) : L"—", a + 491, top, 108, 46, 15,
                  allowed >= 0 ? purple : muted, 600, Center);
             bool reset = allowed >= 0;
-            if (reset || (mismatch && host->online()))
+            if (!client() && (reset || (mismatch && host->online())))
                 action(end - 102, top + 7, 102, reset ? L"Reset" : L"Accept", None,
                        [this, i, reset, value] {
                            auto *target = fleet().get(selected);
@@ -165,7 +169,8 @@ inline void App::securityDetails() {
                            persist();
                        }, reset ? 0 : 3, 32);
         }
-        text(L"Accept only the displayed value for this server. This leaves the server unchanged.",
+        text(client() ? L"Manage baseline exceptions on the COSMOS server."
+                      : L"Accept only the displayed value for this server. This leaves the server unchanged.",
              a, bottom - 59, 596, 36, 13, muted);
         if (kernelHelp >= 0) {
             float tx = hx - 28, ty = y + 136 + kernelHelp * 46 - 59;
@@ -228,7 +233,7 @@ inline void App::securityDetails() {
              : files ? L"Only file paths visible to your SSH account are shown." :
                        L"Includes failed units outside your monitored services.",
              a, bottom - 88, width - 56, 22, 13, partial ? gold : muted);
-        if (files && live && host->online() && !host->busy && queuedCheck.empty()) {
+        if (!client() && files && live && host->online() && !host->busy && queuedCheck.empty()) {
             if (scanRequested)
                 text(L"Searching local disks…", a, bottom - 55, 236, 34, 14, purple);
             else
@@ -305,7 +310,7 @@ inline void App::securityFleet() {
             continue;
         ++inView;
         auto &p = h.protection;
-        auto totals = assess(h, prefs, current).totals;
+        auto totals = assess(h, reportPrefs(), current).totals;
         counts[h.id] = {totals[Review], totals[Unknown]};
         bool attention = h.online() && totals[Review];
         if (h.online()) {
@@ -412,7 +417,7 @@ inline void App::securityFleet() {
             fill(row, 0x201e33);
         line(x + 1, y, x + w - 1, y, border);
         avatar(h.art, col(0) + 16, mid, 34);
-        bool badge = monitor::quantumBadge(h, prefs, current);
+        bool badge = monitor::quantumBadge(h, reportPrefs(), current);
         text(h.name, col(0) + 43, y, col(1) - col(0) - (badge ? 80 : 52), rh, 14, white, 600);
         if (badge) {
             float bx = col(1) - 24;

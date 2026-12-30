@@ -199,13 +199,26 @@ if command -v aide >/dev/null || pacman -Q aide >/dev/null; then
             case "$run" in *,1,[1-7],*) ;; *) continue;; esac
             case "$id" in *[!0-9a-f]*|00000000000000000000000000000000) continue;; esac
             [ "${#id}" = 32 ] || continue
-            # Filter on the server. Neither the invocation ID nor any filenames leave it.
-            counts=$(timeout 2 journalctl -qb --system --no-pager -o cat -n 4 \
-                _SYSTEMD_INVOCATION_ID="$id" _SYSTEMD_UNIT="$service" _COMM=aide \
-                -g '^[[:space:]]*(Added|Removed|Changed) entries:[[:space:]]+[0-9]+[[:space:]]*$') || continue
-            printf '%s\n' "$counts" | awk '
-              NF==3 && $2=="entries:" && $3~/^[0-9]+$/ {v[$1]=$3}
-              END {if(NR==3 && ("Added" in v) && ("Removed" in v) && ("Changed" in v))
+            # Only the summary and path list from this invocation. Never send the detail section.
+            timeout 2 journalctl -qb --system --no-pager -o cat \
+                _SYSTEMD_INVOCATION_ID="$id" _SYSTEMD_UNIT="$service" _COMM=aide | awk '
+              /^(Detailed information|End timestamp|The attributes of the)/ || NR>10000 {exit}
+              $2=="entries:" && $3~/^[0-9]+$/ && NF==3 {
+                  v[$1]=$3; next
+              }
+              /^(Added|Removed|Changed).* entries:$/ {list=1; next}
+              list && /: \// {
+                  i=index($0,": /")
+                  tag=substr($0,1,i-1); path=substr($0,i+2)
+                  if (tag=="added" || tag~/^.[+]+$/) k=0
+                  else if (tag=="removed" || tag~/^.-+$/) k=1
+                  else if (tag=="changed" || (i>10 && i<42 && tag~/^[[:alpha:]?][-[:alnum:] .+<>?!_]+$/)) k=2
+                  else next
+                  if (length(path)>4096 || path~/[[:cntrl:]]/) next
+                  if (++n>8192 || (bytes+=length(path))>131072) exit
+                  print "COSMOS_AIDE=" k path "|"
+              }
+              END {if(("Added" in v) && ("Removed" in v) && ("Changed" in v))
                   print "COSMOS_FACT=aideCounts=" v["Added"] "," v["Removed"] "," v["Changed"]}'
         done
     fi
@@ -355,6 +368,7 @@ inline void readEvidence(Host &h, const vector<wstring> &lines, bool routine, bo
         L"aideDb", L"pools", L"kernel", L"runningKernel", L"rebootRequired", L"boot", L"disk", L"tls", L"tlsOffer"};
     if (extended) {
         bool hadAide = e.facts.contains(L"aide");
+        e.aideFiles.clear();
         for (auto k : extendedKeys)
             e.facts.erase(k);
         e.facts.erase(L"origin");
@@ -365,6 +379,13 @@ inline void readEvidence(Host &h, const vector<wstring> &lines, bool routine, bo
     std::set<wstring> seen;
     bool partial[2]{};
     for (auto &line : lines) {
+        if (extended && line.starts_with(L"COSMOS_AIDE=") && line.size() >= 15 && line.back() == L'|' &&
+            e.aideFiles.size() < Protection::maxDetails) {
+            AideFile file{int(line[12]) - '0', line.substr(13, line.size() - 14)};
+            if (file.valid() && seen.insert(line).second)
+                e.aideFiles.push_back(std::move(file));
+            continue;
+        }
         if (line.starts_with(L"COSMOS_FACT=")) {
             auto f = split(line, L'=');
             if (f.size() != 3 || f[2].size() > 128 || !token(f[2], L"._,@+-"))

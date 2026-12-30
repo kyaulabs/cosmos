@@ -2,23 +2,43 @@
 #include "views.hpp"
 #include "security.hpp"
 #include "profiles.hpp"
+#include "sharing_panel.hpp"
 #ifndef _WIN32
 #include "wayland/desktop.hpp"
 #endif
 
 inline void App::settings() {
     float x = railW + margin, y = H < 800 ? 110.f : 126.f, w = W - margin - x;
-    action(x + w - 154, y - 66, 154, L"Save settings", Check, [this] { checkPath(true); }, 1);
+    if (!client())
+        action(x + w - 154, y - 66, 154, L"Save settings", Check, [this] { checkPath(true); }, 1);
+    else
+        action(x + w - 154, y - 66, 154, L"Sync now", Refresh, [this] { nextSync = 0; }, 1);
     action(x + w - 326, y - 66, 160, L"Tray & alerts", Settings, [this] { setOverlay(TrayOptions); });
-    text(storage.blocked   ? L"Session only"
-         : storage.unsaved ? L"Unsaved"
-                           : L"Local profile",
-         x + w - 466, y - 66, 120, 38, 13, muted, 400, End);
+    action(x + w - 463, y - 66, 125, L"Sync", Globe, [this] { beginSharing(); }, server() || client() ? 3 : 0);
     bool shortWindow = H < 800;
     float connection = shortWindow ? 260.f : 314.f;
     fill(at(x, y, w, connection), panel, 12);
     outline(at(x, y, w, connection), border, 12);
     float a = x + 26;
+    if (client()) {
+        icon(Padlock,a + 11,y + 36,23,purple);
+        text(L"COSMOS client",a + 36,y + 18,w - 270,34,19,white,600);
+        action(x + w - 180,y + 16,154,L"Connection",Settings,[this] { beginSharing(); });
+        text(link.address + L"  ·  TCP " + to_wstring(link.port),a,y + 73,w - 60,32,19,body,600);
+        text(syncStatus,a,y + 113,w - 66,32,15,linked ? mint : gold,600);
+        text(lastSync ? L"Last sync   " + age(lastSync) : L"Waiting for the first sync",a,y + 150,w - 60,28,14,muted);
+        text(L"Only the server runs SSH checks and saves observations. Reports stay in memory here.",
+             a,y + connection - 56,w - 60,28,14,body);
+        y += connection + (shortWindow ? 14 : 18);
+        fill(at(x,y,w,150),panel,12);
+        outline(at(x,y,w,150),border,12);
+        icon(Pulse,a+11,y+32,23,cyan);
+        text(L"Monitoring",a+37,y+14,w-80,34,19,white,600);
+        text(lastSync ? mirror.label.name + L"   ·   " + to_wstring(mirror.fleet.hosts.size()) + L" servers"
+                      : L"No reports received yet",a,y+56,w-60,28,15,body);
+        text(L"Manage servers, schedules and profiles on the COSMOS server.",a,y+93,w-60,26,14,muted);
+        y += 150 + (shortWindow ? 14 : 18);
+    } else {
     icon(Terminal, a + 11, y + 36, 23, purple);
 #ifdef _WIN32
     action(x + w - 201, y + 16, 175, L"Import / Export", FolderIcon, [this] { transferForm(); });
@@ -76,11 +96,16 @@ inline void App::settings() {
     icon(Pulse, a + 11, y + 32, 23, cyan);
     text(L"Monitoring", a + 37, y + 14, w - 80, 34, 19, white, 600);
     float right = x + w - 26;
+    if (server()) {
+        text(listener.listening() ? L"Server   ·   TLS on port " + to_wstring(link.port) : syncStatus,
+             a + 200,y + 14,w - 258,34,14,listener.listening() ? mint : gold,600,End);
+    } else {
     text(live ? L"Demo mode" : L"Demo mode   ·   All SSH checks paused", right - 354, y + 14,
          298, 34, 14, live ? body : purple, 500, End);
     fill(at(right - 43, y + 21, 43, 22), live ? 0x393e53 : purple, 11);
     circle(right - (live ? 32 : 11), y + 32, 8, live ? white : 0x241b45);
     hit(at(right - 145, y + 12, 147, 39), [this] { changeMode(); });
+    }
     text(L"SSH, services and routine security", a, y + 62, 320, 28, 14, body, 600);
     float b = x + w - 26 - (75.f * updateIntervals.size() - 8);
     for (int n : serviceIntervals) {
@@ -104,6 +129,7 @@ inline void App::settings() {
     text(L"Package updates", a, y + 176, w - 504, 32, 14, body, 600);
     hoursRow(y + 173, &Prefs::updateHours);
     y += 230 + (shortWindow ? 14 : 18);
+    }
     fill(at(x, y, w, 68), panel, 12);
     outline(at(x, y, w, 68), border, 12);
     text(L"Row height", a, y + 14, 112, 38, 14, body, 600);
@@ -466,6 +492,8 @@ inline void App::render() {
             trayOptions();
         else if (overlay == InventoryTransfer)
             transferPanel();
+        else if (overlay == SharingOptions)
+            sharingPanel();
         else
             dialog();
     }

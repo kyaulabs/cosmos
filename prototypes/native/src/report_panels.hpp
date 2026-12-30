@@ -189,7 +189,7 @@ inline void App::reportOverlay() {
         action(end - 275, H - 65, 275, L"Apply to " + h.name, Check, [this] { applyPolicy(); }, 1);
         return;
     }
-    auto data = assess(h, prefs, wallNow());
+    auto data = assess(h, reportPrefs(), wallNow());
     auto r = data.find(finding);
     if (!r) {
         if (finding.starts_with(L"startup/"))
@@ -222,15 +222,17 @@ inline void App::reportOverlay() {
             return days ? to_wstring(days) + (days == 1 ? L" day ago" : L" days ago") : age(time);
         };
         text(integrity.result, a + 125, 116, w - 125, 34, 17, h.online() ? r->tint() : muted, 600);
+        static constexpr const wchar_t *categories[] = {L"Added", L"Removed", L"Changed"};
+        static constexpr Color tints[] = {mint, pink, gold};
+        static constexpr Icon symbols[] = {Plus, Minus, Edit};
         if (integrity.changes > 0) {
-            static constexpr const wchar_t *categories[] = {L"Added", L"Removed", L"Changed"};
             float width = (w - 20) / 3;
             for (int i = 0; i < 3; ++i) {
                 float left = a + i * (width + 10);
                 fill(at(left, y, width, 76), hover, 9);
                 text(categories[i], left + 12, y + 8, width - 24, 24, 13, muted, 500);
                 text(integrity.counts[i], left + 12, y + 29, width - 24, 37, 19,
-                     h.online() && (integrity.changes & (1 << i)) ? gold : body, 600);
+                     h.online() && (integrity.changes & (1 << i)) ? tints[i] : body, 600);
             }
             y += 96;
         }
@@ -241,6 +243,72 @@ inline void App::reportOverlay() {
         if (integrity.baseline && integrity.baseline <= wallNow())
             pair(L"Baseline updated", ago(integrity.baseline));
         pair(L"Checked", age(r->stamp));
+        detailLimit = 0;
+        if (integrity.changes > 0) {
+            // Wrap in monospace cells. Continuations scroll with the first line of each path.
+            struct PathLine { const AideFile *file; size_t offset, length; };
+            vector<PathLine> lines;
+            std::array<size_t, 3> shown{};
+            for (const auto &file : e.aideFiles) {
+                if (!(integrity.changes & (1 << file.kind)))
+                    continue;
+                ++shown[file.kind];
+                auto &path = file.path;
+                for (size_t offset = 0; offset < path.size();) {
+                    size_t next = offset;
+                    for (int cells = 43; cells > 0 && next < path.size();) {
+                        auto c = path[next++];
+                        cells -= c < 128 ? 1 : 2;
+#ifdef _WIN32
+                        if (IS_HIGH_SURROGATE(c) && next < path.size())
+                            ++next;
+#endif
+                    }
+                    lines.push_back({&file, offset, next - offset});
+                    offset = next;
+                }
+            }
+            bool complete = true;
+            for (int i = 0; i < 3; ++i)
+                complete = complete && to_wstring(shown[i]) == integrity.counts[i];
+            y += 13;
+            text(L"Files in last scan", a, y, 225, 32, 16, white, 600);
+            if (!lines.empty()) {
+                auto total = shown[0] + shown[1] + shown[2];
+                text(to_wstring(total) + (complete ? L" listed" : L" listed   ·   Partial"),
+                     end - 238, y, 238, 32, 13, complete ? muted : gold, 500, End);
+            }
+            y += 38;
+            line(a, y, end, y, border);
+            if (lines.empty()) {
+                text(L"File paths are unavailable in the journal for this scan.", a, y + 8, w, 27, 14, muted);
+                y += 37;
+            } else {
+                constexpr float row = 33;
+                int count = int(lines.size()), visible = max(1, int((H - y - 55) / row));
+                detailLimit = max(0, count - visible);
+                detailScroll = std::clamp(detailScroll, 0, detailLimit);
+                for (int j = 0; j < min(count, visible); ++j) {
+                    auto [file, offset, length] = lines[j + detailScroll];
+                    auto tint = h.online() ? tints[file->kind] : muted;
+                    float top = y + j * row;
+                    if (!offset || !j) {
+                        if (j)
+                            line(a, top, end - 9, top, border);
+                        icon(symbols[file->kind], a + 9, top + row / 2, 15, tint);
+                        text(categories[file->kind], a + 24, top, 71, row, 13, tint, 600);
+                    }
+                    text(file->path.substr(offset, length), a + 103, top, w - 115, row, 13, body, 400, Start, true);
+                }
+                if (detailLimit) {
+                    float track = visible * row, thumb = max(12.f, track * visible / count);
+                    fill(at(end - 4, y + (track - thumb) * detailScroll / detailLimit, 4, thumb), 0x535972, 2);
+                }
+                y += min(count, visible) * row;
+            }
+            text(L"Review the changes before updating the AIDE baseline.", a, y + 10, w, 24, 13, muted);
+            return;
+        }
     } else {
         pair(L"Observed", r->observation);
         pair(L"Expected", r->expected);
@@ -265,7 +333,8 @@ inline void App::reportOverlay() {
             pair(L"Docker socket", m.socket);
         }
         bool required = m.required(h.policy);
-        action(a, H - 66, 248, required ? L"Mark as on demand" : L"Require running", Check,
+        if (!client())
+            action(a, H - 66, 248, required ? L"Mark as on demand" : L"Require running", Check,
                [this, id = h.id, key = m.key(), required] {
                    auto *s = fleet().get(id);
                    if (!s) return;
@@ -276,7 +345,7 @@ inline void App::reportOverlay() {
                    s->policy.required[key] = !required;
                    persist();
                }, 3);
-    } else if (r->policy) {
+    } else if (r->policy && !client()) {
         action(a, H - 66, 183, L"Edit baseline", Filter, [this] { customize(); }, 3);
         bool undo = h.policy.exceptions.contains(r->key);
         if (undo || (h.online() && r->status == Review))
@@ -297,7 +366,8 @@ inline void App::reportOverlay() {
                    }, 1);
     } else if (r->key == L"ssh" || r->key == L"tls") {
         action(a, H - 66, 230, L"Exchange evidence", Padlock, [this] { openTab(1); }, 3);
-        action(end - 162, H - 66, 162, L"Customize", Filter, [this] { customize(); });
+        if (!client())
+            action(end - 162, H - 66, 162, L"Customize", Filter, [this] { customize(); });
     }
     y += 12;
     auto words = split(r->note, L' ');

@@ -2,6 +2,7 @@
 #include "monitor.hpp"
 #include "profile.hpp"
 #include "transfer.hpp"
+#include "sync_transport.hpp"
 #include "tray.hpp"
 #include "art.hpp"
 #include <functional>
@@ -31,7 +32,7 @@ enum Overlay {
     Workspace, ProfileForm, RemoveProfile, SecurityDetails,
     ReportFinding, ReportPolicy, ReportPicker, ReportScope,
     TrayOptions,
-    InventoryTransfer
+    InventoryTransfer, SharingOptions
 };
 struct App : Canvas {
     Tray tray;
@@ -72,6 +73,36 @@ struct App : Canvas {
     bool capture = false, live = false, menu = false, compact = false, plain = false;
     Fleet demo = examples(), real;
     profile::Profiles profiles;
+    sharing::Config link, pairing;
+    std::function<bool(const wstring &)> copyInvitation;
+    sharing::Server listener;
+    sharing::Snapshot mirror;
+    sharing::Role selectedRole = sharing::Role::Standalone;
+    sharing::RefreshRequest requested;
+    std::future<sharing::Reply> fetching;
+    Tick nextSync = 0, lastSync = 0, expires = 0, lastRequest = 0;
+    bool linked = false, pairingNow = false, sending = false, syncActive = false;
+    wstring syncStatus, invitation, lastRevision;
+    int deviceIndex = 0;
+    bool client() const { return link.role == sharing::Role::Client; }
+    bool server() const { return link.role == sharing::Role::Server; }
+    void beginSharing();
+    void sharingPanel();
+    void saveSharing();
+    void updateSharing();
+    void requestRefresh(int id, const wstring &key, int group = 0);
+    void acceptSnapshot(sharing::Snapshot data);
+    sharing::Reply handleRequest(const sharing::Request &request);
+    bool changeLink(sharing::Config next);
+    Prefs reportPrefs() const {
+        auto p = prefs;
+        if (client() && lastSync) {
+            p.seconds = mirror.seconds;
+            p.securityHours = mirror.securityHours;
+            p.updateHours = mirror.updateHours;
+        }
+        return p;
+    }
     int profileId = 0, detailKey = 0;
     bool hardwareView = false;
     int kernelHelp = -1;
@@ -82,18 +113,18 @@ struct App : Canvas {
     bool scanRequested = false, scanned = false;
     Protection scan;
     bool detailScrolling() const {
-        return overlay == Workspace || overlay == SecurityDetails ||
-               overlay == ReportPicker || overlay == ReportScope;
+        return overlay == Workspace || overlay == SecurityDetails || overlay == ReportPicker ||
+               overlay == ReportScope || (overlay == ReportFinding && finding == L"aide");
     }
     TraySummary traySummary() {
         TraySummary summary(fleet(), tray.includeUpdates);
-        if (live)
+        if (live && !client())
             for (auto &p : profiles.others)
                 if (p.label.background)
                     summary.add(p.servers, tray.includeUpdates);
         return summary;
     }
-    Fleet &fleet() { return live ? real : demo; }
+    Fleet &fleet() { return client() ? mirror.fleet : live ? real : demo; }
     Prefs prefs, proposed;
     profile::Store storage;
     profile::WindowState windowState;
@@ -127,7 +158,7 @@ struct App : Canvas {
                 return;
             cacheFailed = !savingCache.get();
         }
-        if (!cacheDirty || (!exiting && now() < nextSave) || capture || storage.blocked || storage.file.empty())
+        if (client() || !cacheDirty || (!exiting && now() < nextSave) || capture || storage.blocked || storage.file.empty())
             return;
         cacheDirty = false;
         nextSave = now() + 5000;
@@ -144,7 +175,8 @@ struct App : Canvas {
             return false;
         windowState = storage.loadWindow();
         profiles = std::move(o.profiles);
-        haveCache = storage.loadCache(real, profiles);
+        link = std::move(o.link);
+        haveCache = !client() && storage.loadCache(real, profiles);
         if (haveCache)
             cacheDirty = true; // Rewrite only the matching hosts and unexpired events.
         proposed = prefs = o.prefs;
@@ -153,12 +185,17 @@ struct App : Canvas {
         plain = o.plain;
         tray.enabled = o.alerts;
         tray.includeUpdates = o.updates;
+        syncActive = true;
+        if (server() && !listener.start(link))
+            syncStatus = L"Server unavailable. Check the bind address and port.";
+        if (client())
+            syncStatus = L"Connecting…";
         return true;
     }
     void persist() {
         if (capture || storage.blocked || storage.file.empty())
             return;
-        profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates, profiles};
+        profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates, profiles, link};
 #ifdef _WIN32
         do {
             storage.unsaved = !storage.save(options, demo, real);
@@ -171,7 +208,7 @@ struct App : Canvas {
 #else
         storage.unsaved = !storage.save(options, demo, real);
 #endif
-        if (haveCache && !storage.unsaved)
+        if (!client() && haveCache && !storage.unsaved)
             cacheDirty = true;
         repaint();
     }
@@ -188,6 +225,8 @@ struct App : Canvas {
     void reportOverlay();
     void applyPolicy();
     void customize() {
+        if (client())
+            return;
         auto *h = fleet().get(reportId);
         if (!h)
             return;
@@ -197,6 +236,7 @@ struct App : Canvas {
     }
     void openFinding(wstring key) {
         finding = std::move(key);
+        detailScroll = detailLimit = 0;
         setOverlay(ReportFinding);
     }
     void openTab(int tab, int kind = 0) {
@@ -246,6 +286,10 @@ struct App : Canvas {
         scroll = 0;
     }
     void checkSecurity() {
+        if (client()) {
+            requestRefresh(reportId, L"@security", reportId ? 0 : securityGroup);
+            return;
+        }
         if (!live) {
             refresh(reportId);
             return;
@@ -344,6 +388,12 @@ struct App : Canvas {
         }
     }
     void setOverlay(Overlay o) {
+        if (pairingNow)
+            return;
+        if (client() && (o == Workspace || o == ServerForm || o == GroupForm || o == RemoveGroup ||
+                         o == RemoveServer || o == InventoryTransfer || o == ProfileForm ||
+                         o == RemoveProfile || o == ReportPolicy || o == ReportScope))
+            return;
         queuedCheck.clear();
         if (overlay == SecurityDetails) {
             scanRequested = scanned = false;
@@ -351,8 +401,12 @@ struct App : Canvas {
             if (pending.valid() && task == monitor::Task::Files)
                 abandon();
         }
-        if (overlay == InventoryTransfer)
+        if (overlay == InventoryTransfer || overlay == SharingOptions)
             clearPasswords();
+        if (overlay == SharingOptions) {
+            invitation.clear();
+            expires = 0;
+        }
         overlay = o;
         problem.clear();
         focus = -1;
@@ -381,6 +435,7 @@ struct App : Canvas {
     }
     void go(Page p, int g = 0) {
         hardwareView = hardwareView && p == Inventory && page == Inventory;
+        originGroup = 0;
         originSearch.clear();
         page = p;
         securityGroup = 0;
@@ -407,6 +462,8 @@ struct App : Canvas {
         showReport(id, 6);
     }
     void hostForm(int id = 0) {
+        if (client())
+            return;
         selected = id;
         if (id)
             draft = *fleet().get(id);
@@ -429,6 +486,8 @@ struct App : Canvas {
             edit(1);
     }
     void groupForm(bool edit) {
+        if (client())
+            return;
         if (!edit && (fleet().groups.size() >= 8 || fleet().nextGroup >= profile::maxId)) {
             toast(L"The prototype supports up to eight groups.");
             return;
@@ -469,6 +528,8 @@ struct App : Canvas {
         }
     }
     void runJob(Host h, monitor::Task which, int owner = 0) {
+        if (client())
+            return;
         jobProfile = owner ? owner : profiles.current.id;
         jobHost = h.id;
         task = which;
@@ -614,6 +675,10 @@ struct App : Canvas {
         repaint();
     }
     void refresh(int id = 0) {
+        if (client()) {
+            requestRefresh(id, L"@all");
+            return;
+        }
         if (!live)
             refreshAt = now() + 550;
         for (auto &h : fleet().hosts)
@@ -629,6 +694,8 @@ struct App : Canvas {
         repaint();
     }
     void togglePause(int id) {
+        if (client())
+            return;
         auto h = fleet().get(id);
         if (h->busy && live)
             abandon();
@@ -640,6 +707,10 @@ struct App : Canvas {
         repaint();
     }
     void changeMode() {
+        if (server() || client()) {
+            toast(L"Select Standalone in Sync before opening Demo.");
+            return;
+        }
         abandon();
         live = !live;
         notifyUntil = 0;
@@ -661,9 +732,14 @@ struct App : Canvas {
                     if (h.expireEvents(current))
                         cacheDirty = true;
             };
-            expire(real);
-            for (auto &p : profiles.others)
-                expire(p.servers);
+            if (client()) {
+                for (auto &h : mirror.fleet.hosts)
+                    h.expireEvents(current);
+            } else {
+                expire(real);
+                for (auto &p : profiles.others)
+                    expire(p.servers);
+            }
             tray.sync(traySummary());
 #ifdef _WIN32
             if (window && IsWindowVisible(window))
@@ -671,6 +747,8 @@ struct App : Canvas {
                 repaint();
         }
         tick = t;
+        if (syncActive && !capture)
+            updateSharing();
         flushCache();
         if (refreshAt && t >= refreshAt) {
             refreshAt = 0;
@@ -709,6 +787,9 @@ struct App : Canvas {
                     tray.sync(traySummary());
                 }
                 if (jobProfile == profiles.current.id) {
+                    if (ok && overlay == ReportFinding && reportId == jobHost && finding == L"aide" &&
+                        activeCheck == finding)
+                        detailScroll = 0;
                     if (ok && overlay == SecurityDetails && selected == jobHost &&
                         activeCheck == Protection::key(detailKey)) {
                         scanned = false;
@@ -761,7 +842,7 @@ struct App : Canvas {
             discard = false;
             repaint();
         }
-        if (!live)
+        if (!live || client() || pairingNow)
             return;
         if (verifying) {
             runJob(draft, monitor::Task::Verify);
@@ -832,12 +913,14 @@ struct App : Canvas {
     }
 #endif
     void transferForm() {
+        if (client())
+            return;
         exporting = !real.hosts.empty();
         setOverlay(InventoryTransfer);
         setInput(9, L"~/servers.cosmosx");
     }
     void transferServers() {
-        if (capture)
+        if (client() || capture)
             return;
         auto path = transfer::expand(trim(inputs[9].value));
         auto &password = inputs[10].value;
@@ -866,7 +949,7 @@ struct App : Canvas {
             else {
                 Fleet candidate = real;
                 int count = transfer::merge(candidate, incoming);
-                profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates, profiles};
+                profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates, profiles, link};
                 if (count < 0)
                     problem = L"Not enough room for these servers or groups. Nothing imported.";
                 else if (count && (storage.blocked || !storage.save(options, demo, candidate)))
@@ -884,6 +967,8 @@ struct App : Canvas {
         repaint();
     }
     void checkPath(bool save) {
+        if (client())
+            return;
         proposed.root = trim(inputs[6].value);
         okPath = toolsReady(proposed);
 #ifdef _WIN32
@@ -993,3 +1078,4 @@ struct App : Canvas {
     void preview(const wchar_t *filename, int width = 1440, int height = 920);
 #endif
 };
+#include "sharing.hpp"

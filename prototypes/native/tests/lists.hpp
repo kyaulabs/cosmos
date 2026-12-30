@@ -316,6 +316,16 @@ static void checkLists(App &app, auto render) {
     click(app.W / 2 + 310, app.H / 2 + 230);
     app.openFinding(L"aide");
     render();
+    assert(app.detailScrolling() && sample.evidence.aideFiles.size() == 6);
+    auto &files = sample.evidence.aideFiles;
+    auto path = files.back().path;
+    files.back().path = L"/" + wstring(3700, L'x');
+    app.detailScroll = 100000;
+    render();
+    assert(app.detailLimit > 0 && app.detailScroll == app.detailLimit);
+    files.back().path = path;
+    app.detailScroll = 0;
+    render();
     click(app.W - 137, 52);
     assert(stamp(L"aide") > extended && stamp(L"base4") == extended);
     assert(sample.securityAttempt == extended && !app.pending.valid() && app.overlay == ReportFinding);

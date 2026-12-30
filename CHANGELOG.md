@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.0.25
+
+Run SSH checks on one desktop and view the results from your other computers.
+
+- Choose **Settings → Sync → Server** to share the active profile over TLS. Pair each client with a five-minute code. Clients can view reports and request refreshes. Only the server manages hosts and saves monitoring results.
+- Open **AIDE integrity** to see which files were added, removed or changed. COSMOS labels partial lists when the journal omits paths.
+- SSH login banners no longer cause a false **AUR unavailable** warning when `paru` or `yay` finds no updates. Helper errors still appear.
+
+Exit COSMOS before upgrading. Existing profiles stay in Standalone mode. To share a profile, update both desktops and allow trusted clients to reach the server on TCP port **47826** or your chosen port. Refresh **Updates** to clear an old banner warning.
+
+### 0.0.25 commits
+
+- 🚀 **Sync** — Share monitoring over TLS and list AIDE file changes ([5c04dcb](https://github.com/kyaulabs/cosmos/commit/5c04dcbe2c54e41c5a55e4fa893248e65e2440e6)).
+- 🐛 **Updates** — Separate SSH banners from AUR helper errors ([b517e9c](https://github.com/kyaulabs/cosmos/commit/b517e9cf1af9bfdea6f7ccd5fb34acb2e2e6d8a8)).
+
 ## 0.0.24
 
 Server tooltips now follow the pointer on Windows and Linux.
