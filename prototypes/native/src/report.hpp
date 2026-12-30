@@ -113,7 +113,7 @@ inline void App::reportIdentity(const Host &h, RegionF area) {
         pos += 33 + width;
     }
     hit(at(left, rowY - 11, available, y + banner - rowY + 8), [this] { openTab(6); });
-    textHint(*this, std::move(hint), left - 12, y - 4, right, w);
+    textHint(*this, std::move(hint), w);
 }
 
 inline void App::securityReport(const Host &h) {

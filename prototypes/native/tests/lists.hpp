@@ -64,6 +64,24 @@ static void checkHardwareColumns(Drawing &d) {
 static void checkLists(App &app, auto render) {
     checkTrayCounts(app);
     checkHardwareColumns(app);
+    {
+        float x = app.px, y = app.py;
+        for (float cursor : {450.f, 559.f, 671.f}) {
+            app.px = cursor;
+            app.py = 202.f;
+            for (float height : {32.f, 68.f}) {
+                auto box = pointerHintBounds(app, 221.f, height);
+                assert((box.left + box.right) / 2 == app.px && box.bottom == app.py - 10);
+            }
+        }
+        app.px = app.py = 5;
+        auto box = pointerHintBounds(app, 220, 32);
+        assert(box.left >= 0 && box.top >= 0);
+        app.px = app.W - 5;
+        assert(pointerHintBounds(app, 220, 32).right <= app.W);
+        app.px = x;
+        app.py = y;
+    }
     auto original = std::move(app.demo);
     app.demo = examples();
     auto &hosts = app.demo.hosts;

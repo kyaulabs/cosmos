@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.0.24
+
+Server tooltips now follow the pointer on Windows and Linux.
+
+- Hover over the SSH destination, fallback address or kernel version in a server report to see the full value just above the pointer.
+- See long CPU model names in the same position in **Servers → Hardware**. Tooltips stay within the window near its edges.
+
+Exit COSMOS before upgrading. Your profiles and monitoring schedules carry over.
+
+### 0.0.24 commits
+
+- 🐛 **Reports** — Center server tooltips above the pointer ([9317a1a](https://github.com/kyaulabs/cosmos/commit/9317a1a4ba7dbc07d64018144b42e9723e9bf9ac)).
+
 ## 0.0.23
 
 Refresh **Hardware**, **SSH Activity**, **Containers** or **Virtual Machines** for one server without running a full check.

@@ -362,11 +362,15 @@ inline bool versionLess(std::wstring_view a, std::wstring_view b) {
     }
     return a.empty() && !b.empty();
 }
-inline void textHint(App &app, wstring hint, float left, float y, float right, float w) {
+inline RegionF pointerHintBounds(const App &app, float width, float height) {
+    float x = std::clamp(app.px - width / 2, 4.f, app.W - width - 4);
+    return at(x, max(4.f, app.py - 10 - height), width, height);
+}
+
+inline void textHint(App &app, wstring hint, float maxWidth) {
     if (hint.empty())
         return;
-    float width = min(w, app.measure(hint, 13) + 28.f);
-    float hx = min(left, right - width);
+    float width = min(maxWidth, app.measure(hint, 13) + 28.f);
     vector<wstring> lines;
     while (!hint.empty()) {
         size_t n = hint.size();
@@ -375,13 +379,13 @@ inline void textHint(App &app, wstring hint, float left, float y, float right, f
         lines.push_back(hint.substr(0, n));
         hint.erase(0, n);
     }
-    float height = 14 + 18.f * lines.size();
-    float hy = max(4.f, y - height);
-    app.fill(at(hx, hy, width, height), 0x272b40, 7);
-    app.outline(at(hx, hy, width, height), 0x444a69, 7);
+    auto box = pointerHintBounds(app, width, 14 + 18.f * lines.size());
+    app.fill(box, 0x272b40, 7);
+    app.outline(box, 0x444a69, 7);
+    float y = box.top + 7;
     for (const auto &part : lines) {
-        app.text(part, hx + 12, hy + 7, width - 24, 18, 13, white);
-        hy += 18;
+        app.text(part, box.left + 12, y, width - 24, 18, 13, white);
+        y += 18;
     }
 }
 
@@ -748,7 +752,7 @@ inline void App::list(float top) {
         fill(at(end - 6, base + scroll * (bottom - base - len) / limit, 4, len), 0x4b526e, 2);
     }
     if (!menu && !modelHint.empty())
-        textHint(*this, std::move(modelHint), col(0) + hw[1] - 12, py - 14, end - 10, u);
+        textHint(*this, std::move(modelHint), u);
     if (menu && filterW) {
         float fy = filterR.bottom + 6, fx = end - 196;
         fill(at(fx, fy, 176, options.size() * 36.f + 12), 0x202435, 9);
