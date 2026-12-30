@@ -215,7 +215,18 @@ echo '2026-01-01T08:20:01+0000 sshd[11]: Invalid user sample from 2001:db8::1 po
 )");
     stub("openssl", R"(case "$1" in
     list) echo 'X25519MLKEM768:X25519' ;;
-    s_client) printf 'Verification: OK\nNegotiated TLS1.3 group: X25519MLKEM768\n' >&2 ;;
+    s_client)
+        case "$*" in
+            *"-connect ns1.example:853 -servername ns1.example -verify_hostname ns1.example -verify_return_error"*)
+                case "$SCAN_TEST" in
+                    invalid) printf 'Verification error: expired\nNegotiated TLS1.3 group: X25519MLKEM768\n' >&2 ;;
+                    timeout) exit 1 ;;
+                    *) printf 'Verification: OK\nPeer Temp Key: X25519, 253 bits\n' >&2 ;;
+                esac ;;
+            *"-connect service.example:443 -servername service.example -verify_hostname service.example -verify_return_error"*)
+                printf 'Verification: OK\nNegotiated TLS1.3 group: X25519MLKEM768\n' >&2 ;;
+            *) exit 1 ;;
+        esac ;;
 esac
 )");
     stub("virsh", R"(test "$1" = --readonly || exit 1
@@ -323,6 +334,8 @@ esac
     for (auto shell : {"fish", "bash"}) {
         Host h;
         h.policy.endpoint = L"https://service.example";
+        h.watch = {L"unbound"};
+        h.policy.dot = L"ns1.example";
         auto run = [&](wstring cmd, std::string scenario = "") {
             const wstring release = L"/etc/os-release";
             for (auto at = cmd.find(release); at != wstring::npos; at = cmd.find(release))
@@ -360,6 +373,7 @@ esac
             assert(h.evidence.items[0].socket == L"yes" && h.evidence.items[1].cpus == L"4");
             assert(h.evidence.items[1].memory == L"4194304");
             assert(h.evidence.get(L"tls") == L"X25519MLKEM768" && h.evidence.get(L"tmp") == L"nodev,nosuid");
+            assert(h.evidence.get(L"dot") == L"X25519" && h.evidence.get(L"dotOffer") == L"X25519MLKEM768");
             assert(h.evidence.get(L"links") == L"strict");
             auto &p = h.protection;
             assert(p[Protection::Failed] == 2 && p[Protection::Loader] == 1 && p[Protection::Synced] == 1);
@@ -368,6 +382,20 @@ esac
             assert(p.observed[1] == 1);
             assert(p[Protection::Logs] == 32 && p[Protection::Pacnew] == 2 && p[Protection::Baseline] == 3);
             assert(p[Protection::Armor] == 1 && p[Protection::Audit] == 1 && h.sshEvents.size() == 2);
+        }
+        {
+            Host sample = h;
+            sample.policy.endpoint.clear();
+            auto response = run(monitor::sshArguments(sample, monitor::Task::Extended).back());
+            assert(monitor::parse(sample, monitor::Task::Extended, response));
+            assert(sample.evidence.get(L"dot") == L"X25519" && sample.evidence.get(L"dotOrigin") == L"ns1.example");
+            assert(sample.evidence.get(L"tls").empty() && sample.evidence.get(L"tlsOffer").empty());
+        }
+        for (auto scenario : {"invalid", "timeout"}) {
+            Host sample = h;
+            auto response = run(monitor::sshArguments(sample, monitor::Task::Extended).back(), scenario);
+            assert(monitor::parse(sample, monitor::Task::Extended, response));
+            assert(sample.evidence.get(L"dot").empty() && sample.evidence.get(L"tls") == L"X25519MLKEM768");
         }
         auto securityTime = h.securityAttempt;
         for (auto key : {L"base0", L"base1", L"base2", L"base3", L"base4", L"base5", L"base6", L"base7",

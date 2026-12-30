@@ -65,6 +65,37 @@ static void checkQuantum() {
     assert(!good() && h.evidence.items.empty());
     h.policy.endpoint.clear();
     assert(good() && sshArguments(h, Task::Poll).back().find(L"s_client") == wstring::npos);
+    h.watch = {L"unbound"};
+    assert(sshArguments(h, Task::Poll).back().find(L"s_client") == wstring::npos);
+    h.policy.dot = L"ns1.example";
+    auto dnsOnly = sshArguments(h, Task::Extended).back();
+    assert(dnsOnly.find(L"ns1.example 853") != wstring::npos && !good());
+    assert(sshArguments(h, Task::Routine).back().find(L"s_client") == wstring::npos);
+    assert(policyQuery(h, L"dns").find(L"s_client") == wstring::npos);
+    h.groups = {1, 4};
+    assert(good() && sshArguments(h, Task::Poll).back().find(L"s_client") == wstring::npos);
+    h.groups = {2};
+    h.wireguard = L"192.0.2.1";
+    readEvidence(h, {L"COSMOS_FACT=dot=X25519MLKEM768"}, false, true);
+    assert(good() && h.evidence.get(L"dotOrigin") == h.policy.dot);
+    h.policy.dot = L"ns2.example:8853";
+    assert(!good());
+    h.policy.endpoint = L"https://service.example:8443";
+    auto both = sshArguments(h, Task::Poll).back();
+    assert(both.find(L"ns2.example 8853") != wstring::npos && both.find(L"service.example 8443") != wstring::npos);
+    readEvidence(h, {L"COSMOS_FACT=tls=X25519MLKEM768", L"COSMOS_FACT=dot=X25519"}, false, true);
+    assert(!good());
+    readEvidence(h, {L"COSMOS_FACT=tls=X25519MLKEM768", L"COSMOS_FACT=dot=SecP256r1MLKEM768"}, false, true);
+    assert(good());
+    readEvidence(h, {L"COSMOS_FACT=tls=X25519MLKEM768"}, false, true);
+    assert(!good() && h.evidence.get(L"dot").empty());
+    h.policy.endpoint.clear();
+    for (auto bad : {L"192.0.2.1", L"tls://host", L"host/", L"host:0", L"host:65536", L"host;id",
+                     L"host\nid", L"-option", L"user@host", L"two words", L"ns..example"}) {
+        h.policy.dot = bad;
+        assert(sshArguments(h, Task::Poll).back().find(L"s_client") == wstring::npos);
+    }
+    h.policy.dot.clear();
     for (auto value : {L"curve25519-sha256", L"", L"mlkem768x25519-sha256-extra"}) {
         h.evidence.facts[L"ssh"] = value;
         assert(!good());
@@ -760,11 +791,16 @@ int main(int argc, char **argv) {
     for (auto task : {Task::Poll, Task::Routine, Task::Extended, Task::Verify, Task::Files, Task::Packages})
         checkWindowsCommand(h, task);
     auto large = h;
-    large.policy.endpoint = L"https://service.example:8443";
+    auto label = wstring(63, L'x') + L".";
+    auto longest = label + label + label + wstring(61, L'y') + L":65535";
+    large.policy.endpoint = L"https://" + longest;
+    large.policy.dot = longest;
     large.policy.boot = large.policy.disk = true;
     large.watch.clear();
     for (int i = 0; i < 24; ++i)
         large.watch.push_back(wstring(78, L'x') + to_wstring(i));
+    large.watch.back() = L"unbound";
+    large.groups = {2};
     assert(validate(large, Fleet{}).empty());
     checkWindowsCommand(large, Task::Poll);
     checkWindowsCommand(large, Task::Routine);

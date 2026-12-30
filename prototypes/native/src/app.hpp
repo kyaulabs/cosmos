@@ -274,6 +274,7 @@ struct App : Canvas {
             return;
         editingPolicy = h->policy;
         setInput(9, editingPolicy.endpoint);
+        setInput(2, editingPolicy.dot);
         setOverlay(ReportPolicy);
     }
     void openFinding(wstring key) {
@@ -596,8 +597,14 @@ struct App : Canvas {
         // Discard only work that used superseded SSH options or services.
         bool loginChanged = h.user != draft.user || h.port != draft.port || h.wireguard != draft.wireguard;
         bool helperChanged = h.aurHelper != draft.aurHelper;
-        if (live && h.busy && jobHost == h.id && (loginChanged || h.watch != draft.watch || helperChanged))
+        bool disableDot = !h.policy.dot.empty() && !draft.canCheckDot();
+        if (live && h.busy && jobHost == h.id && (loginChanged || h.watch != draft.watch || helperChanged || disableDot))
             abandon();
+        if (disableDot) {
+            h.policy.dot.clear();
+            for (auto key : {L"dotOrigin", L"dot", L"dotOffer"})
+                h.evidence.facts.erase(key);
+        }
         if (live && loginChanged && (h.state == State::Access ||
                                      (h.viaWireguard && h.wireguard != draft.wireguard))) {
             // Allow the next scheduled poll to try the corrected login.

@@ -118,7 +118,7 @@ inline wstring singleQuery(const Host &h, const wstring &key) {
         return h.watch.empty() ? wstring{} : unitQuery(h.watch, h.debian());
     if (key == L"docker" || key == L"vm")
         return L"true" + query(key == L"docker" ? dockerScript : vmScript, 10);
-    auto q = policyQuery(h.policy, key);
+    auto q = policyQuery(h, key);
     return q.empty() ? q : L"true" + q;
 }
 
@@ -209,7 +209,7 @@ fi
     if (task == Task::Poll || task == Task::Routine)
         cmd += query(inventoryScript, 10);
     if (task == Task::Poll || task == Task::Extended)
-        cmd += policyQuery(h.policy);
+        cmd += policyQuery(h);
     args.push_back(cmd);
     return args;
 }

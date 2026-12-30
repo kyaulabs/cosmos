@@ -207,10 +207,10 @@ inline void App::securityReport(const Host &h) {
         return hardwarePanel(h, y, bottom);
     if (reportTab == 6 || reportTab == 7)
         return serverPanel(h, y, bottom);
-    auto facts = [&](bool tls) {
-        auto k = tls ? L"tls" : L"ssh";
-        auto r = data.find(k);
-        wstring alg = e.get(k), offer = e.get(tls ? L"tlsOffer" : L"offer");
+    auto facts = [&](const Exchange &exchange) {
+        bool tls = exchange.target != nullptr;
+        auto r = data.find(exchange.key);
+        wstring alg = e.get(exchange.key), offer = e.get(exchange.offer);
         bool known = r && r->status != Unknown;
         bool offered = !offer.empty();
         wstring config = tls ? offered ? L"Preferred" : L"" : e.get(L"sshPolicy");
@@ -248,24 +248,27 @@ inline void App::securityReport(const Host &h) {
         const wchar_t *head[] = {L"Client support", L"Configured", L"Required", L"Negotiated"};
         for (int i = 0; i < 4; ++i)
             text(head[i], x + dx + i * step, y + 41, step, 20, 12, muted);
-        float rh = (height - 96) / 2;
-        for (int j = 0; j < 2; ++j) {
+        int rows = h.canCheckDot() ? 3 : 2;
+        float rh = (height - 96) / rows;
+        for (int j = 0; j < rows; ++j) {
             float t = y + 62 + j * rh;
-            auto r = data.find(j ? L"tls" : L"ssh");
+            auto &exchange = exchanges[j];
+            auto r = data.find(exchange.key);
             auto area = at(x + 1, t, main - 2, rh);
             if (hot(area))
                 fill(area, hover);
             line(x + 1, t, x + main - 1, t, border);
-            icon(j ? Globe : Terminal, x + 25, t + rh / 2, 16, body);
-            text(j ? L"HTTPS" : L"SSH", x + 40, t, 55, rh, 13, white, 600);
+            icon(exchange.icon, x + 25, t + rh / 2, 16, body);
+            text(exchange.label, x + 40, t, 55, rh, 13, white, 600);
             if (!r) {
-                text(client() ? L"Off · No endpoint configured" : L"Off · Set an endpoint to enable",
+                text(client() ? L"Off · No endpoint configured" :
+                     j == 2 ? L"Off · Set an Unbound hostname to enable" : L"Off · Set an endpoint to enable",
                      x + dx, t, main - dx - 18, rh, 13, muted);
                 if (!client())
                     hit(area, [this] { customize(); });
                 continue;
             }
-            auto evidence = facts(j != 0);
+            auto evidence = facts(exchange);
             for (int i = 0; i < 4; ++i) {
                 float tx = x + dx + step * i;
                 auto value = evidence[i];
@@ -354,8 +357,10 @@ inline void App::securityReport(const Host &h) {
     }
     if (reportTab == 1) {
         limit = scroll = 0;
-        int protocols = h.policy.endpoint.empty() ? 1 : 2;
-        float step = min(39.f, (bottom - y - (protocols + 1) * 49 - 32) / (protocols * 4 + 2));
+        int protocols = 1 + (data.find(L"tls") != nullptr) + (data.find(L"dot") != nullptr);
+        bool compactCards = protocols == 3 && H < 880;
+        float header = compactCards ? 30.f : 39.f, cardGap = compactCards ? 6.f : 10.f;
+        float step = min(39.f, (bottom - y - (protocols + 1) * (header + cardGap) - 32) / (protocols * 4 + 2));
         float widths[] = {0, .22f, .54f, .83f, 1};
         auto fact = [&](wstring a, wstring b, wstring c, wstring d, Color color) {
             wstring parts[] = {a, b, c, d};
@@ -365,19 +370,24 @@ inline void App::securityReport(const Host &h) {
                      13, i == 3 ? color : i == 0 ? white : body, i == 0 || i == 3 ? 600 : 400);
             y += step;
         };
-        for (int i = 0; i < protocols; ++i) {
-            auto r = data.find(i ? L"tls" : L"ssh");
-            auto items = facts(i != 0);
-            card(*this, at(x, y, w, 39 + 4 * step));
-            icon(i ? Globe : Terminal, x + 25, y + 19, 18, purple);
-            text(i ? L"HTTPS · " + h.policy.endpoint : L"SSH · " + h.name, x + 44, y, w - 235, 39, 16, white, 600);
-            text(L"Session details", right - 183, y, 139, 39, 13, purple, 600, End);
-            icon(Right, right - 23, y + 19, 15, purple);
-            hit(at(x, y, w, 39 + 4 * step), [this, key = r->key] { openFinding(key); });
-            y += 39;
+        for (auto &exchange : exchanges) {
+            auto r = data.find(exchange.key);
+            if (!r)
+                continue;
+            bool tls = exchange.target != nullptr;
+            auto items = facts(exchange);
+            card(*this, at(x, y, w, header + 4 * step));
+            icon(exchange.icon, x + 25, y + header / 2, 18, purple);
+            auto label = exchange.target == &SecurityPolicy::dot ? L"DNS over TLS" : exchange.label;
+            text(wstring(label) + L" · " + (tls ? h.policy.*exchange.target : h.name),
+                 x + 44, y, w - 235, header, 16, white, 600);
+            text(L"Session details", right - 183, y, 139, header, 13, purple, 600, End);
+            icon(Right, right - 23, y + header / 2, 15, purple);
+            hit(at(x, y, w, header + 4 * step), [this, key = r->key] { openFinding(key); });
+            y += header;
             const wchar_t *names[] = {L"Client support", L"Configured", L"Required", L"Negotiated"};
-            const wchar_t *sources[] = {i ? L"Remote OpenSSL" : L"OpenSSH client offer", L"Effective client offer",
-                                         L"Client fallback policy", i ? L"Verified TLS handshake" : L"SSH handshake"};
+            const wchar_t *sources[] = {tls ? L"Remote OpenSSL" : L"OpenSSH client offer", L"Effective client offer",
+                                         L"Client fallback policy", tls ? L"Verified TLS handshake" : L"SSH handshake"};
             for (int j = 0; j < 4; ++j) {
                 bool known = items[j] != L"Unverified";
                 bool pass = j == 0 || (j == 1 && items[j] == L"Preferred");
@@ -385,13 +395,13 @@ inline void App::securityReport(const Host &h) {
                      j == 3 ? labels[r->status] : pass ? L"Passed" : j == 2 && items[j] == L"No" ?
                      L"Allowed" : L"Observed", !known || !h.online() ? muted : j == 3 ? colors[r->status] : pass ? mint : purple);
             }
-            y += 10;
+            y += cardGap;
         }
-        card(*this, at(x, y, w, 39 + 2 * step));
-        icon(Padlock, x + 25, y + 19, 18, purple);
-        text(L"SSH authentication", x + 44, y, w - 350, 39, 16, white, 600);
-        text(L"Separate from key exchange", right - 315, y, 292, 39, 13, muted, 400, End);
-        y += 39;
+        card(*this, at(x, y, w, header + 2 * step));
+        icon(Padlock, x + 25, y + header / 2, 18, purple);
+        text(L"SSH authentication", x + 44, y, w - 350, header, 16, white, 600);
+        text(L"Separate from key exchange", right - 315, y, 292, header, 13, muted, 400, End);
+        y += header;
         for (bool user : {false, true}) {
             auto k = e.get(user ? L"userKey" : L"hostKey");
             fact(user ? L"User signature" : L"Host signature", k.empty() ? L"Unavailable" : k,
