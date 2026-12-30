@@ -70,6 +70,8 @@ inline void App::key(uint32_t key, bool control, bool shift, const wstring &char
             applyPolicy();
         else if (overlay == InventoryTransfer)
             transferServers();
+        else if (overlay == SharingOptions)
+            saveSharing();
         else if (overlay == Closed && page == Preferences)
             checkPath(true);
         return;

@@ -248,9 +248,19 @@ struct Workload {
         return vm ? autostart == L"yes" : restart != L"no";
     }
 };
+struct AideFile {
+    int kind; // Added, removed, changed in AIDE exit-bit order.
+    wstring path;
+    bool valid() const {
+        return kind >= 0 && kind < 3 && path.starts_with(L"/") && path.size() <= 4096 &&
+               std::none_of(path.begin(), path.end(), [](wchar_t c) { return c < 32 || c == 127; });
+    }
+    bool operator==(const AideFile &) const = default;
+};
 struct Evidence {
     std::map<wstring, wstring> facts;
     vector<Workload> items;
+    vector<AideFile> aideFiles;
     wstring get(const wstring &key) const {
         auto it = facts.find(key);
         return it == facts.end() ? L"" : it->second;
@@ -689,11 +699,16 @@ inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
         h.evidence.facts[L"tlsOffer"] = L"X25519MLKEM768";
     }
     h.evidence.items.clear();
+    h.evidence.aideFiles.clear();
     if (h.id == 3) {
         h.evidence.facts.insert({{L"aide", L"active"}, {L"timer", L"aidecheck.timer"},
             {L"aideRun", L"exit-code,1,7," + to_wstring(wallNow() / 1000 - 7200)},
-            {L"aideCounts", L"12,3,24"}, {L"aideDb", to_wstring(wallNow() / 1000 - 864000)},
+            {L"aideCounts", L"2,1,3"}, {L"aideDb", to_wstring(wallNow() / 1000 - 864000)},
             {L"pools", L"2,2"}, {L"docker", L"ok"}, {L"vm", L"ok"}});
+        h.evidence.aideFiles = {
+            {0, L"/etc/systemd/system/backup.timer"}, {0, L"/etc/systemd/system/backup.service"},
+            {1, L"/etc/cron.daily/backup"}, {2, L"/etc/nginx/nginx.conf"},
+            {2, L"/etc/logrotate.d/nginx"}, {2, L"/usr/bin/curl"}};
         h.evidence.items = {
             {false, L"gateway", L"running", L"healthy", L"always", L"nginx:stable", L"nginx", L"false", L"0", L"536870912", L"no"},
             {false, L"metrics", L"running", L"healthy", L"unless-stopped", L"metrics:1.4", L"metrics", L"false", L"0", L"268435456", L"yes"},

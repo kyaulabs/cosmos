@@ -83,6 +83,32 @@ inline void previews(App &app) {
     app.px = app.py = -10;
     app.go(Preferences);
     app.preview(L"preview/settings.png");
+    // Stage the forms and a client snapshot entirely in memory. Do not pair,
+    // start a listener or use a local inventory in offline previews.
+    app.beginSharing();
+    app.selectedRole = sharing::Role::Server;
+    app.setInput(2, L"192.0.2.24");
+    app.preview(L"preview/sync-server.png");
+    app.selectedRole = sharing::Role::Client;
+    app.setInput(1, L"Laptop");
+    app.setInput(2, L"monitor.example");
+    app.preview(L"preview/sync-client.png");
+    app.go(Dashboard);
+    app.live = app.linked = true;
+    app.link.role = sharing::Role::Client;
+    app.link.address = L"monitor.example";
+    app.lastSync = wallNow();
+    app.mirror = {{1, L"Personal", false}, app.demo, app.prefs.seconds,
+                  app.prefs.updateHours, app.prefs.securityHours};
+    app.preview(L"preview/sync-connected.png");
+    app.mirror = {};
+    app.link = {};
+    app.lastSync = 0;
+    app.live = app.linked = false;
+    app.selectedRole = sharing::Role::Standalone;
+    for (int index : {1, 2, 4})
+        app.setInput(index, L"");
+    app.go(Preferences);
     app.transferForm();
     app.preview(L"preview/transfer.png");
     app.setOverlay(TrayOptions);

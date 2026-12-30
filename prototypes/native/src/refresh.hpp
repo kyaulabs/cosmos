@@ -127,6 +127,7 @@ inline bool applyCheck(Host &h, const wstring &key, const Result &result) {
                 std::find(lines.begin(), lines.end(), L"COSMOS_FACT=aide=absent") == lines.end())
                 return false;
             keys = {key, L"timer", L"aideRun", L"aideCounts", L"aideDb", L"aideResult"};
+            e.aideFiles = std::move(fresh.aideFiles);
         } else if (key == L"pools" &&
                    std::find(lines.begin(), lines.end(), L"COSMOS_FACT=pools=absent") != lines.end()) {
             keys = {key};
