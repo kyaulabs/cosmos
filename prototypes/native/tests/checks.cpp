@@ -712,6 +712,23 @@ int main(int argc, char **argv) {
     assert(parse(arch, Task::Packages, {0, L"COSMOS_START\nrepo 1 -> 2\nCOSMOS_AUR\n"
                                             L"repo 1 -> 2\ncustom 2 -> 3\n", L""}));
     assert(arch.packages.size() == 2 && !arch.packages[0].aur && arch.packages[1].aur);
+    // A login notice can precede the command on either stream, even without a final newline.
+    for (auto helper : {L"paru", L"yay"}) {
+        arch.aurHelper = helper;
+        auto query = sshArguments(arch, Task::Packages).back();
+        const wchar_t *rows = L"Welcome\r\nCOSMOS_START\nrepo 1 -> 2\nCOSMOS_AUR\n";
+        const wchar_t *notice = L"Authorized access only\r\nNotice\nCOSMOS_AUR_BEGIN\n";
+        assert(parse(arch, Task::Packages, {1, rows, notice}));
+        assert(arch.packages.size() == 1 && !arch.packages[0].aur && arch.aurWarning.empty());
+        assert(query.find(L"COSMOS_AUR_BEGIN") < query.find(wstring(helper) + L" -Qua"));
+        assert(parse(arch, Task::Packages, {1, L"COSMOS_START\nCOSMOS_AUR\n", L"\nCOSMOS_AUR_BEGIN\n"}));
+        assert(arch.aurWarning.empty() && arch.packages.empty());
+        assert(parse(arch, Task::Packages, {1, rows, wstring(notice) + L"helper failed\n"}));
+        assert(!arch.aurWarning.empty() && arch.packages.size() == 1);
+        assert(parse(arch, Task::Packages, {1, rows, L"unframed helper failure\n"}));
+        assert(!arch.aurWarning.empty());
+        assert(!parse(arch, Task::Packages, {255, L"", L"Notice\nPermission denied\n"}));
+    }
     arch.aurHelper = L"yay";
     assert(sshArguments(arch, Task::Packages).back().find(L"yay -Qua") != wstring::npos);
     assert(parse(arch, Task::Packages, {127, L"COSMOS_START\nrepo 1 -> 2\nCOSMOS_AUR\n", L"missing"}));
