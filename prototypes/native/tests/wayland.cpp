@@ -10,6 +10,7 @@
 #include "distro_security.hpp"
 #include "window.hpp"
 #include "transfer.hpp"
+#include "sharing.hpp"
 
 static void checkGnomeDesktop() {
     auto entry = desktop::launcher("/usr/bin/cosmos");
@@ -163,6 +164,9 @@ static void checkRemoteQueries(const std::string &dir) {
     *_SYSTEMD_INVOCATION_ID=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa*_SYSTEMD_UNIT=aidecheck.service*_COMM=aide*)
         test "$SCAN_TEST" != rotated || exit 1
         printf '  Changed entries:\t8\n  Removed entries:\t2\n  Added entries:\t5\n'
+        printf 'Added entries:\nf++++++++++++++++: /etc/new file\nRemoved entries:\nremoved: /etc/old\n'
+        printf 'Changed entries:\nf < ... mc..H..  : /etc/changed\nDetailed information about changes:\n'
+        printf 'File: /etc/private\nchanged: /etc/private\n'
         exit 0 ;;
     *--output-fields=UNIT*MESSAGE_ID=5eb03494b6584870a536b337290809b3*UNIT=sshd.service*)
         printf 'sshd.service\nother.service\nsshd.service\nsshd.service\n'
@@ -299,6 +303,9 @@ esac
             assert(monitor::parse(h, task, response));
             assert(h.evidence.get(L"aideRun") == L"exit-code,1,7,1700000000");
             assert(h.evidence.get(L"aideCounts") == L"5,2,8");
+            assert(h.evidence.aideFiles.size() == 3 && h.evidence.aideFiles[0].path == L"/etc/new file");
+            assert(h.evidence.aideFiles[1].kind == 1 && h.evidence.aideFiles[2].kind == 2);
+            assert(response.output.find(L"/etc/private") == wstring::npos);
             assert(response.output.find(L"aaaaaaaaaaaaaaaa") == wstring::npos);
             if (task != monitor::Task::Extended) {
                 auto units = monitor::readUnits(h, split(response.output, L'\n'), 0, 0);
@@ -365,6 +372,7 @@ esac
             auto reply = run(monitor::sshArguments(h, monitor::Task::Extended).back(), scenario);
             assert(monitor::parse(h, monitor::Task::Extended, reply));
             assert(h.evidence.get(L"aideRun") == expected && h.evidence.get(L"aideCounts").empty());
+            assert(h.evidence.aideFiles.empty());
         };
         scan("rotated", L"exit-code,1,7,1700000000");
         scan("running", L"running");
@@ -630,6 +638,9 @@ static void checkBus() {
     assert(!tray.installed);
 }
 int main() {
+    checkSharing();
+    if (access(profile::credentials::endpoint, F_OK) == 0)
+        checkSharedSession();
     checkGnomeDesktop();
     checkDistroSecurity();
     checkWordNavigation();

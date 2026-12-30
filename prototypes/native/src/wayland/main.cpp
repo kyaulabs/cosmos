@@ -106,6 +106,9 @@ struct Window {
     wl_data_device_manager *manager = nullptr;
     wl_data_device *device = nullptr;
     wl_data_offer *selection = nullptr;
+    wl_data_source *codeSource = nullptr;
+    uint32_t inputSerial = 0;
+    std::string copiedCode;
     struct Offer {
         std::string mime;
         void add(const char *name) {
@@ -152,6 +155,9 @@ struct Window {
     }
     ~Window() {
         destroyView();
+        app.copyInvitation = {};
+        if (codeSource)
+            wl_data_source_destroy(codeSource);
         if (pasteFd >= 0)
             close(pasteFd);
         for (auto &[offer, _] : offers)
@@ -328,6 +334,49 @@ struct Window {
         if (!manager || !seat)
             return;
         device = wl_data_device_manager_get_data_device(manager, seat);
+        app.copyInvitation = [this](const wstring &value) {
+            if (!device || !inputSerial)
+                return false;
+            static const wl_data_source_listener events{
+                [](void *, wl_data_source *, const char *) {},
+                [](void *p, wl_data_source *, const char *, int32_t fd) {
+                    const auto &w = self(p);
+                    if (!w.app.invitation.empty() && now() < w.app.expires &&
+                        w.copiedCode == utf8(w.app.listener.fingerprint().substr(0,32) + w.app.invitation)) {
+                        // Keep a closed clipboard reader from raising SIGPIPE on the UI thread.
+                        std::thread([fd, code=w.copiedCode] {
+                            sigset_t set;
+                            sigemptyset(&set);
+                            sigaddset(&set,SIGPIPE);
+                            pthread_sigmask(SIG_BLOCK,&set,nullptr);
+                            auto written = write(fd,code.data(),code.size());
+                            (void)written;
+                            close(fd);
+                        }).detach();
+                    } else
+                        close(fd);
+                },
+                [](void *p, wl_data_source *source) {
+                    auto &w = self(p);
+                    if (source == w.codeSource) {
+                        w.codeSource = nullptr;
+                        w.copiedCode.clear();
+                    }
+                    wl_data_source_destroy(source);
+                }};
+            auto *source = wl_data_device_manager_create_data_source(manager);
+            if (!source)
+                return false;
+            wl_data_source_add_listener(source,&events,this);
+            wl_data_source_offer(source,"text/plain;charset=utf-8");
+            wl_data_source_offer(source,"text/plain");
+            if (codeSource)
+                wl_data_source_destroy(codeSource);
+            codeSource = source;
+            copiedCode = utf8(value);
+            wl_data_device_set_selection(device,source,inputSerial);
+            return true;
+        };
         static const wl_data_device_listener data{
             [](void *p, auto *, wl_data_offer *offer) {
                 self(p).offers[offer] = {};
@@ -392,6 +441,7 @@ struct Window {
         pasteFd = -1;
     }
     void button(uint32_t serial, uint32_t state) {
+        inputSerial = serial;
         float x = app.px, y = app.py;
         if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
             app.keyboard = false;
@@ -475,7 +525,8 @@ struct Window {
                 },
                 [](void *, auto *, uint32_t, wl_surface *, wl_array *) {},
                 [](void *p, auto *, uint32_t, wl_surface *) { self(p).keys.repeat = 0; },
-                [](void *p, auto *, uint32_t, uint32_t, uint32_t key, uint32_t state) {
+                [](void *p, auto *, uint32_t serial, uint32_t, uint32_t key, uint32_t state) {
+                    self(p).inputSerial = serial;
                     auto &k = self(p).keys;
                     auto code = key + 8;
                     if (!state) {

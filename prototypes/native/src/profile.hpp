@@ -1,5 +1,6 @@
 #pragma once
 #include "monitor.hpp"
+#include "sync_config.hpp"
 #ifdef _WIN32
 #include <shlobj_core.h>
 #include <knownfolders.h>
@@ -86,6 +87,7 @@ struct Options {
     Prefs prefs;
     bool live = false, compact = false, plain = false, alerts = true, updates = true;
     Profiles profiles{};
+    sharing::Config link{};
 };
 
 // Version 2 adds a WireGuard IP after each address. Version 3 adds the interval and AUR overrides.
@@ -191,7 +193,8 @@ struct Writer {
         auto policies = [](const Fleet &f) {
             return std::any_of(f.hosts.begin(), f.hosts.end(), [](auto &h) { return h.policy != SecurityPolicy{}; });
         };
-        bool report = policies(real) || policies(demo);
+        bool linked = o.link.role != sharing::Role::Standalone;
+        bool report = linked || policies(real) || policies(demo);
         for (auto &other : sets.others)
             report |= policies(other.servers);
         bool multi = report || sets.next != 2 || sets.current.name != L"Default" || sets.current.background ||
@@ -199,7 +202,7 @@ struct Writer {
         bool extended = multi || o.prefs.securityHours != Prefs{}.securityHours;
         bool custom = extended || o.prefs.updateHours != Prefs{}.updateHours || hasHelper(demo) || hasHelper(real);
         bool routes = custom || hasRoute(demo) || hasRoute(real);
-        number(report ? 6 : multi ? 5 : extended ? 4 : custom ? 3 : routes ? 2 : 1);
+        number(linked ? 7 : report ? 6 : multi ? 5 : extended ? 4 : custom ? 3 : routes ? 2 : 1);
         string(o.prefs.root);
         number(o.prefs.fish);
         number(o.prefs.seconds);
@@ -226,6 +229,23 @@ struct Writer {
             for (auto &other : sets.others) {
                 label(other.label);
                 fleet(other.servers, true, true, true, report);
+            }
+        }
+        // Version 7 stores device credentials only in the protected local profile.
+        if (linked) {
+            const auto &c = o.link;
+            number(uint32_t(c.role));
+            string(c.address);
+            number(c.port);
+            string(c.name);
+            string(c.pin);
+            string(c.secret);
+            number(uint32_t(c.identity.size()));
+            bytes.insert(bytes.end(), c.identity.begin(), c.identity.end());
+            number(uint32_t(c.devices.size()));
+            for (const auto &[hash, label] : c.devices) {
+                string(hash);
+                string(label);
             }
         }
     }
@@ -338,7 +358,7 @@ struct Reader {
     }
     bool decode(Options &options, Fleet &demo, Fleet &real) {
         try {
-            int version = number(6, 1);
+            int version = number(7, 1);
             Options o;
             o.prefs.root = string(32767);
 #ifndef _WIN32
@@ -382,6 +402,27 @@ struct Reader {
                         throw Invalid{};
                     sets.others.push_back({std::move(label), fleet(version)});
                 }
+            }
+            if (version >= 7) {
+                auto &c = o.link;
+                c.role = sharing::Role(number(2, 1));
+                c.address = string(253);
+                c.port = number(65535, 1);
+                c.name = string(32);
+                c.pin = string(64);
+                c.secret = string(64);
+                size_t length = number(32768);
+                if (bytes.size() < length)
+                    throw Invalid{};
+                c.identity.assign(bytes.begin(), bytes.begin() + length);
+                bytes = bytes.subspan(length);
+                for (int n = number(1024); n; --n) {
+                    auto key = string(64);
+                    if (!c.devices.emplace(key, string(32)).second)
+                        throw Invalid{};
+                }
+                if (!o.live || !sharing::valid(c))
+                    throw Invalid{};
             }
             if (!bytes.empty())
                 throw Invalid{};

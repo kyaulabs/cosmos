@@ -18,6 +18,8 @@ The prototype runs on Windows x64 and [Linux with KDE Plasma or GNOME on Wayland
 
 The executable owns its UI and scheduler. Windows supplies Direct2D and DirectWrite. Linux supplies Wayland, Cairo, Pango and D-Bus. Both builds use the local SSH client and agent. No web server, browser engine, bundled SSH implementation, application service or companion executable is required.
 
+Optional desktop sharing uses direct TLS through Windows Schannel or Linux OpenSSL. Pairing pins the server certificate and registers a separate device credential. Store connection settings in the encrypted local profile and exclude them from inventory exports. Only the server runs checks and saves observations. Clients can read the active profile and request predefined refreshes. They keep reports in memory and poll for changes every six seconds. See [pairing instructions](../prototypes/native/README.md#monitor-from-several-desktops).
+
 ## 2. Design review
 
 ![Overview with planetary identities](../prototypes/native/preview/overview.png)
@@ -91,7 +93,7 @@ On Arch, use [checkupdates from pacman-contrib](https://man.archlinux.org/man/ex
 
 Use the detected [paru](https://github.com/Morganamilo/paru) or [yay](https://github.com/Jguer/yay) helper for AUR-only queries. Allow per-server overrides or disabling the query. Deduplicate by package name and keep official updates visible when the helper fails.
 
-For installed AIDE, check the timer and the last completed integrity scan separately. Read only the added, removed and changed counts from that service invocation. Keep missing evidence unverified and suppress unavailable baseline dates. Never promote a baseline remotely.
+For installed AIDE, check the timer and the last completed integrity scan separately. Read added, removed and changed counts and paths from that service invocation’s journal. Exclude file contents and detailed attribute comparisons. Label incomplete lists and suppress unavailable baseline dates. Never promote a baseline remotely.
 
 Filter SSH journal entries on the server. Limit the view to the latest 200 matching events in 24 hours. Distinguish unavailable data from an empty journal. Encrypt timestamps, categories and source IPs in the local results cache. Drop expired entries at startup and while running. Exclude the cache from server transfers.
 

@@ -6,6 +6,7 @@
 #include "server_edits.hpp"
 #include "lists.hpp"
 #include "transfer.hpp"
+#include "sharing.hpp"
 
 static void checkTrayMenu(App &app, bool preview) {
     TrayMenu menu;
@@ -478,6 +479,8 @@ int main(int argc, char **argv) {
         DestroyWindow(hwnd);
         assert(!app.tray.installed);
     }
+    checkSharing();
+    checkSharedSession();
     CoUninitialize();
     puts("Native form, validation, CRUD, pause, filter, shell and mode tests passed.");
 }

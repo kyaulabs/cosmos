@@ -5,7 +5,7 @@ constexpr uint32_t initialFormat = 0x434f5301, protectionFormat = initialFormat 
                    intervalFormat = protectionFormat + 1, observationFormat = intervalFormat + 1,
                    evidenceFormat = observationFormat + 1, hardwareFormat = evidenceFormat + 1,
                    monitoringFormat = hardwareFormat + 1, checkTimesFormat = monitoringFormat + 1,
-                   catalogFormat = 0x434f5401;
+                   aideFilesFormat = checkTimesFormat + 1, catalogFormat = 0x434f5401;
 constexpr int maxCheckTimes = 64, maxCheckKey = 88;
 
 inline void writeHardware(Writer &out, const Hardware &hw) {
@@ -36,7 +36,10 @@ inline void writeHardware(Writer &out, const Hardware &hw) {
 
 inline bool observations(Writer &out, const Fleet &real, Tick current) {
     out.portable = true; // Compact UTF-8 strings, including on systems with 32-bit wchar_t.
-    out.number(checkTimesFormat);
+    bool paths = std::any_of(real.hosts.begin(), real.hosts.end(), [](const Host &h) {
+        return !h.evidence.aideFiles.empty();
+    });
+    out.number(paths ? aideFilesFormat : checkTimesFormat);
     out.number(uint32_t(real.hosts.size()));
     auto stamp = [&](Tick value) {
         out.number(uint32_t(value / 1000000000));
@@ -132,20 +135,31 @@ inline bool observations(Writer &out, const Fleet &real, Tick current) {
             out.string(key);
             stamp(when);
         }
+        if (paths) {
+            if (h.evidence.aideFiles.size() > Protection::maxDetails)
+                return false;
+            out.number(uint32_t(h.evidence.aideFiles.size()));
+            for (const auto &file : h.evidence.aideFiles) {
+                if (!file.valid() || out.bytes.size() > maxBytes)
+                    return false;
+                out.number(file.kind);
+                out.string(file.path);
+            }
+        }
         if (out.bytes.size() > maxBytes)
             return false;
     }
     return true;
 }
 
-inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tick current) {
+inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tick current, bool strict = false) {
     Reader in{bytes, true};
     auto stamp = [&]() {
         Tick hi = in.number(999999);
         return hi * 1000000000 + in.number(999999999);
     };
     try {
-        int version = in.number(checkTimesFormat, initialFormat);
+        int version = in.number(aideFilesFormat, initialFormat);
         Fleet restored = real;
         std::set<int> seen;
         for (int i = in.number(maxHosts); i; --i) {
@@ -272,14 +286,24 @@ inline bool restoreObservations(std::span<const uint8_t> bytes, Fleet &real, Tic
                     if (when > current)
                         matches = false;
                 }
+            if (version >= int(aideFilesFormat))
+                for (int j = in.number(Protection::maxDetails); j; --j) {
+                    AideFile file{in.number(2), in.string(4096)};
+                    if (!file.valid())
+                        return false;
+                    h.evidence.aideFiles.push_back(std::move(file));
+                }
             if (!matches || h.checked > current || h.lastGood > current ||
-                h.securityAttempt > current || h.packageAttempt > current || h.lastPackages > current)
+                h.securityAttempt > current || h.packageAttempt > current || h.lastPackages > current) {
+                if (strict)
+                    return false;
                 continue;
+            }
             h.expireEvents(current);
             h.busy = false;
             *target = std::move(h);
         }
-        if (!in.bytes.empty())
+        if (!in.bytes.empty() || (strict && seen.size() != real.hosts.size()))
             return false;
         real = std::move(restored);
         return true;

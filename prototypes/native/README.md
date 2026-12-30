@@ -22,6 +22,18 @@ COSMOS remembers the last normal window size and whether you exited with the win
 4. Compare **Settings → Row height** and **Artwork**. Compact and Minimal are independent. **Tray & alerts** previews all three tray icons and can send a local test notification.
 5. To see all the badges in demo mode, pause **umbra** to turn the red badge yellow. Pause **nebula** and **helios**, then turn off **Include pending updates** to clear the badge. Resume **umbra** to restore red.
 
+## Monitor from several desktops
+
+**Standalone** is the default. It opens no listening port. To avoid duplicate checks, choose one desktop to run SSH and save results. Keep COSMOS running there, even if you hide it in the tray.
+
+1. On that desktop, select the profile to share. Open **Settings → Sync → Server**, enter its LAN or VPN IPv4 address and choose **Start server**. Allow TCP **47826** (or your chosen port) only from trusted clients.
+2. Choose **Pair device**. Keep the panel open and pass the one-time code privately to the other computer. It expires in five minutes.
+3. On the other desktop, open **Settings → Sync → Client**. Enter the server hostname or IPv4 address, port, device name and code. Choose **Connect**. Generate a new code for each device.
+
+Clients follow the server’s active profile, including SSH activity and AIDE paths. They can request refreshes. Edit servers, profiles and check settings on the server. Each client keeps reports in memory and marks them offline if the connection drops. It never switches to SSH automatically.
+
+Use **Revoke** on the server to disconnect a device. Switching the server to Standalone removes all pairings. Returning a client to Standalone restores its own local inventory.
+
 ## Server profiles
 
 The [profile button](preview/profiles.png) beside the page title opens your server sets. Existing Live SSH servers move to **Default**. Create a profile to start with an empty set, or select an existing one. Use the pencil to rename a profile. Switch to another profile before removing one.
@@ -140,7 +152,7 @@ The two schedules share one SSH connection when both are due. If only the extend
 
 - Select **Failed units** for the systemd names, including units outside the service watch list.
 - Open **AIDE integrity** to compare the last scan with the timer state. A clean scan is verified. [AIDE exit codes](https://manpages.debian.org/trixie/aide/aide.1.en.html#EXIT_STATUS) 1–7 indicate differences. A failed check appears in red. An active timer alone stays unverified.
-- Counts come from that scan’s journal entries. If those entries are unavailable, COSMOS shows which categories changed. The baseline date appears only when the SSH account can identify the input database and read its timestamp. COSMOS never updates it.
+- **Files in last scan** lists added, removed and changed paths from the same AIDE journal report. COSMOS labels incomplete lists and keeps the available counts when paths are missing. If the report is unavailable, the exit code still identifies the affected categories. The baseline date appears only when the SSH account can read its timestamp. COSMOS never updates it.
 - **Stuck starting** means a service has spent at least three minutes activating. **Restart loop** means systemd scheduled at least three restarts in ten minutes. COSMOS checks recent journal entries or compares restart counters from polls up to ten minutes apart.
 - Select [Pending configuration](preview/pending-files.png) for full paths under `/etc`. **Search local disks** checks other locations on demand for up to 20 seconds. The search skips virtual trees and common network mounts. COSMOS reads filenames only. If permission errors are the only limitation, an empty scan passes for accessible folders. Other errors and timeouts leave an empty scan unverified. Any files found need review. The wider list lasts until you close the panel.
 - The kernel comparison checks `kernel.dmesg_restrict=1`, `kernel.kptr_restrict=2`, `fs.protected_regular=2`, `fs.protected_fifos=2`, `fs.suid_dumpable=0`, `kernel.unprivileged_bpf_disabled=1` and `net.ipv4.tcp_syncookies=1`. Open [Kernel baseline](preview/baseline.png) to compare expected and actual values. Hover over a [question mark](preview/baseline-help.png) to see what a setting does. Linux documents the [kernel](https://docs.kernel.org/admin-guide/sysctl/kernel.html), [filesystem](https://docs.kernel.org/admin-guide/sysctl/fs.html) and [TCP](https://docs.kernel.org/networking/ip-sysctl.html) controls in detail. **Accept** allows exactly that value for that server. **Reset** removes the exception. Other differences still prompt review. COSMOS never changes kernel settings. These seven checks exclude IP forwarding and bridge settings.

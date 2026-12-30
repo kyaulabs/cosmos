@@ -142,7 +142,8 @@ inline vector<wstring> sshArguments(const Host &h, Task task, const wstring &key
     if (h.viaWireguard && !h.wireguard.empty())
         args.insert(args.end(), {L"-o", L"HostName=" + h.wireguard});
     args.insert(args.end(), {L"--", h.address});
-    wstring cmd = L"echo COSMOS_START; ";
+    // Keep the marker on its own line even after a login message without a newline.
+    wstring cmd = L"printf '\\nCOSMOS_START\\n'; ";
     if (task == Task::Check) {
         auto script = singleQuery(h, key);
         cmd += script.empty() ? L"false" : script;
@@ -178,6 +179,7 @@ fi
             cmd += L"checkupdates --nocolor'";
         else {
             cmd += L"checkupdates --nocolor || { rc=$?; [ $rc = 2 ] || exit $rc; }; echo COSMOS_AUR; ";
+            cmd += L"printf \"\\nCOSMOS_AUR_BEGIN\\n\" >&2; ";
             cmd += helper == L"paru" ? L"paru -Qua --color never'" : L"yay -Qua --color never'";
         }
     } else {
@@ -572,8 +574,10 @@ inline bool parse(Host &h, Task task, const Result &r) {
         h.aurWarning.clear();
         if (combined) {
             size_t repos = found.size();
-            // Some helpers return 1 with no output when there are no upgrades.
-            bool empty = r.code == 1 && divider + 1 == lines.end() && r.error.empty();
+            // Some helpers return 1 for no upgrades. SSH may have printed a banner
+            // on stderr, so require silence only after the helper boundary.
+            bool empty = r.code == 1 && divider + 1 == lines.end() &&
+                         r.error.ends_with(L"\nCOSMOS_AUR_BEGIN\n");
             if ((!empty && r.code != 0) || !append(divider + 1, lines.end(), true)) {
                 found.resize(repos);
                 h.aurWarning = L"AUR unavailable · " + h.helper();

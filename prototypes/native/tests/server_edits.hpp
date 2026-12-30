@@ -58,6 +58,17 @@ static void checkCachedResults() {
     assert(!recent.hosts[0].checked && recent.hosts[0].checkTimes.empty());
     assert(profile::restoreObservations(refreshed.bytes, recent, reopened));
     assert(recent.hosts[0].checkTimes == h.checkTimes && recent.hosts[0].securityAttempt == h.securityAttempt);
+    h.evidence.aideFiles = {{0, L"/etc/example.new"}, {1, L"/etc/old"}, {2, L"/etc/path = file"}};
+    profile::Writer paths, noPaths;
+    assert(profile::observations(paths, source, reopened));
+    noPaths.encode({}, Fleet{}, source);
+    assert(noPaths.bytes == inventory.bytes);
+    assert(profile::restoreObservations(paths.bytes, recent, reopened, true));
+    assert(recent.hosts[0].evidence.aideFiles == h.evidence.aideFiles);
+    assert(!profile::restoreObservations(paths.bytes, recent, reopened - 1, true));
+    assert(profile::restoreObservations(refreshed.bytes, recent, reopened));
+    assert(recent.hosts[0].evidence.aideFiles.empty());
+    h.evidence.aideFiles.clear();
     h.checkTimes.clear();
     profile::Writer invalid;
     h.checkTimes[wstring(89, L'a')] = reopened;

@@ -1,6 +1,7 @@
 #pragma once
 
 inline void App::chooseProfile(int id) {
+    if (client()) return;
     if (id == profiles.current.id) {
         close();
         return;
@@ -20,6 +21,7 @@ inline void App::chooseProfile(int id) {
 }
 
 inline void App::toggleBackground(int id) {
+    if (client()) return;
     auto *label = profiles.label(id);
     if (!label)
         return;
@@ -31,6 +33,7 @@ inline void App::toggleBackground(int id) {
 }
 
 inline void App::saveProfile() {
+    if (client()) return;
     auto name = trim(inputs[1].value);
     if (!profiles.available(name, profileId)) {
         problem = L"Use a unique name of 1–32 characters. Demo is reserved.";
@@ -53,6 +56,7 @@ inline void App::saveProfile() {
 }
 
 inline void App::removeProfile(int id) {
+    if (client()) return;
     if (id == profiles.current.id || !profiles.label(id))
         return;
     if (jobProfile == id)

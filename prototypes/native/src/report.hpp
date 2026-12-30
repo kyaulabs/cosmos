@@ -36,7 +36,7 @@ inline void App::reportIdentity(const Host &h, RegionF area) {
     float cy = y + banner / 2, available = start - left - 8;
     float right = W - margin, w = right - railW - margin;
     bool shortView = H < 800, narrow = w < 1000;
-    bool badge = monitor::quantumBadge(h, prefs, wallNow());
+    bool badge = monitor::quantumBadge(h, reportPrefs(), wallNow());
     const float titleY = cy - (shortView ? 24 : 28);
     const float rowY = cy + 2, metaY = cy + (shortView ? 24 : 28);
     const int metaSize = narrow ? 12 : 13;
@@ -118,7 +118,7 @@ inline void App::reportIdentity(const Host &h, RegionF area) {
 
 inline void App::securityReport(const Host &h) {
     using namespace security;
-    auto data = assess(h, prefs, wallNow());
+    auto data = assess(h, reportPrefs(), wallNow());
     auto &e = h.evidence;
     float x = railW + margin, right = W - margin, w = right - x;
     bool shortView = H < 800, narrow = w < 1000;
@@ -259,8 +259,10 @@ inline void App::securityReport(const Host &h) {
             icon(j ? Globe : Terminal, x + 25, t + rh / 2, 16, body);
             text(j ? L"HTTPS" : L"SSH", x + 40, t, 55, rh, 13, white, 600);
             if (!r) {
-                text(L"Off · Set an endpoint to enable", x + dx, t, main - dx - 18, rh, 13, muted);
-                hit(area, [this] { customize(); });
+                text(client() ? L"Off · No endpoint configured" : L"Off · Set an endpoint to enable",
+                     x + dx, t, main - dx - 18, rh, 13, muted);
+                if (!client())
+                    hit(area, [this] { customize(); });
                 continue;
             }
             auto evidence = facts(j != 0);

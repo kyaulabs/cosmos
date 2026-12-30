@@ -126,6 +126,8 @@ void App::key(WPARAM code) {
                 applyPolicy();
             else if (overlay == InventoryTransfer)
                 transferServers();
+            else if (overlay == SharingOptions)
+                saveSharing();
             else if (overlay == Closed && page == Preferences)
                 checkPath(true);
         }
@@ -417,6 +419,25 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
                 }
                 return 1;
             }
+            app.copyInvitation = [&app](const wstring &code) {
+                size_t size = (code.size()+1) * sizeof(wchar_t);
+                auto memory = GlobalAlloc(GMEM_MOVEABLE, size);
+                if (!memory)
+                    return false;
+                void *target = GlobalLock(memory);
+                if (target) {
+                    memcpy(target,code.c_str(),size);
+                    GlobalUnlock(memory);
+                }
+                bool ok = false;
+                if (target && OpenClipboard(app.window)) {
+                    ok = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT,memory);
+                    CloseClipboard();
+                }
+                if (!ok)
+                    GlobalFree(memory);
+                return ok;
+            };
             if (!app.openProfile(profile::directory()))
                 MessageBoxW(nullptr,
                             L"COSMOS could not open %LOCALAPPDATA%\\COSMOS\\profile.cosmos.\n"

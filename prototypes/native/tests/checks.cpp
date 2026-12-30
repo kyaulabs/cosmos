@@ -213,11 +213,17 @@ static void checkMonitoringStatus() {
     auto &e = h.evidence;
     e.facts[L"aideResult"] = L"success";
     readEvidence(h, {L"COSMOS_FACT=aide=active", L"COSMOS_FACT=aideRun=exit-code,1,7,1700000000",
-                     L"COSMOS_FACT=aideCounts=1,7,42", L"COSMOS_FACT=aideDb=1690000000"}, false, true);
+                     L"COSMOS_FACT=aideCounts=1,7,42", L"COSMOS_FACT=aideDb=1690000000",
+                     L"COSMOS_AIDE=0/etc/new file|", L"COSMOS_AIDE=1/etc/old|", L"COSMOS_AIDE=2/etc/a=b|c |",
+                     L"COSMOS_AIDE=0/etc/new file|", L"COSMOS_AIDE=3/etc/extra|", L"COSMOS_AIDE=2relative|",
+                     L"COSMOS_AIDE=2/bad\tname|", L"COSMOS_AIDE=2/incomplete"}, false, true);
     assert(e.get(L"aideResult").empty() && e.get(L"aideDb") == L"1690000000");
     readEvidence(h, {}, true, false);
     assert(e.get(L"aideCounts") == L"1,7,42");
+    assert(e.aideFiles.size() == 3 && e.aideFiles[0].kind == 0 && e.aideFiles[1].kind == 1);
+    assert(e.aideFiles[2].kind == 2 && e.aideFiles[2].path == L"/etc/a=b|c ");
     readEvidence(h, {}, false, true);
+    assert(e.aideFiles.empty());
     assert(e.get(L"aide") == L"unknown" && e.get(L"aideRun").empty() && e.get(L"aideCounts").empty());
     assert(e.get(L"aideDb").empty());
     readEvidence(h, {L"COSMOS_FACT=aide=absent"}, false, true);
@@ -257,7 +263,12 @@ static void checkSingleRefresh() {
     assert(h.protection.pendingFiles == old.protection.pendingFiles && h.protection.observed == old.protection.observed);
     assert(apply(L"dns", L"COSMOS_FACT=dns=default\nCOSMOS_FACT=links=strict\nCOSMOS_FACT=tmp=none\n"));
     assert(h.evidence.get(L"links") == L"strict" && h.evidence.get(L"tmp") == old.evidence.get(L"tmp"));
+    assert(apply(L"aide", L"COSMOS_FACT=aide=active\nCOSMOS_FACT=aideRun=exit-code,1,4,1700000000\n"
+                         L"COSMOS_FACT=aideCounts=0,0,1\nCOSMOS_AIDE=2/etc/example|\n"));
+    assert(h.evidence.aideFiles.size() == 1 && h.evidence.aideFiles[0].path == L"/etc/example");
+    assert(!applyCheck(h, L"aide", {255, L"", L""}) && !h.evidence.aideFiles.empty());
     assert(apply(L"aide", L"COSMOS_FACT=aide=active\nCOSMOS_FACT=aideRun=success,1,0,1700000000\n"));
+    assert(h.evidence.aideFiles.empty());
     assert(h.evidence.get(L"aideCounts").empty() && h.evidence.get(L"timer").empty());
     assert(h.checked == old.checked && h.lastGood == old.lastGood && h.securityAttempt == old.securityAttempt);
     assert(h.history == old.history && h.packageAttempt == old.packageAttempt && h.lastPackages == old.lastPackages);
@@ -701,6 +712,23 @@ int main(int argc, char **argv) {
     assert(parse(arch, Task::Packages, {0, L"COSMOS_START\nrepo 1 -> 2\nCOSMOS_AUR\n"
                                             L"repo 1 -> 2\ncustom 2 -> 3\n", L""}));
     assert(arch.packages.size() == 2 && !arch.packages[0].aur && arch.packages[1].aur);
+    // A login notice can precede the command on either stream, even without a final newline.
+    for (auto helper : {L"paru", L"yay"}) {
+        arch.aurHelper = helper;
+        auto query = sshArguments(arch, Task::Packages).back();
+        const wchar_t *rows = L"Welcome\r\nCOSMOS_START\nrepo 1 -> 2\nCOSMOS_AUR\n";
+        const wchar_t *notice = L"Authorized access only\r\nNotice\nCOSMOS_AUR_BEGIN\n";
+        assert(parse(arch, Task::Packages, {1, rows, notice}));
+        assert(arch.packages.size() == 1 && !arch.packages[0].aur && arch.aurWarning.empty());
+        assert(query.find(L"COSMOS_AUR_BEGIN") < query.find(wstring(helper) + L" -Qua"));
+        assert(parse(arch, Task::Packages, {1, L"COSMOS_START\nCOSMOS_AUR\n", L"\nCOSMOS_AUR_BEGIN\n"}));
+        assert(arch.aurWarning.empty() && arch.packages.empty());
+        assert(parse(arch, Task::Packages, {1, rows, wstring(notice) + L"helper failed\n"}));
+        assert(!arch.aurWarning.empty() && arch.packages.size() == 1);
+        assert(parse(arch, Task::Packages, {1, rows, L"unframed helper failure\n"}));
+        assert(!arch.aurWarning.empty());
+        assert(!parse(arch, Task::Packages, {255, L"", L"Notice\nPermission denied\n"}));
+    }
     arch.aurHelper = L"yay";
     assert(sshArguments(arch, Task::Packages).back().find(L"yay -Qua") != wstring::npos);
     assert(parse(arch, Task::Packages, {127, L"COSMOS_START\nrepo 1 -> 2\nCOSMOS_AUR\n", L"missing"}));
