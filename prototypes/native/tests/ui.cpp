@@ -278,17 +278,28 @@ int main(int argc, char **argv) {
                         GetGuiResources(GetCurrentProcess(), GR_USEROBJECTS));
             assert(icon);
         }
-        click(app.W / 2 + 235, app.H / 2 + 70);
+        auto clickStyle = [&](float offset) { click(app.W / 2 + offset, app.H / 2 - 131); };
+        assert(!app.tray.monochrome);
+        clickStyle(235);
+        assert(app.tray.monochrome && !app.tray.blackIcon);
+        clickStyle(120);
+        assert(app.tray.monochrome && app.tray.blackIcon);
+        click(app.W / 2 + 235, app.H / 2 + 95);
         assert(!app.tray.enabled);
         {
             App reopened;
             assert(reopened.openProfile(scratch.dir) && !reopened.tray.enabled);
+            assert(reopened.tray.monochrome && reopened.tray.blackIcon);
             assert(reopened.demo.hosts.size() == 8 && reopened.demo.groups.size() == 4);
             assert(reopened.demo.nextHost == 10 && reopened.demo.nextGroup == 6);
         }
-        click(app.W / 2 + 235, app.H / 2 + 70);
+        clickStyle(30);
+        assert(app.tray.monochrome && !app.tray.blackIcon);
+        clickStyle(235);
+        assert(!app.tray.monochrome);
+        click(app.W / 2 + 235, app.H / 2 + 95);
         assert(app.tray.enabled);
-        click(app.W / 2 + 210, app.H / 2 + 210);
+        click(app.W / 2 + 210, app.H / 2 + 238);
         assert(app.overlay == Closed);
         click(443, 382);
         assert(!app.proposed.fish);
@@ -419,6 +430,18 @@ int main(int argc, char **argv) {
                 DestroyIcon(icon);
             }
         puts("Tray priority, transitions, deduplication and badge pixels passed.");
+        for (int size : {16, 20, 24, 32, 48, 64})
+            for (auto style : {TrayInk::White, TrayInk::Black})
+                for (auto badge : {Badge::Clear, Badge::Attention, Badge::Offline}) {
+                    auto icon = Tray::makeIcon(badge, size, style);
+                    ComPtr<IWICBitmap> image;
+                    assert(icon && SUCCEEDED(app.wic->CreateBitmapFromHICON(icon, &image)));
+                    vector<unsigned> pixels(size * size);
+                    assert(SUCCEEDED(image->CopyPixels(nullptr, 4 * size, 4 * size * size,
+                                                       reinterpret_cast<BYTE *>(pixels.data()))));
+                    checkTrayInk(pixels.data(), size, style, badge);
+                    DestroyIcon(icon);
+                }
         // Exercise the native notification callback off screen without registering a real icon.
         assert(!app.tray.owner);
         app.tray.installed = app.tray.hinted = true;

@@ -99,13 +99,15 @@ A purple spiral followed by **Connected** means the last check succeeded on the 
 
 ## Tray behavior
 
+In **Settings → Tray & alerts**, enable **Monochrome tray icon** and choose **White** for a dark panel or **Black** for a light one. Turn it off to restore color. The choice applies immediately on this computer and leaves the status dots and launcher in color.
+
 Hover over the tray icon to see the [status card](preview/tray-card.png). It shows online servers out of the total, issues and available updates. The header shows offline and paused counts when present. Paused servers stay in the total but contribute no issues or updates. The card contains no server names or addresses.
 
 The bottom-right badge covers the selected profile and any profiles monitored in the background. Red takes priority over yellow. Right-click for Open COSMOS, Check now, Notifications, Test notification and Exit. **Open COSMOS** always shows the window. The [Windows menu](preview/tray-menu.png) uses COSMOS colors and rounded corners unless Windows high contrast is on. **Check now** is unavailable while verifying a server or when every server is paused or busy. Muting alerts leaves the badge active. Desktop notification preferences and Do Not Disturb can suppress banners.
 
 | Badge | Meaning |
 | --- | --- |
-| Original icon | No active alerts. Paused and pending hosts do not contribute. |
+| No dot | No active alerts. Paused and pending hosts do not contribute. |
 | Yellow | A service is inactive or failed, access needs attention, a check failed, or updates are pending when enabled. |
 | Red | At least one monitored SSH endpoint is offline. |
 
@@ -177,4 +179,4 @@ Windows and Linux use Neo Sans Pro Regular and Bold for the interface. Operator 
 
 The four [WOFF2 subsets](art/fonts/) total 48,608 bytes. DirectWrite and FreeType unpack them in memory. COSMOS needs no font installation and ignores older copies in the local fonts folder. Characters outside the subsets may use a system font. Keep the [font notices](art/fonts/font-notices.txt) with the subsets.
 
-The sidebar and tray use vector paths from [the COSMOS logo](art/COSMOS.svg). Direct2D and Cairo draw the same artwork at the display scale. Windows uses `art/blackhole-color.ico` for the executable icon. After editing the SVG, run `node tools/wordmark.mjs` here and commit the updated `src/wordmark_data.hpp`. Run `node tools/wordmark.mjs --check` to verify the paths. Building and running COSMOS require no SVG library or Node.js.
+Direct2D and Cairo draw the [COSMOS logo](art/COSMOS.svg) and [monochrome tray icon](art/blackhole.svg) at the display scale. Windows uses `art/blackhole-color.ico` for the executable and color tray icon. After editing either SVG, run `node tools/wordmark.mjs` here and commit the updated `src/wordmark_data.hpp`. Run `node tools/wordmark.mjs --check` to verify the paths. Building and running COSMOS require no SVG library or Node.js.

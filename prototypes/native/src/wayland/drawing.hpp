@@ -21,14 +21,15 @@ inline Image surface(cairo_surface_t *p) {
 }
 #include "../wordmark.hpp"
 
+struct LogoPen {
+    cairo_t *ctx;
+    void move(Pt p) { cairo_move_to(ctx, p.x, p.y); }
+    void line(Pt p) { cairo_line_to(ctx, p.x, p.y); }
+    void curve(Pt a, Pt b, Pt end) { cairo_curve_to(ctx, a.x, a.y, b.x, b.y, end.x, end.y); }
+    void close() { cairo_close_path(ctx); }
+};
 inline void paintLogo(cairo_t *ctx, RegionF dest, bool symbol) {
-    struct Pen {
-        cairo_t *ctx;
-        void move(Pt p) { cairo_move_to(ctx, p.x, p.y); }
-        void line(Pt p) { cairo_line_to(ctx, p.x, p.y); }
-        void curve(Pt a, Pt b, Pt end) { cairo_curve_to(ctx, a.x, a.y, b.x, b.y, end.x, end.y); }
-        void close() { cairo_close_path(ctx); }
-    } pen{ctx};
+    LogoPen pen{ctx};
     cairo_save(ctx);
     cairo_new_path(ctx);
     cairo_translate(ctx, dest.left, dest.top);
@@ -52,10 +53,22 @@ inline void paintLogo(cairo_t *ctx, RegionF dest, bool symbol) {
     }
     cairo_restore(ctx);
 }
-inline Image trayIcon(int state, int size) {
+inline Image trayIcon(int state, int size, TrayInk ink = TrayInk::Color) {
     auto img = surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size));
     auto ctx = cairo_create(img.get());
-    paintLogo(ctx, {0, 0, float(size), float(size)}, true);
+    if (ink == TrayInk::Color)
+        paintLogo(ctx, {0, 0, float(size), float(size)}, true);
+    else {
+        LogoPen pen{ctx};
+        double scale = size / double(wordmark::blackholeSize);
+        cairo_save(ctx);
+        cairo_scale(ctx, scale, scale);
+        wordmark::traceBlackhole(pen);
+        double c = ink == TrayInk::White ? 1 : 0;
+        cairo_set_source_rgb(ctx, c, c, c);
+        cairo_fill(ctx);
+        cairo_restore(ctx);
+    }
     if (state) {
         cairo_arc(ctx, .75 * size, .75 * size, .245 * size, 0, 2 * M_PI);
         cairo_set_source_rgb(ctx, .04, .05, .09);
