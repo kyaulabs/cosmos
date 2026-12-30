@@ -224,21 +224,22 @@ inline void App::header() {
     auto r = at(badgeX, y + 3, width, 34);
     fill(r, hot(r) ? 0x282841 : live ? 0x132c2a : 0x201e35, 7);
     Color tint = live ? mint : purple;
-    icon(live ? Layers : Flask, badgeX + 16, y + 20, 15, tint, 2);
-    text(client() ? (lastSync ? mirror.label.name : L"Client") : live ? profiles.current.name : L"Profiles  ·  Demo",
+    icon(client() ? Globe : live ? Layers : Flask, badgeX + 16, y + 20, 15, tint, 2);
+    text(client() ? remote().name : live ? profiles.current.name : L"Profiles  ·  Demo",
          badgeX + 32, y + 5, width - 60, 28, 14, tint, 600);
     icon(Down, badgeX + width - 16, y + 20, 12, tint, 2);
-    hit(r, [this] { if (client()) beginSharing(); else { detailScroll = 0; setOverlay(Workspace); } });
+    hit(r, [this] { detailScroll = 0; setOverlay(Workspace); });
     if (client() && page != Preferences) {
         float left = badgeX + width + 18;
-        bool busy = sending || !requested.key.empty();
-        text(linked ? link.address + L"   ·   Synced " + lower(age(lastSync)) :
-             lastSync ? L"Offline   ·   Last sync " + lower(age(lastSync)) : syncStatus,
-             left, y, end - left - 170, 40, 14, linked ? mint : gold, 500, End);
+        const auto &state = session();
+        bool busy = state.sending || !state.requested.key.empty();
+        text(state.linked ? remote().link.address + L"   ·   Synced " + lower(age(state.lastSync)) :
+             state.lastSync ? L"Offline   ·   Last sync " + lower(age(state.lastSync)) : state.status,
+             left, y, end - left - 170, 40, 14, state.linked ? mint : gold, 500, End);
         if (busy)
             text(L"Requesting…", end - 146, y, 146, 40, 14, purple, 600, Center);
-        else if (!linked)
-            action(end - 146, y, 146, L"Reconnect", Refresh, [this] { nextSync = 0; }, 3, 40);
+        else if (!state.linked)
+            action(end - 146, y, 146, L"Reconnect", Refresh, [this] { session().nextSync = 0; }, 3, 40);
         else
             action(end - 146, y, 146, L"Refresh", Refresh, [this] {
                 if (page == Security && !reportId) checkSecurity(); else refresh(reportId);
@@ -757,10 +758,10 @@ inline void App::list(float top) {
     if (rows.empty()) {
         bool empty = fleet().hosts.empty();
         icon(empty ? Server : Find, x + w / 2, base + 60, 32, purple);
-        text(empty && client() ? (linked ? L"No servers in this profile" : L"Waiting for the COSMOS server")
+        text(empty && client() ? (session().linked ? L"No servers in this profile" : L"Waiting for the COSMOS server")
              : empty ? L"Add your first server" : L"No matching results", x, base + 86, w, 31, 19, white, 600,
              Center);
-        text(empty && client() ? (linked ? L"Manage servers on the connected computer." : syncStatus)
+        text(empty && client() ? (session().linked ? L"Manage servers on the connected computer." : session().status)
              : empty           ? L"Enter a Linux host or SSH alias to start monitoring."
              : page == Updates ? L"Only successful repository checks appear here."
                                : L"Try another search or filter.",

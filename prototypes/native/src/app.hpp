@@ -76,27 +76,54 @@ struct App : Canvas {
     sharing::Config link, pairing;
     std::function<bool(const wstring &)> copyInvitation;
     sharing::Server listener;
-    sharing::Snapshot mirror;
+    // The local SSH inventory never backs a remote view. Each connection owns
+    // its own revision, requests and reports, even when remote IDs coincide.
+    struct Session {
+        sharing::Snapshot mirror;
+        sharing::RefreshRequest requested;
+        std::future<sharing::Reply> fetching;
+        Tick nextSync = 0, lastSync = 0;
+        bool linked = false, sending = false;
+        wstring status = L"Connecting…", lastRevision;
+    };
+    profile::Remotes remotes;
+    std::map<int, Session> sessions;
+    vector<std::future<sharing::Reply>> retired;
+    std::future<sharing::Reply> pairingReply;
     sharing::Role selectedRole = sharing::Role::Standalone;
-    sharing::RefreshRequest requested;
-    std::future<sharing::Reply> fetching;
-    Tick nextSync = 0, lastSync = 0, expires = 0, lastRequest = 0;
-    bool linked = false, pairingNow = false, sending = false, syncActive = false;
-    wstring syncStatus, invitation, lastRevision;
-    int deviceIndex = 0;
-    bool client() const { return link.role == sharing::Role::Client; }
+    Tick expires = 0, lastRequest = 0;
+    bool pairingNow = false, syncActive = false;
+    wstring syncStatus, invitation, pairingName;
+    int deviceIndex = 0, pairingId = 0;
+    bool client() const { return remotes.selected != 0; }
     bool server() const { return link.role == sharing::Role::Server; }
-    void beginSharing();
+    const profile::Remote &remote() const { return remotes.items.at(remotes.selected); }
+    Session &session() { return sessions[remotes.selected]; }
+    bool remoteMonitored(int id) const {
+        auto it = remotes.items.find(id);
+        return live && it != remotes.items.end() && (remotes.selected == id || it->second.background);
+    }
+    bool localMonitored(int id) {
+        auto *label = profiles.label(id);
+        return live && label && ((!client() && profiles.current.id == id) || label->background);
+    }
+    profile::Options optionsForSave() const {
+        return {prefs, live, compact, plain, tray.enabled, tray.includeUpdates, profiles, link, remotes};
+    }
+    void reconcileProfiles();
+    void retireSession(int id);
+    void beginSharing(bool addRemote = false);
     void sharingPanel();
     void saveSharing();
     void updateSharing();
     void requestRefresh(int id, const wstring &key, int group = 0);
-    void acceptSnapshot(sharing::Snapshot data);
+    void acceptSnapshot(int id, sharing::Snapshot data);
     sharing::Reply handleRequest(const sharing::Request &request);
     bool changeLink(sharing::Config next);
     Prefs reportPrefs() const {
         auto p = prefs;
-        if (client() && lastSync) {
+        if (client() && sessions.contains(remotes.selected) && sessions.at(remotes.selected).lastSync) {
+            const auto &mirror = sessions.at(remotes.selected).mirror;
             p.seconds = mirror.seconds;
             p.securityHours = mirror.securityHours;
             p.updateHours = mirror.updateHours;
@@ -118,13 +145,19 @@ struct App : Canvas {
     }
     TraySummary traySummary() {
         TraySummary summary(fleet(), tray.includeUpdates);
-        if (live && !client())
+        if (live) {
+            if (client() && profiles.current.background)
+                summary.add(real, tray.includeUpdates);
             for (auto &p : profiles.others)
                 if (p.label.background)
                     summary.add(p.servers, tray.includeUpdates);
+            for (auto &[id, state] : sessions)
+                if (id != remotes.selected && remoteMonitored(id))
+                    summary.add(state.mirror.fleet, tray.includeUpdates);
+        }
         return summary;
     }
-    Fleet &fleet() { return client() ? mirror.fleet : live ? real : demo; }
+    Fleet &fleet() { return client() ? session().mirror.fleet : live ? real : demo; }
     Prefs prefs, proposed;
     profile::Store storage;
     profile::WindowState windowState;
@@ -164,7 +197,7 @@ struct App : Canvas {
                 return;
             cacheFailed = !savingCache.get();
         }
-        if (client() || !cacheDirty || (!exiting && now() < nextSave) || capture || storage.blocked || storage.file.empty())
+        if (!cacheDirty || (!exiting && now() < nextSave) || capture || storage.blocked || storage.file.empty())
             return;
         cacheDirty = false;
         nextSave = now() + 5000;
@@ -180,9 +213,11 @@ struct App : Canvas {
         if (!storage.open(dir, o, demo, real))
             return false;
         windowState = storage.loadWindow();
+        o.migrateClient();
+        remotes = std::move(o.remotes);
         profiles = std::move(o.profiles);
         link = std::move(o.link);
-        haveCache = !client() && storage.loadCache(real, profiles);
+        haveCache = storage.loadCache(real, profiles);
         if (haveCache)
             cacheDirty = true; // Rewrite only the matching hosts and unexpired events.
         proposed = prefs = o.prefs;
@@ -196,14 +231,13 @@ struct App : Canvas {
         syncActive = true;
         if (server() && !listener.start(link))
             syncStatus = L"Server unavailable. Check the bind address and port.";
-        if (client())
-            syncStatus = L"Connecting…";
+        reconcileProfiles();
         return true;
     }
     void persist() {
         if (capture || storage.blocked || storage.file.empty())
             return;
-        profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates, profiles, link};
+        auto options = optionsForSave();
 #ifdef _WIN32
         do {
             storage.unsaved = !storage.save(options, demo, real);
@@ -216,7 +250,7 @@ struct App : Canvas {
 #else
         storage.unsaved = !storage.save(options, demo, real);
 #endif
-        if (!client() && haveCache && !storage.unsaved)
+        if (haveCache && !storage.unsaved)
             cacheDirty = true;
         repaint();
     }
@@ -398,9 +432,8 @@ struct App : Canvas {
     void setOverlay(Overlay o) {
         if (pairingNow)
             return;
-        if (client() && (o == Workspace || o == ServerForm || o == GroupForm || o == RemoveGroup ||
-                         o == RemoveServer || o == InventoryTransfer || o == ProfileForm ||
-                         o == RemoveProfile || o == ReportPolicy || o == ReportScope))
+        if (client() && (o == ServerForm || o == GroupForm || o == RemoveGroup ||
+                         o == RemoveServer || o == InventoryTransfer || o == ReportPolicy || o == ReportScope))
             return;
         queuedCheck.clear();
         if (overlay == SecurityDetails) {
@@ -441,7 +474,7 @@ struct App : Canvas {
         }
         setOverlay(Closed);
     }
-    void go(Page p, int g = 0) {
+    void go(Page p, int g = 0, bool preserveDialog = false) {
         hardwareView = hardwareView && p == Inventory && page == Inventory;
         originGroup = 0;
         originSearch.clear();
@@ -453,13 +486,23 @@ struct App : Canvas {
         sort = -1;
         filter = 0;
         reverse = false;
-        close();
+        if (!preserveDialog)
+            close();
         setInput(0, L"");
         if (p == Preferences) {
             proposed = prefs;
             setInput(6, prefs.root);
             pathInfo.clear();
         }
+    }
+    // Replacing a remote inventory can invalidate a report or group. Keep
+    // independent profile and settings dialogs intact while the view resets.
+    void resetRemoteView() {
+        if (page == Preferences || !(reportId || groupId || securityGroup || originGroup))
+            return;
+        bool keep = overlay == Workspace || overlay == ProfileForm || overlay == RemoveProfile ||
+                    overlay == SharingOptions || overlay == TrayOptions;
+        go(Dashboard, 0, keep);
     }
     void savedServer(int id) {
         if (reportId == id) {
@@ -536,7 +579,7 @@ struct App : Canvas {
         }
     }
     void runJob(Host h, monitor::Task which, int owner = 0) {
-        if (client())
+        if (client() && (!owner || !localMonitored(owner)))
             return;
         jobProfile = owner ? owner : profiles.current.id;
         jobHost = h.id;
@@ -716,11 +759,12 @@ struct App : Canvas {
     }
     void changeMode() {
         if (server() || client()) {
-            toast(L"Select Standalone in Sync before opening Demo.");
+            toast(L"Select a local profile and stop sharing before opening Demo.");
             return;
         }
         abandon();
         live = !live;
+        reconcileProfiles();
         notifyUntil = 0;
         persist();
         tray.sync(traySummary());
@@ -740,14 +784,12 @@ struct App : Canvas {
                     if (h.expireEvents(current))
                         cacheDirty = true;
             };
-            if (client()) {
-                for (auto &h : mirror.fleet.hosts)
+            for (auto &[id, state] : sessions)
+                for (auto &h : state.mirror.fleet.hosts)
                     h.expireEvents(current);
-            } else {
-                expire(real);
-                for (auto &p : profiles.others)
-                    expire(p.servers);
-            }
+            expire(real);
+            for (auto &p : profiles.others)
+                expire(p.servers);
             tray.sync(traySummary());
 #ifdef _WIN32
             if (window && IsWindowVisible(window))
@@ -794,7 +836,7 @@ struct App : Canvas {
                     flushCache();
                     tray.sync(traySummary());
                 }
-                if (jobProfile == profiles.current.id) {
+                if (!client() && jobProfile == profiles.current.id) {
                     if (ok && overlay == ReportFinding && reportId == jobHost && finding == L"aide" &&
                         activeCheck == finding)
                         detailScroll = 0;
@@ -850,16 +892,16 @@ struct App : Canvas {
             discard = false;
             repaint();
         }
-        if (!live || client() || pairingNow)
+        if (!live || pairingNow)
             return;
-        if (verifying) {
+        if (!client() && verifying) {
             runJob(draft, monitor::Task::Verify);
             return;
         }
         Tick current = wallNow();
         // Serialize manual checks with the existing worker. A queued request belongs to
         // the open detail panel. Once dispatched, the profile and host IDs own the reply.
-        if (!queuedCheck.empty()) {
+        if (!client() && !queuedCheck.empty()) {
             if (auto *h = real.get(queuedHost); h && h->online() && !h->busy) {
                 jobProfile = profiles.current.id;
                 jobHost = h->id;
@@ -874,7 +916,7 @@ struct App : Canvas {
             queuedCheck.clear();
             toast(L"Server unavailable", true);
         }
-        if (scanRequested) {
+        if (!client() && scanRequested) {
             if (auto *h = real.get(selected); h && !h->paused && h->online()) {
                 runJob(*h, monitor::Task::Files);
                 return;
@@ -896,7 +938,7 @@ struct App : Canvas {
                 }
                 return false;
             };
-            if (start(real, profiles.current.id))
+            if (localMonitored(profiles.current.id) && start(real, profiles.current.id))
                 return;
             for (auto &p : profiles.others)
                 if (p.label.background && start(p.servers, p.label.id))
@@ -957,7 +999,7 @@ struct App : Canvas {
             else {
                 Fleet candidate = real;
                 int count = transfer::merge(candidate, incoming);
-                profile::Options options{prefs, live, compact, plain, tray.enabled, tray.includeUpdates, profiles, link};
+                auto options = optionsForSave();
                 if (count < 0)
                     problem = L"Not enough room for these servers or groups. Nothing imported.";
                 else if (count && (storage.blocked || !storage.save(options, demo, candidate)))
