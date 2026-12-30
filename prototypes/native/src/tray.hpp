@@ -99,7 +99,7 @@ inline wstring changes(const Host &before, const Host &after, bool packages, boo
 #ifdef _WIN32
 #include "tray_popup.hpp"
 #include "tray_menu.hpp"
-struct Tray {
+struct Tray : TrayStyle {
     static constexpr UINT event = WM_APP + 41, restore = WM_APP + 42;
     UINT recreated = RegisterWindowMessageW(L"TaskbarCreated");
     HWND owner = nullptr;
@@ -117,9 +117,39 @@ struct Tray {
         n.uID = 1;
         return n;
     }
+    // Keep a transparent background and render the SVG directly at taskbar resolution.
+    static bool blackhole(unsigned *pixels, int size, TrayInk ink) {
+        ComPtr<ID2D1Factory> factory;
+        ComPtr<IWICImagingFactory> wic;
+        ComPtr<IWICBitmap> bitmap;
+        ComPtr<ID2D1RenderTarget> target;
+        ComPtr<ID2D1SolidColorBrush> brush;
+        ComPtr<ID2D1PathGeometry> path;
+        LogoPen pen;
+        auto props = RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED), 96, 96);
+        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, factory.GetAddressOf())) ||
+            FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&wic))) ||
+            FAILED(wic->CreateBitmap(size, size, GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad, &bitmap)) ||
+            FAILED(factory->CreateWicBitmapRenderTarget(bitmap.Get(), props, &target)) ||
+            FAILED(target->CreateSolidColorBrush(ColorF(ink == TrayInk::White ? 0xffffffu : 0u), &brush)) ||
+            FAILED(factory->CreatePathGeometry(&path)) || FAILED(path->Open(&pen.sink)))
+            return false;
+        pen.sink->SetFillMode(D2D1_FILL_MODE_WINDING);
+        wordmark::traceBlackhole(pen);
+        if (FAILED(pen.sink->Close()))
+            return false;
+        float scale = size / wordmark::blackholeSize;
+        target->BeginDraw();
+        target->Clear(ColorF(0u, 0.f));
+        target->SetTransform(Matrix3x2F::Scale(scale, scale));
+        target->FillGeometry(path.Get(), brush.Get());
+        return SUCCEEDED(target->EndDraw()) &&
+               SUCCEEDED(bitmap->CopyPixels(nullptr, size * 4, size * size * 4, reinterpret_cast<BYTE *>(pixels)));
+    }
     // Composite an antialiased disc and dark separation ring into the actual
     // 32-bit icon at the taskbar's small-icon resolution.
-    static HICON makeIcon(Badge badge, int size) {
+    static HICON makeIcon(Badge badge, int size, TrayInk ink = TrayInk::Color) {
         auto base = HICON(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, size, size,
                                      LR_DEFAULTCOLOR));
         // If the sized load fails, copy from the shared application icon. Only
@@ -129,7 +159,7 @@ struct Tray {
             if (shared)
                 base = HICON(CopyImage(shared, IMAGE_ICON, size, size, LR_COPYFROMRESOURCE));
         }
-        if (!base || badge == Badge::Clear)
+        if (!base || (badge == Badge::Clear && ink == TrayInk::Color))
             return base;
         BITMAPINFO info = {};
         info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -151,13 +181,14 @@ struct Tray {
         }
         auto old = SelectObject(dc, image);
         ZeroMemory(pixels, size * size * 4);
-        DrawIconEx(dc, 0, 0, base, size, size, 0, nullptr, DI_NORMAL);
+        if (ink == TrayInk::Color || !blackhole(pixels, size, ink))
+            DrawIconEx(dc, 0, 0, base, size, size, 0, nullptr, DI_NORMAL);
         GdiFlush();
         SelectObject(dc, old);
         DeleteDC(dc);
         float center = .756f * size;
         Color color = badge == Badge::Offline ? 0xff334a : 0xffce24;
-        for (int y = 0; y < size; y++)
+        for (int y = 0; badge != Badge::Clear && y < size; y++)
             for (int x = 0; x < size; x++) {
                 float d = hypotf(x + .5f - center, y + .5f - center);
                 auto &pix = pixels[y * size + x];
@@ -203,13 +234,13 @@ struct Tray {
         if (!owner || (!force && !installed && now() < retry))
             return;
         auto tip = summary.tip();
-        if (!force && installed && previous == summary)
+        if (!force && installed && previous == summary && shownInk == iconInk())
             return;
         auto n = data();
         n.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP;
         n.uCallbackMessage = event;
         wcscpy_s(n.szTip, tip.substr(0, 127).c_str());
-        auto fresh = makeIcon(summary.badge, GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()));
+        auto fresh = makeIcon(summary.badge, GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()), iconInk());
         if (!fresh)
             return;
         n.hIcon = fresh;
@@ -230,6 +261,7 @@ struct Tray {
         if (iconHandle)
             DestroyIcon(iconHandle);
         iconHandle = fresh;
+        shownInk = iconInk();
         previous = summary;
         hover.update(summary);
         shown = summary.badge;

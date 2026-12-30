@@ -116,6 +116,14 @@ inline void previews(App &app) {
     app.tray.installed = true;
 #endif
     app.preview(L"preview/tray.png");
+    app.tray.monochrome = true;
+    app.trayImages = {};
+    app.preview(L"preview/tray-white.png");
+    app.tray.blackIcon = true;
+    app.trayImages = {};
+    app.preview(L"preview/tray-black.png");
+    app.tray.monochrome = app.tray.blackIcon = false;
+    app.trayImages = {};
 #ifndef _WIN32
     app.tray.installed = false;
     app.preview(L"preview/gnome.png");

@@ -460,7 +460,7 @@ struct Reader {
 // same-monitor restarts. Wayland reports logical surface units.
 struct WindowState {
     int width = 0, height = 0, dpi = 96;
-    bool hidden = false;
+    bool hidden = false, monochrome = false, blackIcon = false;
 
     static bool validSize(int w, int h) {
         return w > 0 && h > 0 && w <= 16384 && h <= 16384 && int64_t(w) * h <= 64000000;
@@ -476,18 +476,27 @@ struct WindowState {
     }
     vector<uint8_t> encode() const {
         Writer out;
-        out.number(1);
+        bool style = monochrome || blackIcon;
+        out.number(style ? 2 : 1);
         out.number(width);
         out.number(height);
         out.number(dpi);
         out.number(hidden);
+        if (style) {
+            out.number(monochrome);
+            out.number(blackIcon);
+        }
         return std::move(out.bytes);
     }
     static WindowState decode(std::span<const uint8_t> bytes) {
         try {
             Reader in{bytes};
-            in.number(1, 1);
+            int version = in.number(2, 1);
             WindowState s{in.number(16384), in.number(16384), in.number(960, 48), in.flag()};
+            if (version == 2) {
+                s.monochrome = in.flag();
+                s.blackIcon = in.flag();
+            }
             if (in.bytes.empty() && ((!s.width && !s.height) || validSize(s.width, s.height)))
                 return s;
         } catch (Invalid) {

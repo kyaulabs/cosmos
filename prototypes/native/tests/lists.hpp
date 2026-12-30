@@ -1,5 +1,24 @@
 #pragma once
 
+static void checkTrayInk(const unsigned *pixels, int size, TrayInk style, Badge badge) {
+    int visible = 0;
+    assert(!pixels[0]);
+    for (int y = 0; y < size / 2; ++y)
+        for (int x = 0; x < size; ++x) {
+            auto pixel = pixels[y * size + x];
+            unsigned alpha = pixel >> 24;
+            if (alpha > 128) {
+                ++visible;
+                assert((style == TrayInk::White ? (pixel & 255) >= alpha : (pixel & 255) == 0));
+                assert((pixel & 255) == ((pixel >> 8) & 255) && (pixel & 255) == ((pixel >> 16) & 255));
+            }
+        }
+    assert(visible > size * size / 16 && visible < size * size / 3);
+    int c = size * 3 / 4;
+    if (badge != Badge::Clear)
+        assert(pixels[c * size + c] == (badge == Badge::Offline ? 0xffff334a : 0xffffce24));
+}
+
 // Exercise both native font engines with the same values as the tray.
 static void checkTrayCounts(Drawing &drawing) {
     TraySummary s(Fleet{}, true);

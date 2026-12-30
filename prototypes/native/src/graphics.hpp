@@ -1,6 +1,14 @@
 #pragma once
 #include "model.hpp"
 enum Align { Start, End, Center };
+enum class TrayInk { Color, White, Black };
+struct TrayStyle {
+    bool monochrome = false, blackIcon = false;
+    TrayInk shownInk = TrayInk::Color;
+    TrayInk iconInk() const {
+        return !monochrome ? TrayInk::Color : blackIcon ? TrayInk::Black : TrayInk::White;
+    }
+};
 #ifdef _WIN32
 #include <d2d1.h>
 #include <dwrite_3.h>
@@ -18,6 +26,13 @@ inline void require(HRESULT hr) {
 }
 #include "fonts.hpp"
 #include "wordmark.hpp"
+struct LogoPen {
+    ComPtr<ID2D1GeometrySink> sink;
+    void move(Pt p) { sink->BeginFigure(p, D2D1_FIGURE_BEGIN_FILLED); }
+    void line(Pt p) { sink->AddLine(p); }
+    void curve(Pt a, Pt b, Pt end) { sink->AddBezier(BezierSegment(a, b, end)); }
+    void close() { sink->EndFigure(D2D1_FIGURE_END_CLOSED); }
+};
 struct Drawing {
     Fonts typefaces;
     ComPtr<ID2D1Factory> d2;
@@ -61,13 +76,7 @@ struct Drawing {
         for (unsigned i = 0; i < n; ++i) {
             if (logo[i])
                 continue;
-            struct Pen {
-                ComPtr<ID2D1GeometrySink> sink;
-                void move(Pt p) { sink->BeginFigure(p, D2D1_FIGURE_BEGIN_FILLED); }
-                void line(Pt p) { sink->AddLine(p); }
-                void curve(Pt a, Pt b, Pt end) { sink->AddBezier(BezierSegment(a, b, end)); }
-                void close() { sink->EndFigure(D2D1_FIGURE_END_CLOSED); }
-            } pen;
+            LogoPen pen;
             ComPtr<ID2D1PathGeometry> path;
             require(d2->CreatePathGeometry(&path));
             require(path->Open(&pen.sink));

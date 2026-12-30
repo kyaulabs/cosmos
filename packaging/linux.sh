@@ -8,6 +8,8 @@ version=${2:?version}
 source /etc/os-release
 export LANG=C.UTF-8 DEBIAN_FRONTEND=noninteractive
 id=org.cosmos.Monitor
+launcher="/usr/share/applications/$id.desktop"
+icon="/usr/share/icons/hicolor/256x256/apps/$id.png"
 stage=/tmp/cosmos-stage
 case "$ID" in
     arch) file="cosmos-$version-1-x86_64.pkg.tar.zst" ;;
@@ -36,9 +38,12 @@ if [[ $mode == test ]]; then
             test "$(rpm -q cosmos)" = "${file%.rpm}" ;;
     esac
     test "$(cosmos --version)" = "COSMOS $version"
-    grep -Fxq 'Exec=/usr/bin/cosmos' "/usr/share/applications/$id.desktop"
-    grep -Fxq 'X-GNOME-UsesNotifications=true' "/usr/share/applications/$id.desktop"
-    test -s "/usr/share/icons/hicolor/256x256/apps/$id.png"
+    grep -Fxq 'Exec=/usr/bin/cosmos' "$launcher"
+    grep -Fxq 'X-GNOME-UsesNotifications=true' "$launcher"
+    test "$(sed -n 's/^Icon=//p' "$launcher")" = "$icon"
+    # Tests run as root. Check desktop users can read the file and verify the 256×256 PNG header.
+    [[ -f $icon && -r $icon && $(stat -c %a "$icon") == 644 ]]
+    test "$(od -An -N24 -tx1 "$icon" | tr -d '[:space:]')" = 89504e470d0a1a0a0000000d494844520000010000000100
     test -s "/usr/share/mime/packages/$id.xml"
     test -s /usr/share/licenses/cosmos/LICENSE
     test -s /usr/share/licenses/cosmos/font-notices.txt
@@ -54,8 +59,8 @@ if [[ $mode == test ]]; then
         fedora) dnf remove -y --noautoremove cosmos ;;
     esac
     test ! -e /usr/bin/cosmos
-    test ! -e "/usr/share/applications/$id.desktop"
-    test ! -e "/usr/share/icons/hicolor/256x256/apps/$id.png"
+    test ! -e "$launcher"
+    test ! -e "$icon"
     test ! -e "/usr/share/mime/packages/$id.xml"
     exit 0
 fi
@@ -93,8 +98,10 @@ XDG_DATA_HOME=/tmp/xdg "$exe" --install-desktop
 for path in "applications/$id.desktop" "icons/hicolor/256x256/apps/$id.png" "mime/packages/$id.xml"; do
     install -Dm644 "/tmp/xdg/$path" "$stage/usr/share/$path"
 done
-entry="$stage/usr/share/applications/$id.desktop"
-sed -i -e '/^X-COSMOS-Managed=/d' -e 's|^Exec=.*|Exec=/usr/bin/cosmos|' "$entry"
+entry="$stage$launcher"
+# Resolve the packaged icon even when the panel's icon theme cache predates the install.
+sed -i -e '/^X-COSMOS-Managed=/d' -e 's|^Exec=.*|Exec=/usr/bin/cosmos|' \
+    -e "s|^Icon=.*|Icon=$icon|" "$entry"
 desktop-file-validate "$entry"
 
 # Extract shared library requirements before packing removes the ELF sections.

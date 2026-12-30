@@ -55,11 +55,14 @@ inline void App::settings() {
          : okPath         ? mint
                           : pink);
 #else
-    action(x + w - 365, y + 16, 175, L"Import / Export", FolderIcon, [this] { transferForm(); });
-    action(x + w - 178, y + 16, 152, L"Install icon", Box, [this] {
-        auto error = desktop::configure(false);
-        toast(error ? wide(error) : L"COSMOS launcher and icon installed.");
-    });
+    bool packaged = desktop::packagedLauncher();
+    action(x + w - (packaged ? 201 : 365), y + 16, 175, L"Import / Export", FolderIcon,
+           [this] { transferForm(); });
+    if (!packaged)
+        action(x + w - 178, y + 16, 152, L"Install icon", Box, [this] {
+            auto error = desktop::configure(false);
+            toast(error ? wide(error) : L"COSMOS launcher and icon installed.");
+        });
     text(L"Linux connection", a + 37, y + 18, w - 80, 34, 19, white, 600);
     text(L"COSMOS uses your existing SSH configuration, known hosts and login shell.", a, y + 57, w - 60,
          24, 14, muted);
@@ -198,9 +201,9 @@ inline void App::transferPanel() {
 }
 
 inline void App::trayOptions() {
-    float x = floorf((W - 576) / 2), y = floorf((H - 522) / 2), a = x + 30;
-    fill(at(x, y, 576, 522), panel, 14);
-    outline(at(x, y, 576, 522), 0x393d53, 14);
+    float x = floorf((W - 576) / 2), y = floorf((H - 572) / 2), a = x + 30;
+    fill(at(x, y, 576, 572), panel, 14);
+    outline(at(x, y, 576, 572), 0x393d53, 14);
     text(L"Tray & alerts", a, y + 20, 435, 38, 23, white, 600);
     icon(Close, x + 538, y + 38, 18, body);
     hit(at(x + 518, y + 18, 40, 40), [this] { close(); });
@@ -214,11 +217,43 @@ inline void App::trayOptions() {
         text(L"Close or minimize to keep COSMOS running in the system tray.", a, y + 73, 519, 24, 14, body);
         text(L"Use Exit COSMOS in the tray menu to quit.", a, y + 98, 519, 24, 14, muted);
     }
+    auto toggle = [&](float top, wstring name, bool value, Action fn) {
+        text(name, a, top, 419, 36, 14, white, 500);
+        fill(at(x + 502, top + 8, 43, 22), value ? purple : 0x393e53, 11);
+        circle(x + (value ? 534 : 513), top + 19, 8, value ? 0x241b45 : white);
+        hit(at(a, top, 516, 38), fn);
+    };
+    auto changeStyle = [this](bool mono, bool black) {
+        tray.monochrome = mono;
+        tray.blackIcon = black;
+        trayImages = {};
+        saveTrayStyle();
+        tray.sync(traySummary());
+        repaint();
+    };
+    toggle(y + 137, L"Monochrome tray icon", tray.monochrome, [this, changeStyle] {
+        changeStyle(!tray.monochrome, tray.blackIcon);
+    });
+    if (tray.monochrome) {
+        for (bool black : {false, true}) {
+            float left = x + (black ? 385 : 293);
+            bool activeInk = black == tray.blackIcon;
+            auto box = at(left, y + 140, 86, 32);
+            fill(box, activeInk ? 0x30294a : 0x10121e, 7);
+            outline(box, activeInk ? 0x665288 : border, 7);
+            circle(left + 17, y + 156, 6, black ? 0 : 0xffffff);
+            if (black)
+                circle(left + 17, y + 156, 6, muted, 1);
+            text(black ? L"Black" : L"White", left + 30, y + 140, 54, 32, 14,
+                 activeInk ? purple : body, 600);
+            hit(box, [changeStyle, black] { changeStyle(true, black); });
+        }
+    }
     for (int i = 0; i < 3; i++) {
-        float m = y + 161 + i * 49;
+        float m = y + 211 + i * 49;
         if (!trayImages[i]) {
 #ifdef _WIN32
-            auto source = Tray::makeIcon(Badge(i), 40);
+            auto source = Tray::makeIcon(Badge(i), 40, tray.iconInk());
             if (source) {
                 ComPtr<IWICBitmap> bitmap;
                 ComPtr<IWICFormatConverter> rgba;
@@ -231,9 +266,11 @@ inline void App::trayOptions() {
                 DestroyIcon(source);
             }
 #else
-            trayImages[i] = trayIcon(i, 40);
+            trayImages[i] = trayIcon(i, 40, tray.iconInk());
 #endif
         }
+        if (tray.iconInk() == TrayInk::Black)
+            fill(at(a - 3, m - 20, 40, 40), white, 8);
         if (trayImages[i])
             draw(trayImages[i], at(a, m - 17, 34, 34));
         text(i == 0   ? L"Clear"
@@ -250,27 +287,21 @@ inline void App::trayOptions() {
                       : L"At least one SSH endpoint is unreachable",
              a + 159, m - 14, 356, 28, 14, body);
     }
-    line(a, y + 300.5f, x + 546, y + 300.5f, border);
-    auto toggle = [&](float top, wstring name, bool value, Action fn) {
-        text(name, a, top, 419, 36, 14, white, 500);
-        fill(at(x + 502, top + 8, 43, 22), value ? purple : 0x393e53, 11);
-        circle(x + (value ? 534 : 513), top + 19, 8, value ? 0x241b45 : white);
-        hit(at(a, top, 516, 38), fn);
-    };
-    toggle(y + 313, L"Notify on live status changes", tray.enabled, [this] { toggleAlerts(); });
-    toggle(y + 359, L"Include pending updates in the badge and alerts", tray.includeUpdates, [this] {
+    line(a, y + 350.5f, x + 546, y + 350.5f, border);
+    toggle(y + 363, L"Notify on live status changes", tray.enabled, [this] { toggleAlerts(); });
+    toggle(y + 409, L"Include pending updates in the badge and alerts", tray.includeUpdates, [this] {
         tray.includeUpdates = !tray.includeUpdates;
         persist();
         tray.sync(traySummary());
     });
     text(!problem.empty() ? problem
                           : L"Demo servers affect the badge only. System settings control banners.",
-         a, y + 407, 517, 25, 13, muted);
-    action(a, y + 455, 184, L"Test notification", Pulse, [this] {
+         a, y + 457, 517, 25, 13, muted);
+    action(a, y + 505, 184, L"Test notification", Pulse, [this] {
         problem = tray.test() ? L"Test sent. Check your notification settings if hidden."
                               : L"The notification service is unavailable.";
     });
-    action(x + 436, y + 455, 110, L"Done", Check, [this] { close(); }, 1);
+    action(x + 436, y + 505, 110, L"Done", Check, [this] { close(); }, 1);
 }
 
 inline void App::serverPanel(const Host &h, float top, float bottom) {

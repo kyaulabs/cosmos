@@ -1,21 +1,21 @@
 #pragma once
+#include <iterator>
 #include "wordmark_data.hpp"
 
 namespace wordmark {
-// The same shapes and winding order feed Direct2D and Cairo. The symbol alone
-// is used for window and tray icons. A new move closes the previous contour.
-template <class Pen> void trace(unsigned layer, Pen &pen) {
-    unsigned i = layer ? layers[layer - 1].end : 0;
+// Direct2D and Cairo share the winding order. Each move closes the previous contour.
+template <class Pen> void tracePath(const unsigned short *data, unsigned count, int origin, Pen &pen) {
+    unsigned i = 0;
     // Coordinate deltas wrap modulo 65536 within the bounds of each shape.
     unsigned short x = 0, y = 0;
     auto next = [&] {
-        x += paths[i++];
-        y += paths[i++];
-        return Pt{(x + layers[layer].origin) * .01f, y * .01f};
+        x += data[i++];
+        y += data[i++];
+        return Pt{(x + origin) * .01f, y * .01f};
     };
     bool open = false;
-    while (i < layers[layer].end) {
-        int command = paths[i++];
+    while (i < count) {
+        int command = data[i++];
         Pt p = next();
         if (command == 1) {
             if (open)
@@ -30,5 +30,12 @@ template <class Pen> void trace(unsigned layer, Pen &pen) {
         }
     }
     pen.close();
+}
+template <class Pen> void trace(unsigned layer, Pen &pen) {
+    unsigned start = layer ? layers[layer - 1].end : 0;
+    tracePath(paths + start, layers[layer].end - start, layers[layer].origin, pen);
+}
+template <class Pen> void traceBlackhole(Pen &pen) {
+    tracePath(blackholePaths, std::size(blackholePaths), 0, pen);
 }
 } // namespace wordmark

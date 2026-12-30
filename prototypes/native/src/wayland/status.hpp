@@ -7,7 +7,7 @@
 #include "desktop.hpp"
 
 // Plasma's StatusNotifierWatcher owns no application state. Re-register if the shell restarts.
-struct Tray {
+struct Tray : TrayStyle {
     static constexpr auto watcher = "org.kde.StatusNotifierWatcher";
     static constexpr auto path = "/StatusNotifierItem";
     static constexpr auto item = "org.kde.StatusNotifierItem";
@@ -30,10 +30,10 @@ struct Tray {
     std::function<void(int)> action;
     std::function<void()> toggle;
     ~Tray() { sd_bus_flush_close_unref(bus); }
-    static int pixmaps(sd_bus_message *m, Badge state) {
+    static int pixmaps(sd_bus_message *m, Badge state, TrayInk ink) {
         sd_bus_message_open_container(m, 'a', "(iiay)");
         for (int size : {16, 22, 32, 48, 64}) {
-            auto icon = trayIcon(int(state), size);
+            auto icon = trayIcon(int(state), size, ink);
             auto pixels = reinterpret_cast<uint32_t *>(cairo_image_surface_get_data(icon.get()));
             vector<uint32_t> argb(size * size);
             for (int i = 0; i < size * size; ++i)
@@ -50,7 +50,7 @@ struct Tray {
         auto &t = *static_cast<Tray *>(p);
         std::string_view k(key);
         if (k == "IconPixmap")
-            return pixmaps(m, t.shown);
+            return pixmaps(m, t.shown, t.iconInk());
         if (k == "ToolTip") {
             // An empty title makes Plasma discard the entire tooltip. A zero-width
             // space leaves the card's wordmark as the only visible title.
@@ -316,8 +316,9 @@ struct Tray {
         syncMenu(f.canRefresh(), force);
     }
     void sync(const TraySummary &summary, bool force = false) {
-        if (force || shown != summary.badge) {
+        if (force || shown != summary.badge || shownInk != iconInk()) {
             shown = summary.badge;
+            shownInk = iconInk();
             if (bus)
                 sd_bus_emit_signal(bus, path, item, "NewIcon", "");
         }

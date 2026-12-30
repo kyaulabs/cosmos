@@ -24,7 +24,7 @@ Optional desktop sharing uses direct TLS through Windows Schannel or Linux OpenS
 
 ![Overview with planetary identities](../prototypes/native/preview/overview.png)
 
-Use the combined wordmark from `COSMOS.svg` on the navigation rail. Use `blackhole-color.ico` for the executable, taskbar and notification area. Keep the original art as the source of truth. The dark background, lavender selection and cyan details come from the logo. Mint, amber and red carry status, backed by text and symbols.
+Use the combined wordmark from `COSMOS.svg` on the navigation rail. Keep the color icon on the executable, taskbar and launcher. The tray defaults to color and can use `blackhole.svg` in white or black. The dark background, lavender selection and cyan details come from the logo. Mint, amber and red carry status, backed by text and symbols.
 
 The [default view](../prototypes/native/preview/overview.png) gives each server a planet for quick visual recognition. The [minimal variant](../prototypes/native/preview/minimal.png) uses a common server glyph and tighter rows. Settings lets reviewers mix the two choices. Native code draws the pixel-art scene in the lower sidebar.
 
@@ -101,11 +101,11 @@ Filter SSH journal entries on the server. Limit the view to the latest 200 match
 
 ![Status overlays and alert controls](../prototypes/native/preview/tray.png)
 
-Use the original icon with a dark-edged disc in the lower-right corner. Select a badge from all servers in the selected profile and profiles with background monitoring enabled, independent of the selected table filter. Paused hosts do not contribute.
+Keep the lower-right status dot in color for every icon style. Select a badge from all servers in the selected profile and profiles with background monitoring enabled, independent of the selected table filter. Paused hosts do not contribute.
 
 1. **Red wins** when any SSH endpoint is offline.
 2. **Yellow** covers access and collector problems, inactive or failed services, or pending package updates if enabled.
-3. **Clear** keeps the original icon when no alerts are active. The tooltip distinguishes zero servers, paused servers and an online fleet.
+3. **Clear** shows the chosen icon without a dot. The tooltip distinguishes zero servers, paused servers and an online fleet.
 
 GNOME uses the same executable as Plasma. Without a tray watcher, Minimize keeps monitoring and Close exits. With an AppIndicator extension, the tray menu is available.
 
