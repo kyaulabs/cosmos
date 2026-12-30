@@ -1,28 +1,56 @@
 #pragma once
 #include "sync_snapshot.hpp"
+#include "sync_profiles.hpp"
+#include "multi_sync.hpp"
 
 inline void checkSharing() {
     using namespace sharing;
     checkSyncSnapshot();
+    checkRemoteProfiles();
     App client;
     client.live = true;
     client.real = examples();
-    client.link.role = Role::Client;
-    client.link.address = L"127.0.0.1";
-    client.link.pin = wstring(64, L'a');
-    client.link.secret = wstring(64, L'b');
-    client.link.name = L"Viewer";
+    client.remotes.selected = 1;
+    client.remotes.next = 2;
+    auto &paired = client.remotes.items[1];
+    paired.name = L"Sync";
+    auto &endpoint = paired.link;
+    endpoint.role = Role::Client;
+    endpoint.address = L"127.0.0.1";
+    endpoint.pin = wstring(64, L'a');
+    endpoint.secret = wstring(64, L'b');
+    endpoint.name = L"Viewer";
     client.real.hosts.front().checked = 0;
     assert(client.fleet().hosts.empty());
     client.update();
     assert(!client.inFlight() && !client.cacheDirty);
     client.hostForm();
     assert(client.overlay == Closed);
+    // A first snapshot must not erase a profile the viewer is typing.
+    client.setOverlay(ProfileForm);
+    client.setInput(1,L"New office");
+    client.acceptSnapshot(1, {});
+    assert(client.overlay == ProfileForm && client.inputs[1].value == L"New office");
+    client.close();
+    client.session().linked = false;
     client.refresh();
     assert(client.real.hosts.front().checked == 0);
+    // An in-flight request for an inactive profile cannot populate a new view.
+    client.capture = true;
+    std::promise<Reply> pending;
+    client.session().fetching = pending.get_future();
+    client.chooseProfile(1);
+    assert(!client.client() && client.sessions.empty() && client.retired.size() == 1);
+    client.chooseProfile(-1);
+    assert(client.client() && client.session().mirror.fleet.hosts.empty());
+    client.session().nextSync = now() + 60000;
+    pending.set_value({Status::Ok,snapshot(examples(), {}, Prefs{}, wallNow())});
+    client.updateSharing();
+    assert(client.retired.empty() && !client.session().linked && client.fleet().hosts.empty());
+    client.capture = false;
     profile::Options o;
     o.live = true;
-    o.link = client.link;
+    o.link = endpoint;
     profile::Writer w;
     w.encode(o, {}, {});
     profile::Reader r{w.bytes};
@@ -32,7 +60,7 @@ inline void checkSharing() {
     w.bytes.pop_back();
     assert(!profile::Reader{w.bytes}.decode(saved, a, b));
     assert(!parseRequest({}));
-    auto bad = requestFrame(client.link, L"", {1,1,L"invalid"});
+    auto bad = requestFrame(endpoint, L"", {1,1,L"invalid"});
     bad.push_back(0);
     assert(!parseRequest(bad));
     // Only synthetic loopback traffic. No SSH or local profiles.
@@ -45,17 +73,17 @@ inline void checkSharing() {
     assert(config.port && !config.identity.empty());
     auto pin = server.fingerprint();
     assert(pin.size() == 64);
-    client.link.port = config.port;
+    endpoint.port = config.port;
     auto invitation = randomHex(12);
     auto exchange = [&](const wstring &code, bool accepted) {
-        auto response = std::async(std::launch::async, fetch, client.link, code, RefreshRequest{});
+        auto response = std::async(std::launch::async, fetch, endpoint, code, RefreshRequest{});
         int requests = 0;
         Tick start = now();
         while (response.wait_for(std::chrono::milliseconds(5)) != std::future_status::ready) {
             assert(now() - start < 15000);
             server.poll([&](const Request &req) {
                 ++requests;
-                assert(req.name == client.link.name);
+                assert(req.name == endpoint.name);
                 if (!accepted)
                     return Reply{Status::Denied, {}};
                 assert(req.invitation == invitation);
@@ -68,11 +96,11 @@ inline void checkSharing() {
             assert(requests == 1 && result.pin == pin);
         return requests;
     };
-    client.link.pin = wstring(64, pin.front() == L'b' ? L'a' : L'b');
+    endpoint.pin = wstring(64, pin.front() == L'b' ? L'a' : L'b');
     assert(exchange(L"",false) == 0);
-    client.link.pin = pin.substr(0,32);
+    endpoint.pin = pin.substr(0,32);
     exchange(invitation,true);
-    client.link.pin = pin;
+    endpoint.pin = pin;
     exchange(L"",false);
     server.stop();
     config.port = 0;
@@ -120,7 +148,7 @@ inline void checkSharedSession() {
             viewer.update();
             assert(!viewer.inFlight() && now()-started < 12000);
             std::this_thread::sleep_for(std::chrono::milliseconds(4));
-        } while (viewer.fetching.valid());
+        } while (viewer.pairingNow || (viewer.client() && viewer.session().fetching.valid()));
     };
     auto pairDevice = [&](App &viewer,const wstring &dir,const wstring &name) {
         assert(viewer.openProfile(dir));
@@ -139,7 +167,7 @@ inline void checkSharedSession() {
         viewer.setInput(10,hub.listener.fingerprint().substr(0,32)+hub.invitation);
         viewer.saveSharing();
         tick(viewer);
-        assert(viewer.client() && viewer.linked && viewer.fleet().hosts.size() == 1);
+        assert(viewer.client() && viewer.session().linked && viewer.fleet().hosts.size() == 1);
         assert(viewer.fleet().hosts.front().address == host.address);
         assert(viewer.real.hosts.front().address == local.address && hub.invitation.empty());
         assert(!viewer.storage.loadCache(viewer.real,viewer.profiles));
@@ -150,16 +178,17 @@ inline void checkSharedSession() {
         pairDevice(first,viewerDir.dir,L"One");
         pairDevice(second,secondDir.dir,L"Two");
         assert(hub.link.devices.size() == 2);
-        first.nextSync = second.nextSync = 0;
+        first.session().nextSync = second.session().nextSync = 0;
         first.updateSharing();
         second.updateSharing();
-        assert(first.fetching.valid() && second.fetching.valid());
+        assert(first.session().fetching.valid() && second.session().fetching.valid());
         tick(first);
         tick(second);
-        assert(first.linked && second.linked);
-        Request view{first.link.name,{},deviceHash(first.link.secret),{}};
-        view.refresh.previous = first.lastRevision;
-        assert(!first.lastRevision.empty() && hub.handleRequest(view).status == Status::Unchanged);
+        assert(first.session().linked && second.session().linked);
+        auto &pc = first.remote().link;
+        Request view{pc.name,{},deviceHash(pc.secret),{}};
+        view.refresh.previous = first.session().lastRevision;
+        assert(!first.session().lastRevision.empty() && hub.handleRequest(view).status == Status::Unchanged);
         view.refresh = {hub.profiles.current.id,host.id,L"unknown"};
         assert(hub.handleRequest(view).status == Status::Unavailable && hub.queuedCheck.empty());
         hub.invitation = randomHex(12);
@@ -183,25 +212,27 @@ inline void checkSharedSession() {
     App restarted;
     assert(restarted.openProfile(viewerDir.dir) && restarted.client() && restarted.fleet().hosts.empty());
     tick(restarted);
-    assert(restarted.linked && restarted.fleet().get(host.id));
+    assert(restarted.session().linked && restarted.fleet().get(host.id));
     auto next = hub.link;
-    next.devices.erase(deviceHash(restarted.link.secret));
+    next.devices.erase(deviceHash(restarted.remote().link.secret));
     assert(hub.changeLink(next));
-    restarted.nextSync = second.nextSync = 0;
+    restarted.session().nextSync = second.session().nextSync = 0;
     tick(restarted);
     tick(second);
-    assert(!restarted.linked && restarted.fleet().hosts.empty() && second.linked);
-    assert(restarted.changeLink({}) && !restarted.client());
+    assert(!restarted.session().linked && restarted.fleet().hosts.empty() && second.session().linked);
+    restarted.chooseProfile(1);
+    assert(!restarted.client() && restarted.remotes.items.size() == 1);
     assert(restarted.fleet().hosts.size() == 1 && restarted.fleet().hosts.front().address == L"local.invalid");
     hub.profiles.current = {2,L"Second profile",false};
     hub.real = {};
-    second.nextSync = 0;
+    second.session().nextSync = 0;
     tick(second);
-    assert(second.linked && second.mirror.label.id == 2 && second.fleet().hosts.empty());
+    assert(second.session().linked && second.session().mirror.label.id == 2 && second.fleet().hosts.empty());
     hub.listener.stop();
-    second.nextSync = 0;
+    second.session().nextSync = 0;
     tick(second);
-    assert(second.client() && !second.linked && second.mirror.label.id == 2 && second.fleet().hosts.empty());
+    assert(second.client() && !second.session().linked && second.session().mirror.label.id == 2 && second.fleet().hosts.empty());
     assert(second.real.hosts.front().address == L"local.invalid" && !second.inFlight());
+    checkMultipleServers();
     puts("TLS pairing, two viewers, remote refresh, restart, revocation and offline isolation passed.");
 }

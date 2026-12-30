@@ -12,7 +12,7 @@ inline void App::settings() {
     if (!client())
         action(x + w - 154, y - 66, 154, L"Save settings", Check, [this] { checkPath(true); }, 1);
     else
-        action(x + w - 154, y - 66, 154, L"Sync now", Refresh, [this] { nextSync = 0; }, 1);
+        action(x + w - 154, y - 66, 154, L"Sync now", Refresh, [this] { session().nextSync = 0; }, 1);
     action(x + w - 326, y - 66, 160, L"Tray & alerts", Settings, [this] { setOverlay(TrayOptions); });
     action(x + w - 463, y - 66, 125, L"Sync", Globe, [this] { beginSharing(); }, server() || client() ? 3 : 0);
     bool shortWindow = H < 800;
@@ -21,22 +21,24 @@ inline void App::settings() {
     outline(at(x, y, w, connection), border, 12);
     float a = x + 26;
     if (client()) {
+        const auto &state = session();
+        const auto &endpoint = remote().link;
         icon(Padlock,a + 11,y + 36,23,purple);
         text(L"COSMOS client",a + 36,y + 18,w - 270,34,19,white,600);
         action(x + w - 180,y + 16,154,L"Connection",Settings,[this] { beginSharing(); });
-        text(link.address + L"  ·  TCP " + to_wstring(link.port),a,y + 73,w - 60,32,19,body,600);
-        text(syncStatus,a,y + 113,w - 66,32,15,linked ? mint : gold,600);
-        text(lastSync ? L"Last sync   " + age(lastSync) : L"Waiting for the first sync",a,y + 150,w - 60,28,14,muted);
-        text(L"Only the server runs SSH checks and saves observations. Reports stay in memory here.",
+        text(endpoint.address + L"  ·  TCP " + to_wstring(endpoint.port),a,y + 73,w - 60,32,19,body,600);
+        text(state.status,a,y + 113,w - 66,32,15,state.linked ? mint : gold,600);
+        text(state.lastSync ? L"Last sync   " + age(state.lastSync) : L"Waiting for the first sync",a,y + 150,w - 60,28,14,muted);
+        text(L"For this profile, the server runs SSH checks and saves results. Reports stay in memory here.",
              a,y + connection - 56,w - 60,28,14,body);
         y += connection + (shortWindow ? 14 : 18);
         fill(at(x,y,w,150),panel,12);
         outline(at(x,y,w,150),border,12);
         icon(Pulse,a+11,y+32,23,cyan);
         text(L"Monitoring",a+37,y+14,w-80,34,19,white,600);
-        text(lastSync ? mirror.label.name + L"   ·   " + to_wstring(mirror.fleet.hosts.size()) + L" servers"
+        text(state.lastSync ? state.mirror.label.name + L"   ·   " + to_wstring(state.mirror.fleet.hosts.size()) + L" servers"
                       : L"No reports received yet",a,y+56,w-60,28,15,body);
-        text(L"Manage servers, schedules and profiles on the COSMOS server.",a,y+93,w-60,26,14,muted);
+        text(L"Manage this inventory and its schedules on the COSMOS server.",a,y+93,w-60,26,14,muted);
         y += 150 + (shortWindow ? 14 : 18);
     } else {
     icon(Terminal, a + 11, y + 36, 23, purple);
@@ -235,6 +237,7 @@ inline void App::trayOptions() {
         changeStyle(!tray.monochrome, tray.blackIcon);
     });
     if (tray.monochrome) {
+#ifdef _WIN32
         for (bool black : {false, true}) {
             float left = x + (black ? 385 : 293);
             bool activeInk = black == tray.blackIcon;
@@ -248,6 +251,12 @@ inline void App::trayOptions() {
                  activeInk ? purple : body, 600);
             hit(box, [changeStyle, black] { changeStyle(true, black); });
         }
+#else
+        circle(x + 338, y + 156, 6, tray.theme.foreground());
+        if (tray.theme.darkInk())
+            circle(x + 338, y + 156, 6, muted, 1);
+        text(L"System color", x + 353, y + 140, 123, 32, 14, body, 500);
+#endif
     }
     for (int i = 0; i < 3; i++) {
         float m = y + 211 + i * 49;
@@ -266,10 +275,14 @@ inline void App::trayOptions() {
                 DestroyIcon(source);
             }
 #else
-            trayImages[i] = trayIcon(i, 40, tray.iconInk());
+            trayImages[i] = trayIcon(i, 40, tray.iconTint());
 #endif
         }
+#ifdef _WIN32
         if (tray.iconInk() == TrayInk::Black)
+#else
+        if (tray.monochrome && tray.theme.darkInk())
+#endif
             fill(at(a - 3, m - 20, 40, 40), white, 8);
         if (trayImages[i])
             draw(trayImages[i], at(a, m - 17, 34, 34));

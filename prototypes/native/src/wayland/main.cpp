@@ -748,7 +748,10 @@ struct Window {
             if (!smoke) {
                 app.tray.syncMenu(!app.verifying && app.fleet().canRefresh());
                 bool installed = app.tray.installed;
-                app.tray.process();
+                if (app.tray.process()) {
+                    app.trayImages = {};
+                    app.repaint();
+                }
                 if (installed != app.tray.installed)
                     app.repaint();
                 if (needsWindow())

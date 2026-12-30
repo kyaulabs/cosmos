@@ -35,7 +35,7 @@ Approximate packed sizes for Windows and Arch Linux include [Neo Sans Pro and Op
 - Get **desktop alerts** for outages and failed services. Track Arch, AUR and Debian updates.
 - Compare **hardware** across servers. Inspect disk usage, Docker containers and libvirt VMs.
 - Open a **security report** to review SSH failures, AIDE file changes, kernel settings and hybrid key exchange for SSH and HTTPS.
-- [Pair desktops](prototypes/native/README.md#monitor-from-several-desktops) to view reports and request refreshes while one computer runs the SSH checks.
+- Use [sync profiles](prototypes/native/README.md#monitor-from-several-desktops) to view reports from several COSMOS servers alongside your local SSH checks.
 - Switch **profiles**, set a WireGuard fallback IP and transfer encrypted server lists between desktops.
 
 ## Get started

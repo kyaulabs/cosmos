@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.27
+
+Monitor local hosts and several paired COSMOS servers from one desktop. The selected profile and any profiles with **Background** enabled stay active.
+
+- Open the profile picker and choose **New local** for SSH checks on this computer or **Add sync** for each COSMOS server. Sync profiles let you view reports and request refreshes. Each server manages its own hosts.
+- On Linux, the **Monochrome tray icon** follows the Plasma theme or the desktop’s light or dark preference. Status dots keep their colors.
+- Windows loads tray icons directly from the embedded artwork to prevent intermittent missing icons.
+
+Exit COSMOS and back up `profile.cosmos` before upgrading. Existing clients reopen their pairing as **Sync**. Local SSH stays off until you select a local profile or enable its background checks. Older versions cannot read profiles saved with sync connections.
+
+### 0.0.27 commits
+
+- 🚀 **Profiles** — Monitor local and paired inventories independently ([c54adbf](https://github.com/kyaulabs/cosmos/commit/c54adbfdab88f046cb23c0e636870044b114901b)).
+
 ## 0.0.26
 
 Choose a white or black tray icon on Windows and Linux. On Wayland, resize the window by dragging any edge or corner.
