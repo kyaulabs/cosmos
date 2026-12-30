@@ -408,6 +408,22 @@ int main(int argc, char **argv) {
         fleet.get(3)->paused = fleet.get(7)->paused = true;
         assert(TraySummary(fleet, false).badge == Badge::Clear);
         assert(TraySummary(fleet, true).badge == Badge::Attention);
+        // Check the tray, preview and balloon sizes without relying on the
+        // fallback loader. Each call must return an independently owned icon.
+        for (int size : {16, 20, 24, 32, 40, 48}) {
+            auto first = Tray::embeddedIcon(size);
+            auto second = Tray::embeddedIcon(size);
+            assert(first && second && first != second);
+            ICONINFO info = {};
+            BITMAP frame = {};
+            assert(GetIconInfo(first, &info));
+            assert(GetObjectW(info.hbmColor, sizeof(frame), &frame));
+            assert(frame.bmWidth == size && frame.bmHeight == size);
+            DeleteObject(info.hbmColor);
+            DeleteObject(info.hbmMask);
+            DestroyIcon(first);
+            DestroyIcon(second);
+        }
         for (int size : {16, 20, 24, 32, 48})
             for (auto state : {Badge::Clear, Badge::Attention, Badge::Offline}) {
                 auto icon = Tray::makeIcon(state, size);

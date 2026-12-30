@@ -83,16 +83,73 @@ struct Profiles {
     }
 };
 
+// Pairings have their own stable IDs. A server's advertised profile ID is scoped
+// to its connection, and its reports stay out of both local files.
+struct Remote {
+    wstring name;
+    bool background = false;
+    sharing::Config link;
+    bool operator==(const Remote &) const = default;
+};
+struct Remotes {
+    static constexpr int limit = 32;
+    int next = 1, selected = 0; // Zero selects the current local profile.
+    std::map<int, Remote> items;
+    bool operator==(const Remotes &) const = default;
+    bool available(const Profiles &locals, const wstring &name, int except = 0) const {
+        if (!sharing::labelValid(name) || !locals.available(name))
+            return false;
+        auto key = lower(name);
+        return std::none_of(items.begin(), items.end(), [&](const auto &entry) {
+            return entry.first != except && lower(entry.second.name) == key;
+        });
+    }
+};
+
 struct Options {
     Prefs prefs;
     bool live = false, compact = false, plain = false, alerts = true, updates = true;
     Profiles profiles{};
     sharing::Config link{};
+    Remotes remotes{};
+
+    bool validRemotes() const {
+        if (remotes.items.empty())
+            return remotes.selected == 0;
+        if (remotes.next < 2 || remotes.next > maxId || remotes.items.size() > Remotes::limit ||
+            !sharing::valid(link) || link.role == sharing::Role::Client ||
+            (link.role == sharing::Role::Server && !live) ||
+            (remotes.selected && (!live || link.role == sharing::Role::Server ||
+                                  !remotes.items.contains(remotes.selected))))
+            return false;
+        for (const auto &[id, remote] : remotes.items)
+            if (id < 1 || id >= remotes.next || !remotes.available(profiles, remote.name, id) ||
+                remote.link.role != sharing::Role::Client || !sharing::valid(remote.link))
+                return false;
+        return true;
+    }
+
+    bool migrateClient() {
+        if (link.role != sharing::Role::Client || !remotes.items.empty())
+            return false;
+        wstring name = L"Sync";
+        for (int i = 2; !remotes.available(profiles, name); ++i)
+            name = L"Sync " + to_wstring(i);
+        remotes.selected = remotes.next++;
+        remotes.items.emplace(remotes.selected, Remote{name, false, std::move(link)});
+        link = {};
+        // A v7 client never ran SSH. Keep previously dormant local checks off.
+        profiles.current.background = false;
+        for (auto &p : profiles.others)
+            p.label.background = false;
+        return true;
+    }
 };
 
 // Version 2 adds a WireGuard IP after each address. Version 3 adds the interval and AUR overrides.
 // Version 4 adds a separate extended security interval. Version 5 stores named server sets and exceptions.
 // Version 6 adds local report settings. Exports continue to use the inventory-only format.
+// Version 7 stores one server or client. Version 8 separates saved clients from the server.
 // Use the oldest compatible format so the default cadence works with earlier profiles.
 // Only explicitly listed configuration fields cross the persistence boundary.
 // Portable inventories use UTF-8. Local profiles retain the native wchar_t representation.
@@ -179,7 +236,26 @@ struct Writer {
             }
         }
     }
+    void connection(const sharing::Config &c) {
+        number(uint32_t(c.role));
+        string(c.address);
+        number(c.port);
+        string(c.name);
+        string(c.pin);
+        string(c.secret);
+        number(uint32_t(c.identity.size()));
+        bytes.insert(bytes.end(), c.identity.begin(), c.identity.end());
+        number(uint32_t(c.devices.size()));
+        for (const auto &[hash, label] : c.devices) {
+            string(hash);
+            string(label);
+        }
+    }
     void encode(const Options &o, const Fleet &demo, const Fleet &real) {
+        if (!o.validRemotes()) {
+            bytes.clear();
+            return;
+        }
         auto hasRoute = [](const Fleet &f) {
             return std::any_of(f.hosts.begin(), f.hosts.end(), [](auto &h) { return !h.wireguard.empty(); });
         };
@@ -193,7 +269,8 @@ struct Writer {
         auto policies = [](const Fleet &f) {
             return std::any_of(f.hosts.begin(), f.hosts.end(), [](auto &h) { return h.policy != SecurityPolicy{}; });
         };
-        bool linked = o.link.role != sharing::Role::Standalone;
+        bool remote = !o.remotes.items.empty();
+        bool linked = remote || o.link.role != sharing::Role::Standalone;
         bool report = linked || policies(real) || policies(demo);
         for (auto &other : sets.others)
             report |= policies(other.servers);
@@ -202,7 +279,7 @@ struct Writer {
         bool extended = multi || o.prefs.securityHours != Prefs{}.securityHours;
         bool custom = extended || o.prefs.updateHours != Prefs{}.updateHours || hasHelper(demo) || hasHelper(real);
         bool routes = custom || hasRoute(demo) || hasRoute(real);
-        number(linked ? 7 : report ? 6 : multi ? 5 : extended ? 4 : custom ? 3 : routes ? 2 : 1);
+        number(remote ? 8 : linked ? 7 : report ? 6 : multi ? 5 : extended ? 4 : custom ? 3 : routes ? 2 : 1);
         string(o.prefs.root);
         number(o.prefs.fish);
         number(o.prefs.seconds);
@@ -231,21 +308,17 @@ struct Writer {
                 fleet(other.servers, true, true, true, report);
             }
         }
-        // Version 7 stores device credentials only in the protected local profile.
-        if (linked) {
-            const auto &c = o.link;
-            number(uint32_t(c.role));
-            string(c.address);
-            number(c.port);
-            string(c.name);
-            string(c.pin);
-            string(c.secret);
-            number(uint32_t(c.identity.size()));
-            bytes.insert(bytes.end(), c.identity.begin(), c.identity.end());
-            number(uint32_t(c.devices.size()));
-            for (const auto &[hash, label] : c.devices) {
-                string(hash);
-                string(label);
+        if (linked)
+            connection(o.link);
+        if (remote) {
+            number(o.remotes.next);
+            number(o.remotes.selected);
+            number(uint32_t(o.remotes.items.size()));
+            for (const auto &[id, item] : o.remotes.items) {
+                number(id);
+                string(item.name);
+                number(item.background);
+                connection(item.link);
             }
         }
     }
@@ -356,9 +429,29 @@ struct Reader {
         }
         return f;
     }
+    sharing::Config connection() {
+        sharing::Config c;
+        c.role = sharing::Role(number(2));
+        c.address = string(253);
+        c.port = number(65535, 1);
+        c.name = string(32);
+        c.pin = string(64);
+        c.secret = string(64);
+        size_t length = number(32768);
+        if (bytes.size() < length)
+            throw Invalid{};
+        c.identity.assign(bytes.begin(), bytes.begin() + length);
+        bytes = bytes.subspan(length);
+        for (int n = number(1024); n; --n) {
+            auto key = string(64);
+            if (!c.devices.emplace(key, string(32)).second)
+                throw Invalid{};
+        }
+        return c;
+    }
     bool decode(Options &options, Fleet &demo, Fleet &real) {
         try {
-            int version = number(7, 1);
+            int version = number(8, 1);
             Options o;
             o.prefs.root = string(32767);
 #ifndef _WIN32
@@ -403,25 +496,22 @@ struct Reader {
                     sets.others.push_back({std::move(label), fleet(version)});
                 }
             }
-            if (version >= 7) {
-                auto &c = o.link;
-                c.role = sharing::Role(number(2, 1));
-                c.address = string(253);
-                c.port = number(65535, 1);
-                c.name = string(32);
-                c.pin = string(64);
-                c.secret = string(64);
-                size_t length = number(32768);
-                if (bytes.size() < length)
+            if (version == 7) {
+                o.link = connection();
+                if (!o.live || o.link.role == sharing::Role::Standalone || !sharing::valid(o.link))
                     throw Invalid{};
-                c.identity.assign(bytes.begin(), bytes.begin() + length);
-                bytes = bytes.subspan(length);
-                for (int n = number(1024); n; --n) {
-                    auto key = string(64);
-                    if (!c.devices.emplace(key, string(32)).second)
+            } else if (version == 8) {
+                o.link = connection();
+                auto &remotes = o.remotes;
+                remotes.next = number(maxId, 2);
+                remotes.selected = number(remotes.next - 1);
+                for (int n = number(Remotes::limit, 1); n; --n) {
+                    int id = number(remotes.next - 1, 1);
+                    Remote item{string(32), flag(), connection()};
+                    if (!remotes.items.emplace(id, std::move(item)).second)
                         throw Invalid{};
                 }
-                if (!o.live || !sharing::valid(c))
+                if (!o.validRemotes())
                     throw Invalid{};
             }
             if (!bytes.empty())
@@ -566,7 +656,11 @@ struct Store {
     bool save(const Options &options, const Fleet &demo, const Fleet &real) const {
         Writer writer;
         writer.encode(options, demo, real);
-        return writeProtected(file, writer.bytes);
+        if (writer.bytes.empty())
+            return false;
+        bool ok = writeProtected(file, writer.bytes);
+        SecureZeroMemory(writer.bytes.data(), writer.bytes.size());
+        return ok;
     }
 
   private:

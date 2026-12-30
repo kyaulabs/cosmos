@@ -24,21 +24,23 @@ COSMOS remembers the last normal window size and whether you exited with the win
 
 ## Monitor from several desktops
 
-**Standalone** is the default. It opens no listening port. To avoid duplicate checks, choose one desktop to run SSH and save results. Keep COSMOS running there, even if you hide it in the tray.
+Each **Local** profile runs SSH checks on this computer. Each **Sync** profile connects to one COSMOS server. You can switch between both kinds without disconnecting or pairing again.
 
-1. On that desktop, select the profile to share. Open **Settings → Sync → Server**, enter its LAN or VPN IPv4 address and choose **Start server**. Allow TCP **47826** (or your chosen port) only from trusted clients.
-2. Choose **Pair device**. Keep the panel open and pass the one-time code privately to the other computer. It expires in five minutes.
-3. On the other desktop, open **Settings → Sync → Client**. Enter the server hostname or IPv4 address, port, device name and code. Choose **Connect**. Generate a new code for each device.
+1. On the computer that runs the checks, select a local profile. In **Settings → Sync → Server**, enter its LAN or VPN IPv4 address and choose **Start server**. Allow only trusted clients on TCP **47826** or your chosen port.
+2. Choose **Pair device**. Keep the panel open and share the code privately. It expires in five minutes.
+3. On the other desktop, open the profile picker and choose **Add sync**. Enter the server address, port, profile name, device name and code. Choose **Connect**. Repeat with a new code for each server.
 
-Clients follow the server’s active profile, including SSH activity and AIDE paths. They can request refreshes. Edit servers, profiles and check settings on the server. Each client keeps reports in memory and marks them offline if the connection drops. It never switches to SSH automatically.
+A sync profile follows the server’s selected local profile. You can read reports and request refreshes. The server manages its inventory, runs SSH checks and saves results. If the connection drops, the client keeps reports in memory and never switches to SSH.
 
-Use **Revoke** on the server to disconnect a device. Switching the server to Standalone removes all pairings. Returning a client to Standalone restores its own local inventory.
+To change an address, select the sync profile and open **Settings → Connection**. To disconnect a device, choose **Revoke** on the server. Switching the server to **Local** removes its paired devices.
 
 ## Server profiles
 
-The [profile button](preview/profiles.png) beside the page title opens your server sets. Existing Live SSH servers move to **Default**. Create a profile to start with an empty set, or select an existing one. Use the pencil to rename a profile. Switch to another profile before removing one.
+Open the [profile picker](preview/profiles.png) beside the page title. Choose **New local** for a separate SSH inventory. Use the pencil to rename a profile. Select a different profile before removing one.
 
-The selected profile always runs when Demo is off. Turn on **Background** for each additional profile you want to monitor. The tray counts all monitored profiles and alerts identify the profile. **Settings → Monitoring → Demo mode** suspends all SSH checks. Desktop settings and intervals apply across profiles.
+The selected profile runs alongside any with **Background** enabled. The tray counts all monitored servers. **Demo mode** suspends both SSH and sync.
+
+Existing clients open their saved connection as **Sync**. Local SSH stays off until you select a local profile or enable its background checks. Older versions cannot read the new profile format once you save a sync profile.
 
 ## Local profile
 
@@ -99,7 +101,7 @@ A purple spiral followed by **Connected** means the last check succeeded on the 
 
 ## Tray behavior
 
-In **Settings → Tray & alerts**, enable **Monochrome tray icon** and choose **White** for a dark panel or **Black** for a light one. Turn it off to restore color. The choice applies immediately on this computer and leaves the status dots and launcher in color.
+Enable **Monochrome tray icon** in **Settings → Tray & alerts**. Windows offers **White** or **Black**. Linux follows the desktop theme automatically. The status dots and launcher keep their colors.
 
 Hover over the tray icon to see the [status card](preview/tray-card.png). It shows online servers out of the total, issues and available updates. The header shows offline and paused counts when present. Paused servers stay in the total but contribute no issues or updates. The card contains no server names or addresses.
 

@@ -1,51 +1,68 @@
 #pragma once
 // All state changes occur on the UI thread. TLS workers exchange immutable
 // requests and responses and have no access to App, the SSH worker or the store.
+// Local SSH work and paired connections have separate lifetimes. A retired
+// request can finish, but it no longer has a destination for its result.
+inline void App::retireSession(int id) {
+    auto it = sessions.find(id);
+    if (it == sessions.end())
+        return;
+    if (it->second.fetching.valid())
+        retired.push_back(std::move(it->second.fetching));
+    sessions.erase(it);
+}
+inline void App::reconcileProfiles() {
+    if (inFlight() && !localMonitored(jobProfile))
+        abandon();
+    for (auto it = sessions.begin(); it != sessions.end();) {
+        int id = (it++)->first;
+        if (!remoteMonitored(id))
+            retireSession(id);
+    }
+    for (const auto &[id, entry] : remotes.items)
+        if (remoteMonitored(id))
+            sessions.try_emplace(id);
+}
 inline bool App::changeLink(sharing::Config next) {
     using namespace sharing;
-    if (!valid(next) || storage.blocked || storage.file.empty() || capture) {
+    if (next.role == Role::Client || !valid(next) || storage.blocked || storage.file.empty() || capture) {
         problem = L"Could not protect the connection settings on this computer.";
         return false;
     }
-    if (next.role == Role::Client && !client()) {
-        abandon();
-        flushCache(true);
-    }
-    profile::Options options{prefs, true, compact, plain, tray.enabled, tray.includeUpdates, profiles, next};
-    if (!storage.save(options,demo,real)) {
+    auto options = optionsForSave();
+    options.live = true;
+    options.link = next;
+    options.remotes.selected = 0;
+    if (!storage.save(options, demo, real)) {
         problem = L"Could not save the encrypted connection settings.";
         return false;
     }
-    bool leaving = client() && next.role != Role::Client;
     link = std::move(next);
+    remotes.selected = 0;
     if (!server())
         listener.stop();
-    if (leaving) {
-        haveCache = storage.loadCache(real,profiles);
-        mirror = {};
-    }
-    if (client())
-        haveCache = cacheDirty = false;
-    live = true;
+    live = syncActive = true;
     storage.unsaved = false;
-    syncActive = true;
+    reconcileProfiles();
+    tray.sync(traySummary());
     return true;
 }
 
 inline void App::requestRefresh(int id, const wstring &key, int group) {
-    if (pairingNow)
+    if (pairingNow || !client())
         return;
-    if (!linked || !client()) {
-        nextSync = 0;
+    auto &s = session();
+    if (!s.linked) {
+        s.nextSync = 0;
         toast(L"Waiting for the COSMOS server",true);
         return;
     }
-    if (sending || !requested.key.empty()) {
+    if (s.sending || !s.requested.key.empty()) {
         toast(L"A refresh request is already pending");
         return;
     }
-    requested = {mirror.label.id,id,key,group};
-    nextSync = 0;
+    s.requested = {s.mirror.label.id,id,key,group};
+    s.nextSync = 0;
     toast(L"Requesting a refresh…");
 }
 
@@ -104,32 +121,48 @@ inline sharing::Reply App::handleRequest(const sharing::Request &req) {
     return {Status::Ok,std::move(data)};
 }
 
-inline void App::acceptSnapshot(sharing::Snapshot data) {
-    bool same = lastSync && data.label.id == mirror.label.id;
+inline void App::acceptSnapshot(int id, sharing::Snapshot data) {
+    auto &s = sessions.at(id);
+    bool same = s.lastSync && data.label.id == s.mirror.label.id;
     if (same && tray.enabled)
         for (auto &h : data.fleet.hosts)
-            if (auto *old = mirror.fleet.get(h.id); old && old->address == h.address) {
+            if (auto *old = s.mirror.fleet.get(h.id); old && old->address == h.address) {
                 auto message = changes(*old,h,false,tray.includeUpdates);
                 if (message.empty())
                     message = changes(*old,h,true,tray.includeUpdates);
                 if (!message.empty())
-                    tray.balloon(L"COSMOS · " + data.label.name + L" · " + h.name, message);
+                    tray.balloon(L"COSMOS · " + remotes.items.at(id).name + L" · " + h.name, message);
             }
-    mirror = std::move(data);
-    lastSync = wallNow();
-    linked = true;
-    syncStatus = L"Connected";
-    if (page != Preferences && (!same || (reportId && !fleet().get(reportId)) ||
+    s.mirror = std::move(data);
+    s.lastSync = wallNow();
+    s.linked = true;
+    s.status = L"Connected";
+    if (id == remotes.selected && page != Preferences && (!same || (reportId && !fleet().get(reportId)) ||
         (groupId > 0 && !fleet().group(groupId)) || (securityGroup > 0 && !fleet().group(securityGroup)) ||
         (originGroup > 0 && !fleet().group(originGroup)))) {
-        go(Dashboard);
+        resetRemoteView();
     }
     tray.sync(traySummary());
     repaint();
 }
 
+inline const wchar_t *syncError(sharing::Status status) {
+    using sharing::Status;
+    switch (status) {
+    case Status::Denied: return L"Pairing expired or access revoked. Pair again.";
+    case Status::PinMismatch: return L"Server identity mismatch. Verify the pairing code.";
+    case Status::Protocol: return L"Invalid response. Check both COSMOS versions.";
+    case Status::Tls: return L"TLS connection failed.";
+    case Status::Busy: return L"Server busy. Retry the refresh shortly.";
+    case Status::Unavailable: return L"Server could not complete this request.";
+    default: return L"Server unreachable. Check the address and port.";
+    }
+}
+
 inline void App::updateSharing() {
     using namespace sharing;
+    auto ready = [](auto &f) { return f.wait_for(std::chrono::seconds(0)) == std::future_status::ready; };
+    std::erase_if(retired, ready);
     if (server()) {
         if (expires && now() >= expires) {
             expires = 0;
@@ -138,97 +171,118 @@ inline void App::updateSharing() {
         }
         listener.poll([this](const Request &req) { return handleRequest(req); });
     }
-    if (fetching.valid()) {
-        if (fetching.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-            return;
-        auto response = fetching.get();
-        bool pairingAttempt = pairingNow, requestedCheck = sending;
-        pairingNow = sending = false;
-        nextSync = !requested.key.empty() ? 0 : now() + (requestedCheck ? 1200 : 6000);
+    if (pairingReply.valid() && ready(pairingReply)) {
+        auto response = pairingReply.get();
+        pairingNow = false;
         Snapshot data;
         if (response.status == Status::Ok && !readSnapshot(response.data,data,wallNow()))
             response.status = Status::Protocol;
-        if (response.status == Status::Unchanged && !pairingAttempt && lastSync && !lastRevision.empty()) {
-            lastSync = wallNow();
-            linked = true;
-            syncStatus = L"Connected";
-            repaint();
-        } else if (response.status == Status::Ok) {
-            if (pairingAttempt) {
-                pairing.pin = response.pin;
-                if (!changeLink(std::move(pairing))) {
-                    pairing = {};
-                    return;
-                }
-                invitation.clear();
-                expires = lastSync = 0;
-                requested = {};
-                problem.clear();
-                go(Dashboard);
-                toast(L"Paired with the COSMOS server");
-            } else if (requestedCheck)
-                toast(L"Server queued the refresh");
-            lastRevision = revision(response.data);
-            acceptSnapshot(std::move(data));
+        if (response.status != Status::Ok) {
+            problem = syncError(response.status);
         } else {
-            auto why = response.status == Status::Denied ? L"Pairing expired or access revoked. Pair again."
-                     : response.status == Status::PinMismatch ? L"Server identity mismatch. Verify the pairing code."
-                     : response.status == Status::Protocol ? L"Invalid response. Check both COSMOS versions."
-                     : response.status == Status::Tls ? L"TLS connection failed."
-                     : response.status == Status::Busy ? L"Server busy. Retry the refresh shortly."
-                     : response.status == Status::Unavailable ? L"Server could not complete this request."
-                     : L"Server unreachable. Check the address and port.";
-            if (pairingAttempt) {
-                pairing = {};
-                if (overlay == SharingOptions)
-                    problem = why;
-                else
-                    toast(why,true);
-            } else if (requestedCheck &&
-                       (response.status == Status::Busy || response.status == Status::Unavailable)) {
-                toast(why,true);
+            // Commit the new pairing only after TLS, snapshot validation and
+            // encrypted storage all succeed. A failed edit keeps the old link.
+            pairing.pin = response.pin;
+            auto options = optionsForSave();
+            auto &next = options.remotes;
+            int id = pairingId ? pairingId : next.next++;
+            auto &entry = next.items[id];
+            entry.name = pairingName;
+            entry.link = std::move(pairing);
+            next.selected = id;
+            options.live = true;
+            if (!options.validRemotes() || !storage.save(options,demo,real)) {
+                problem = L"Could not save the encrypted connection settings.";
             } else {
-                linked = false;
-                syncStatus = why;
-                requested = {};
+                retireSession(id);
+                remotes = std::move(next);
+                live = syncActive = true;
+                storage.unsaved = false;
+                reconcileProfiles();
+                session().lastRevision = revision(response.data);
+                session().nextSync = now() + 6000;
+                go(Dashboard);
+                acceptSnapshot(id, std::move(data));
+                toast(L"Connected to " + remote().name);
+            }
+        }
+        pairing = {};
+        repaint();
+    }
+    for (auto &[id, s] : sessions) {
+        if (!remoteMonitored(id))
+            continue;
+        const bool visible = id == remotes.selected;
+        if (s.fetching.valid()) {
+            if (!ready(s.fetching))
+                continue;
+            auto response = s.fetching.get();
+            bool checking = s.sending;
+            s.sending = false;
+            s.nextSync = !s.requested.key.empty() ? 0 : now() + (checking ? 1200 : 6000);
+            Snapshot data;
+            if (response.status == Status::Ok && !readSnapshot(response.data,data,wallNow()))
+                response.status = Status::Protocol;
+            if (response.status == Status::Unchanged && s.lastSync && !s.lastRevision.empty()) {
+                s.lastSync = wallNow();
+                s.linked = true;
+                s.status = L"Connected";
+            } else if (response.status == Status::Ok) {
+                if (checking && visible)
+                    toast(L"Server queued the refresh");
+                s.lastRevision = revision(response.data);
+                acceptSnapshot(id, std::move(data));
+            } else if (checking && (response.status == Status::Busy || response.status == Status::Unavailable)) {
+                if (visible)
+                    toast(syncError(response.status),true);
+            } else {
+                s.linked = false;
+                s.status = syncError(response.status);
+                s.requested = {};
                 if (response.status == Status::Denied || response.status == Status::PinMismatch) {
-                    lastSync = 0;
-                    mirror = {};
+                    s.lastSync = 0;
+                    s.mirror = {};
+                    s.lastRevision.clear();
                     tray.sync(traySummary());
-                    if (page != Preferences)
-                        go(Dashboard);
-                    nextSync = now() + 60000;
+                    if (visible)
+                        resetRemoteView();
+                    s.nextSync = now() + 60000;
                 }
             }
             repaint();
         }
-    }
-    if (client() && now() >= nextSync) {
-        sending = !requested.key.empty();
-        if (lastSync && !sending)
-            requested.previous = lastRevision;
-        fetching = std::async(std::launch::async, fetch, link, wstring{}, std::move(requested));
-        requested = {};
+        if (now() >= s.nextSync) {
+            s.sending = !s.requested.key.empty();
+            if (s.lastSync && !s.sending)
+                s.requested.previous = s.lastRevision;
+            s.fetching = std::async(std::launch::async, fetch, remotes.items.at(id).link, wstring{}, std::move(s.requested));
+            s.requested = {};
+        }
     }
 }
 
-inline void App::beginSharing() {
-    selectedRole = link.role;
+inline void App::beginSharing(bool addRemote) {
+    if (pairingNow)
+        return;
+    if (server() && addRemote) {
+        toast(L"Stop sharing in Settings before connecting to another server.",true);
+        return;
+    }
+    pairingId = addRemote ? 0 : remotes.selected;
+    const auto &config = pairingId ? remote().link : link;
+    selectedRole = addRemote ? sharing::Role::Client : config.role;
     setOverlay(SharingOptions);
-    setInput(1, link.name);
-    setInput(2, link.address);
-    setInput(4, to_wstring(link.port));
+    setInput(1, config.name);
+    setInput(2, config.address);
+    setInput(3, pairingId ? remote().name : L"");
+    setInput(4, to_wstring(config.port));
     clearPasswords();
     deviceIndex = 0;
 }
 inline void App::saveSharing() {
     using namespace sharing;
-    if (capture || pairingNow)
+    if (capture || storage.blocked || storage.file.empty() || pairingNow)
         return;
-    if (fetching.valid()) {
-        problem = L"Finishing a sync. Try again in a moment.";
-        return;
-    }
     Config next;
     next.role = selectedRole;
     if (selectedRole != Role::Standalone) {
@@ -242,6 +296,26 @@ inline void App::saveSharing() {
         next.address = trim(inputs[2].value);
     }
     if (selectedRole == Role::Client) {
+        if (!live && (!remotes.items.empty() || profiles.current.background ||
+            std::any_of(profiles.others.begin(), profiles.others.end(), [](const auto &p) { return p.label.background; }))) {
+            problem = L"Turn off Demo in Settings before connecting saved profiles.";
+            return;
+        }
+        if (server()) {
+            problem = L"Stop sharing before connecting to another server.";
+            return;
+        }
+        if (!pairingId && (remotes.items.size() >= profile::Remotes::limit || remotes.next >= profile::maxId)) {
+            problem = L"Sync profile limit reached.";
+            return;
+        }
+        pairingName = trim(inputs[3].value);
+        if (pairingName.empty())
+            pairingName = next.address.substr(0,32);
+        if (!remotes.available(profiles,pairingName,pairingId)) {
+            problem = L"Choose a unique profile name of 1–32 characters.";
+            return;
+        }
         next.name = trim(inputs[1].value);
         auto code = lower(trim(inputs[10].value));
         std::erase_if(code, [](wchar_t c) { return c == L'-' || c == L' '; });
@@ -249,14 +323,14 @@ inline void App::saveSharing() {
             problem = L"Enter a hostname or IPv4 address and a device name up to 32 characters.";
             return;
         }
-        if (client() && code.empty()) {
-            if (next.name != link.name) {
+        if (pairingId && code.empty()) {
+            const auto &saved = remotes.items.at(pairingId).link;
+            if (next.name != saved.name) {
                 problem = L"Use a new pairing code to change the device name.";
                 return;
             }
-            next.secret = link.secret;
-            next.pin = link.pin;
-            next.name = link.name;
+            next.secret = saved.secret;
+            next.pin = saved.pin;
         } else {
             if (!hexString(code,56) || (next.secret = randomHex(32)).empty()) {
                 problem = L"Enter the full one-time code shown on the server.";
@@ -264,12 +338,11 @@ inline void App::saveSharing() {
             }
             next.pin = code.substr(0,32);
         }
-        abandon();
         clearPasswords();
         pairingNow = true;
         pairing = std::move(next);
         problem.clear();
-        fetching = std::async(std::launch::async, fetch, pairing, code.empty() ? wstring{} : code.substr(32),
+        pairingReply = std::async(std::launch::async, fetch, pairing, code.empty() ? wstring{} : code.substr(32),
                               RefreshRequest{});
         return;
     }
@@ -296,14 +369,12 @@ inline void App::saveSharing() {
             listener.start(link);
         return;
     }
-    expires = lastSync = nextSync = 0;
+    expires = 0;
     invitation.clear();
     syncStatus.clear();
-    linked = false;
-    requested = {};
     go(Preferences);
     if (starting)
         beginSharing();
     else
-        toast(server() ? L"Server settings saved" : L"Standalone monitoring enabled");
+        toast(server() ? L"Server settings saved" : L"Local profile selected");
 }

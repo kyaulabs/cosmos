@@ -2,6 +2,7 @@
 #include <cairo.h>
 #include <pango/pangocairo.h>
 #include <memory>
+#include <optional>
 #include <cstring>
 #include <stdexcept>
 #include "../fonts.hpp"
@@ -53,10 +54,10 @@ inline void paintLogo(cairo_t *ctx, RegionF dest, bool symbol) {
     }
     cairo_restore(ctx);
 }
-inline Image trayIcon(int state, int size, TrayInk ink = TrayInk::Color) {
+inline Image trayIcon(int state, int size, std::optional<Color> tint = {}) {
     auto img = surface(cairo_image_surface_create(CAIRO_FORMAT_ARGB32, size, size));
     auto ctx = cairo_create(img.get());
-    if (ink == TrayInk::Color)
+    if (!tint)
         paintLogo(ctx, {0, 0, float(size), float(size)}, true);
     else {
         LogoPen pen{ctx};
@@ -64,8 +65,8 @@ inline Image trayIcon(int state, int size, TrayInk ink = TrayInk::Color) {
         cairo_save(ctx);
         cairo_scale(ctx, scale, scale);
         wordmark::traceBlackhole(pen);
-        double c = ink == TrayInk::White ? 1 : 0;
-        cairo_set_source_rgb(ctx, c, c, c);
+        Color c = *tint;
+        cairo_set_source_rgb(ctx, (c >> 16 & 255) / 255., (c >> 8 & 255) / 255., (c & 255) / 255.);
         cairo_fill(ctx);
         cairo_restore(ctx);
     }

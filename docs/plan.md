@@ -18,13 +18,13 @@ The prototype runs on Windows x64 and [Linux with KDE Plasma or GNOME on Wayland
 
 The executable owns its UI and scheduler. Windows supplies Direct2D and DirectWrite. Linux supplies Wayland, Cairo, Pango and D-Bus. Both builds use the local SSH client and agent. No web server, browser engine, bundled SSH implementation, application service or companion executable is required.
 
-Optional desktop sharing uses direct TLS through Windows Schannel or Linux OpenSSL. Pairing pins the server certificate and registers a separate device credential. Store connection settings in the encrypted local profile and exclude them from inventory exports. Only the server runs checks and saves observations. Clients can read the active profile and request predefined refreshes. They keep reports in memory and poll for changes every six seconds. See [pairing instructions](../prototypes/native/README.md#monitor-from-several-desktops).
+Optional desktop sharing uses direct TLS through Windows Schannel or Linux OpenSSL. Pairing pins the server certificate and registers a separate device credential. Store connection settings in the encrypted local profile and exclude them from inventory exports. Each sync profile follows one paired server and can request predefined refreshes. Only that server checks and saves its inventory. Clients poll selected and background connections every six seconds and keep reports in memory. Local profiles use their own SSH schedules. See [pairing instructions](../prototypes/native/README.md#monitor-from-several-desktops).
 
 ## 2. Design review
 
 ![Overview with planetary identities](../prototypes/native/preview/overview.png)
 
-Use the combined wordmark from `COSMOS.svg` on the navigation rail. Keep the color icon on the executable, taskbar and launcher. The tray defaults to color and can use `blackhole.svg` in white or black. The dark background, lavender selection and cyan details come from the logo. Mint, amber and red carry status, backed by text and symbols.
+Use the combined wordmark from `COSMOS.svg` on the navigation rail. Keep the color icon on the executable, taskbar and launcher. The tray defaults to color. The monochrome icon uses `blackhole.svg` in white or black on Windows and follows the desktop theme on Linux. The dark background, lavender selection and cyan details come from the logo. Mint, amber and red carry status, backed by text and symbols.
 
 The [default view](../prototypes/native/preview/overview.png) gives each server a planet for quick visual recognition. The [minimal variant](../prototypes/native/preview/minimal.png) uses a common server glyph and tighter rows. Settings lets reviewers mix the two choices. Native code draws the pixel-art scene in the lower sidebar.
 

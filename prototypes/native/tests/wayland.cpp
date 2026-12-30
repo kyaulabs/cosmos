@@ -490,6 +490,36 @@ printf '%s/agent.sock\n' "${0%/*}"
     assert(!unlink(path.c_str()) && !unlink(helper.c_str()));
 }
 
+static void checkTrayTheme(const std::string &dir) {
+    TrayTheme theme;
+    theme.config = dir;
+    theme.dataDirs = {dir};
+    auto globals = dir + "/kdeglobals", rc = dir + "/plasmarc";
+    auto styles = dir + "/plasma/desktoptheme", style = styles + "/Fixture";
+    assert(!g_mkdir_with_parents(style.c_str(), 0700));
+    std::ofstream(globals) << "[Nested][Group]\nKey[$e]=test\n"
+                              "[Colors:View]\nForegroundNormal=0,0,0\n"
+                              "[Colors:Window]\nForegroundNormal=144,144,171\n";
+    theme.refresh(1);
+    assert(theme.foreground() == 0x9090ab);
+    std::ofstream(rc) << "[Theme]\nname=Fixture\n";
+    auto colors = style + "/colors";
+    std::ofstream(colors) << "[Colors:Window]\nForegroundNormal=50, 61, 72\n";
+    theme.refresh(10001);
+    assert(theme.foreground() == 0x323d48 && theme.darkInk());
+    // Same brightness preference, different foreground. Editors often replace the file.
+    std::ofstream(colors + ".new") << "[Colors:Window]\nForegroundNormal=#334455\n";
+    assert(!rename((colors + ".new").c_str(), colors.c_str()));
+    theme.refresh(20001);
+    assert(theme.foreground() == 0x334455);
+    assert(!unlink(colors.c_str()) && !unlink(rc.c_str()) && !unlink(globals.c_str()));
+    std::ofstream(globals) << "[Colors:Window]\nForegroundNormal=1,999,3\n";
+    theme.refresh(30001);
+    assert(!theme.plasmaColor && !theme.darkInk());
+    assert(!unlink(globals.c_str()) && !rmdir(style.c_str()) && !rmdir(styles.c_str()));
+    assert(!rmdir((dir + "/plasma").c_str()));
+}
+
 static void checkBus() {
     // dbus-run-session supplies a private bus. Never contact a desktop notification service.
     sd_bus *watch = nullptr;
@@ -508,6 +538,20 @@ static void checkBus() {
                                          SD_BUS_VTABLE_END};
     assert(sd_bus_add_object_vtable(watch, nullptr, "/StatusNotifierWatcher", Tray::watcher, mock,
                                     nullptr) >= 0);
+    assert(sd_bus_request_name(watch, TrayTheme::portal, 0) >= 0);
+    static const sd_bus_vtable settings[] = {
+        SD_BUS_VTABLE_START(0),
+        SD_BUS_METHOD("ReadOne", "ss", "v", [](sd_bus_message *m, void *, sd_bus_error *) {
+            const char *group = nullptr;
+            const char *key = nullptr;
+            assert(sd_bus_message_read(m, "ss", &group, &key) > 0);
+            assert(!strcmp(group, "org.freedesktop.appearance") && !strcmp(key, "color-scheme"));
+            return sd_bus_reply_method_return(m, "v", "u", 2u);
+        }, SD_BUS_VTABLE_UNPRIVILEGED),
+        SD_BUS_SIGNAL("SettingChanged", "ssv", 0),
+        SD_BUS_VTABLE_END};
+    assert(sd_bus_add_object_vtable(watch, nullptr, TrayTheme::path, TrayTheme::settings,
+                                   settings, nullptr) >= 0);
     setenv("XDG_CURRENT_DESKTOP", "KDE", 1);
     Tray plasma;
     plasma.sync(examples());
@@ -575,11 +619,21 @@ static void checkBus() {
     assert(color.starts_with(L"a(iiay) 5"));
     tray.monochrome = true;
     tray.sync(examples());
-    auto whiteIcon = pixmaps();
-    assert(whiteIcon != color);
+    for (int i = 0; i < 500 && !tray.theme.darkInk(); ++i)
+        drain();
+    assert(tray.theme.darkInk());
+    auto darkIcon = pixmaps();
+    assert(darkIcon != color);
+    assert(sd_bus_emit_signal(watch, TrayTheme::path, TrayTheme::settings, "SettingChanged",
+                              "ssv", "org.freedesktop.appearance", "color-scheme", "u", 1u) >= 0);
+    for (int i = 0; i < 500 && tray.theme.darkInk(); ++i)
+        drain();
+    assert(!tray.theme.darkInk() && tray.shownTint == tray.iconTint());
+    auto lightIcon = pixmaps();
+    assert(lightIcon != darkIcon);
     tray.blackIcon = true;
     tray.sync(examples());
-    assert(pixmaps() != whiteIcon);
+    assert(pixmaps() == lightIcon); // Legacy manual ink setting has no effect on Linux.
     tray.monochrome = false;
     tray.sync(examples());
     assert(pixmaps() == color);
@@ -698,6 +752,7 @@ int main() {
     checkServerEdits();
     char temp[] = "/tmp/cosmos-test-XXXXXX";
     assert(mkdtemp(temp));
+    checkTrayTheme(temp);
     wstring dir = wide(temp);
     checkWindowState(dir);
     auto placement = utf8(dir + L"/profile.cosmos.window");
@@ -918,10 +973,17 @@ esac
     for (int size : {16, 22, 32, 48, 64})
         for (auto ink : {TrayInk::Black, TrayInk::White})
             for (auto state : {Badge::Clear, Badge::Attention, Badge::Offline}) {
-                auto image = trayIcon(int(state), size, ink);
+                auto image = trayIcon(int(state), size, ink == TrayInk::Black ? 0u : 0xffffffu);
                 checkTrayInk(reinterpret_cast<unsigned *>(cairo_image_surface_get_data(image.get())),
                              size, ink, state);
             }
+    for (auto state : {Badge::Clear, Badge::Attention, Badge::Offline}) {
+        auto image = trayIcon(int(state), 32, 0x9090abu);
+        auto pixels = reinterpret_cast<unsigned *>(cairo_image_surface_get_data(image.get()));
+        assert(std::count(pixels, pixels + 32 * 16, 0xff9090abu) > 0);
+        if (state != Badge::Clear)
+            assert(pixels[24 * 32 + 24] == (state == Badge::Offline ? 0xffff334a : 0xffffce24));
+    }
     checkBus();
     puts("Wayland UI, private profile, child deadline, tray pixels, watcher and menu tests passed.");
 }

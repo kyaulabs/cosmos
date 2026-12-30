@@ -20,20 +20,21 @@ inline void App::sharingPanel() {
             invitation.clear();
             expires = 0;
             clearPasswords();
-            setInput(2,role == link.role ? link.address : L"");
-            setInput(4,to_wstring(role == link.role ? link.port : defaultPort));
+            const auto &config = pairingId && role == Role::Client ? remote().link : link;
+            setInput(2,role == config.role ? config.address : L"");
+            setInput(4,to_wstring(role == config.role ? config.port : defaultPort));
         },role == selectedRole ? 3 : 0);
     };
-    tab(Role::Standalone,0,L"Standalone",Pulse);
+    tab(Role::Standalone,0,L"Local",Pulse);
     tab(Role::Server,208,L"Server",::Server);
-    tab(Role::Client,416,L"Client",Padlock);
+    tab(Role::Client,416,L"Sync profile",Padlock);
     bool serve = selectedRole == Role::Server;
     if (selectedRole == Role::Standalone) {
         text(L"Monitor from this computer",a,y+149,w,36,20,white,600);
         text(L"Use your local profiles, SSH connection and schedules.",a,y+202,w,26,15,body);
         text(L"No COSMOS port is opened.",a,y+235,w,26,15,body);
         if (client())
-            text(L"Disconnecting clears the remote view and restores your local servers.",
+            text(L"Your paired profiles stay saved. Background sync continues if enabled.",
                  a,y+305,w,30,14,gold);
     } else {
         text(serve ? L"Listen on IPv4 address" : L"COSMOS server",a,y+130,w-155,26,14,body,600);
@@ -43,7 +44,7 @@ inline void App::sharingPanel() {
         if (serve) {
             bool ready = server() && listener.listening();
             if (!ready) {
-                text(L"Share the active profile",a,y+231,w,32,19,white,600);
+                text(L"Share the current local profile",a,y+231,w,32,19,white,600);
                 text(L"Paired clients can read all its reports and request refreshes.",a,y+276,w,25,14,body);
                 text(L"Only this computer can manage hosts or run SSH checks.",a,y+306,w,25,14,body);
                 text(L"Use a LAN or VPN address. 0.0.0.0 listens on every IPv4 interface.",
@@ -91,14 +92,20 @@ inline void App::sharingPanel() {
                     text(L"Select Pair device and enter the code on your other computer.",a,y+348,w,30,14,body);
             }
         } else {
-            text(L"This device’s name",a,y+222,w,25,14,body,600);
-            input(1,a,y+252,w,L"Desktop or laptop");
+            text(L"Profile name",a,y+222,290,25,14,body,600);
+            input(3,a,y+252,296,L"Use server name");
+            text(L"This device’s name",a+314,y+222,298,25,14,body,600);
+            input(1,a+314,y+252,w-314,L"Desktop or laptop");
             text(L"One-time pairing code",a,y+313,w,25,14,body,600);
-            input(10,a,y+345,w,client() ? L"Leave blank to reuse this pairing" : L"From Sync → Pair device on the server");
-            text(L"Your local inventory stays separate. Reports are held in memory.",a,y+392,w,26,14,muted);
+            input(10,a,y+345,w,pairingId ? L"Leave blank to reuse this pairing" : L"From Sync → Pair device on the server");
+            text(live ? L"Reports stay in memory. Manage the servers on the other desktop."
+                      : L"Connecting turns off Demo and selects this sync profile.",
+                 a,y+392,w,26,14,live ? muted : gold);
         }
     }
-    if (server() && !serve && problem.empty())
+    if (server() && selectedRole == Role::Client && problem.empty())
+        text(L"Stop sharing under Local before selecting a sync profile.",a,foot-36,w,24,14,gold);
+    else if (server() && !serve && problem.empty())
         text(L"Leaving Server disconnects all devices. They will need to pair again.",a,foot-36,w,24,14,gold);
     else if (!problem.empty())
         text(problem,a,foot-36,w,24,14,pink,600);

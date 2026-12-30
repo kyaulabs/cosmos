@@ -91,20 +91,31 @@ inline void previews(App &app) {
     app.preview(L"preview/sync-server.png");
     app.selectedRole = sharing::Role::Client;
     app.setInput(1, L"Laptop");
+    app.setInput(3, L"Office");
     app.setInput(2, L"monitor.example");
     app.preview(L"preview/sync-client.png");
     app.go(Dashboard);
-    app.live = app.linked = true;
-    app.link.role = sharing::Role::Client;
-    app.link.address = L"monitor.example";
-    app.lastSync = wallNow();
-    app.mirror = {{1, L"Personal", false}, app.demo, app.prefs.seconds,
+    app.live = true;
+    app.remotes.selected = 1;
+    app.remotes.next = 3;
+    auto &office = app.remotes.items[1];
+    office.name = L"Office";
+    office.link.role = sharing::Role::Client;
+    office.link.address = L"monitor.example";
+    app.remotes.items[2] = {L"Home",true,office.link};
+    app.remotes.items[2].link.address = L"home.example";
+    app.session().linked = true;
+    app.session().lastSync = wallNow();
+    app.session().mirror = {{1, L"Personal", false}, app.demo, app.prefs.seconds,
                   app.prefs.updateHours, app.prefs.securityHours};
+    app.sessions[2].linked = true;
     app.preview(L"preview/sync-connected.png");
-    app.mirror = {};
-    app.link = {};
-    app.lastSync = 0;
-    app.live = app.linked = false;
+    app.setOverlay(Workspace);
+    app.preview(L"preview/sync-profiles.png");
+    app.close();
+    app.sessions.clear();
+    app.remotes = {};
+    app.live = false;
     app.selectedRole = sharing::Role::Standalone;
     for (int index : {1, 2, 4})
         app.setInput(index, L"");
@@ -117,14 +128,21 @@ inline void previews(App &app) {
 #endif
     app.preview(L"preview/tray.png");
     app.tray.monochrome = true;
+#ifndef _WIN32
+    app.tray.theme.plasmaColor = 0x9090ab;
+#endif
     app.trayImages = {};
     app.preview(L"preview/tray-white.png");
     app.tray.blackIcon = true;
+#ifndef _WIN32
+    app.tray.theme.plasmaColor = 0x24273a;
+#endif
     app.trayImages = {};
     app.preview(L"preview/tray-black.png");
     app.tray.monochrome = app.tray.blackIcon = false;
     app.trayImages = {};
 #ifndef _WIN32
+    app.tray.theme.plasmaColor.reset();
     app.tray.installed = false;
     app.preview(L"preview/gnome.png");
 #endif

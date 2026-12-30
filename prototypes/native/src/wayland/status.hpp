@@ -5,6 +5,7 @@
 #include <string_view>
 #include "card.hpp"
 #include "desktop.hpp"
+#include "tray_theme.hpp"
 
 // Plasma's StatusNotifierWatcher owns no application state. Re-register if the shell restarts.
 struct Tray : TrayStyle {
@@ -17,6 +18,11 @@ struct Tray : TrayStyle {
     // Give the watcher time to answer before falling back to a visible window.
     Tick registerUntil = 0;
     Badge shown = Badge::Clear;
+    TrayTheme theme;
+    std::optional<Color> shownTint;
+    std::optional<Color> iconTint() const {
+        return monochrome ? std::optional<Color>(theme.foreground()) : std::nullopt;
+    }
     std::string tooltip, activationToken;
     std::optional<TraySummary> previous;
     static bool isPlasma() {
@@ -30,10 +36,10 @@ struct Tray : TrayStyle {
     std::function<void(int)> action;
     std::function<void()> toggle;
     ~Tray() { sd_bus_flush_close_unref(bus); }
-    static int pixmaps(sd_bus_message *m, Badge state, TrayInk ink) {
+    static int pixmaps(sd_bus_message *m, Badge state, std::optional<Color> tint) {
         sd_bus_message_open_container(m, 'a', "(iiay)");
         for (int size : {16, 22, 32, 48, 64}) {
-            auto icon = trayIcon(int(state), size, ink);
+            auto icon = trayIcon(int(state), size, tint);
             auto pixels = reinterpret_cast<uint32_t *>(cairo_image_surface_get_data(icon.get()));
             vector<uint32_t> argb(size * size);
             for (int i = 0; i < size * size; ++i)
@@ -50,7 +56,7 @@ struct Tray : TrayStyle {
         auto &t = *static_cast<Tray *>(p);
         std::string_view k(key);
         if (k == "IconPixmap")
-            return pixmaps(m, t.shown, t.iconInk());
+            return pixmaps(m, t.shown, t.iconTint());
         if (k == "ToolTip") {
             // An empty title makes Plasma discard the entire tooltip. A zero-width
             // space leaves the card's wordmark as the only visible title.
@@ -308,6 +314,7 @@ struct Tray : TrayStyle {
             bus = sd_bus_close_unref(bus);
             return true;
         }
+        theme.start(bus, isPlasma());
         subscribe();
         return true;
     }
@@ -315,13 +322,19 @@ struct Tray : TrayStyle {
         sync(TraySummary(f, includeUpdates), force);
         syncMenu(f.canRefresh(), force);
     }
+    bool syncIcon(Badge badge, bool force = false) {
+        if (monochrome && !shownTint)
+            theme.refresh(now());
+        if (!force && shown == badge && shownTint == iconTint())
+            return false;
+        shown = badge;
+        shownTint = iconTint();
+        if (bus)
+            sd_bus_emit_signal(bus, path, item, "NewIcon", "");
+        return true;
+    }
     void sync(const TraySummary &summary, bool force = false) {
-        if (force || shown != summary.badge || shownInk != iconInk()) {
-            shown = summary.badge;
-            shownInk = iconInk();
-            if (bus)
-                sd_bus_emit_signal(bus, path, item, "NewIcon", "");
-        }
+        syncIcon(summary.badge, force);
         if (force || previous != summary) {
             previous = summary;
             tooltip.clear();
@@ -349,9 +362,9 @@ struct Tray : TrayStyle {
             }
         }
     }
-    void process() {
+    bool process() {
         if (!bus)
-            return;
+            return false;
         int result;
         while ((result = sd_bus_process(bus, nullptr)) > 0) {
         }
@@ -359,6 +372,11 @@ struct Tray : TrayStyle {
             bus = sd_bus_close_unref(bus);
             installed = false;
         }
+        // Handle live palette updates here so the window invalidates its
+        // cached preview even if a monitoring refresh falls on the same tick.
+        if (monochrome)
+            theme.refresh(now());
+        return syncIcon(shown);
     }
     bool balloon(const wstring &title, const wstring &text) {
         if (!bus)

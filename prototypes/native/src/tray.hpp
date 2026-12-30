@@ -147,18 +147,33 @@ struct Tray : TrayStyle {
         return SUCCEEDED(target->EndDraw()) &&
                SUCCEEDED(bitmap->CopyPixels(nullptr, size * 4, size * size * 4, reinterpret_cast<BYTE *>(pixels)));
     }
+    // Load the native icon frame directly. Windows can fail to load both a
+    // sized icon and the shared copy with ERROR_NOT_ENOUGH_MEMORY even when
+    // the embedded frame is available. The caller owns the returned HICON.
+    static HICON embeddedIcon(int size) {
+        auto module = GetModuleHandleW(nullptr);
+        auto bits = [module](HRSRC resource) -> BYTE * {
+            auto data = resource ? LoadResource(module, resource) : nullptr;
+            return data ? static_cast<BYTE *>(LockResource(data)) : nullptr;
+        };
+        auto group = bits(FindResourceW(module, MAKEINTRESOURCEW(1), RT_GROUP_ICON));
+        if (!group)
+            return nullptr;
+        int id = LookupIconIdFromDirectoryEx(group, TRUE, size, size, LR_DEFAULTCOLOR);
+        auto frame = id ? FindResourceW(module, MAKEINTRESOURCEW(id), RT_ICON) : nullptr;
+        auto pixels = bits(frame);
+        if (!pixels)
+            return nullptr;
+        return CreateIconFromResourceEx(pixels, SizeofResource(module, frame), TRUE,
+                                        0x00030000, size, size, LR_DEFAULTCOLOR);
+    }
     // Composite an antialiased disc and dark separation ring into the actual
     // 32-bit icon at the taskbar's small-icon resolution.
     static HICON makeIcon(Badge badge, int size, TrayInk ink = TrayInk::Color) {
-        auto base = HICON(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, size, size,
-                                     LR_DEFAULTCOLOR));
-        // If the sized load fails, copy from the shared application icon. Only
-        // the private copy is owned and destroyed by the tray.
-        if (!base) {
-            auto shared = LoadIconW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1));
-            if (shared)
-                base = HICON(CopyImage(shared, IMAGE_ICON, size, size, LR_COPYFROMRESOURCE));
-        }
+        auto base = embeddedIcon(size);
+        if (!base)
+            base = HICON(LoadImageW(GetModuleHandleW(nullptr), MAKEINTRESOURCEW(1), IMAGE_ICON, size, size,
+                                    LR_DEFAULTCOLOR));
         if (!base || (badge == Badge::Clear && ink == TrayInk::Color))
             return base;
         BITMAPINFO info = {};
