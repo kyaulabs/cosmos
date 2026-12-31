@@ -183,7 +183,7 @@ struct Package {
 };
 enum class State { Pending, Online, Offline, Access, Error };
 // A derived group never consumes one of the eight user group slots.
-constexpr int wireguardGroup = -1;
+constexpr int wireguardGroup = -1, localGroup = 1;
 constexpr Color wireguardColor = 0xbaa2ff, unreachableAddress = 0x787c89;
 struct SshEvent {
     wstring time, kind, address;
@@ -230,7 +230,7 @@ struct Protection {
     int unknown() const { return int(std::count(values.begin(), values.end(), -1)); }
 };
 struct SecurityPolicy {
-    wstring endpoint, service;
+    wstring endpoint, service, dot;
     bool boot = false, disk = false, noexec = false, complain = false, protect = false, strictDns = false;
     std::map<wstring, wstring> exceptions;
     std::map<wstring, bool> required;
@@ -361,6 +361,9 @@ struct Host {
         return group == wireguardGroup ? !wireguard.empty() : groups.contains(group);
     }
     bool online() const { return state == State::Online && !paused; }
+    bool canCheckDot() const {
+        return !groups.contains(localGroup) && std::find(watch.begin(), watch.end(), L"unbound") != watch.end();
+    }
     bool onWireguard() const { return online() && viaWireguard && !wireguard.empty(); }
     Color addressTint(bool tunnel) const {
         if (paused || (tunnel && wireguard.empty()))
@@ -410,7 +413,7 @@ struct Host {
 };
 struct Fleet {
     vector<Group> groups = {
-        {1, L"Local", 0}, {2, L"Remote", 1}, {3, L"Virtual machines", 2}, {4, L"Bare metal", 3}};
+        {localGroup, L"Local", 0}, {2, L"Remote", 1}, {3, L"Virtual machines", 2}, {4, L"Bare metal", 3}};
     vector<Host> hosts;
     int nextHost = 1, nextGroup = 5;
     bool canRefresh() const {
@@ -539,15 +542,10 @@ inline wstring ipKey(const wstring &s) {
 }
 
 // Only a DNS origin, with an optional port. No credentials, paths, options or shell syntax.
-inline bool httpsOrigin(const wstring &url, wstring &name, wstring &port) {
-    if (!url.starts_with(L"https://") || url.size() > 268)
-        return false;
-    auto rest = url.substr(8);
-    if (rest.ends_with(L"/"))
-        rest.pop_back();
+inline bool tlsHost(const wstring &rest, wstring &name, wstring &port, const wchar_t *defaultPort = L"853") {
     auto sep = rest.find(L':');
     name = rest.substr(0, sep);
-    port = sep == wstring::npos ? L"443" : rest.substr(sep + 1);
+    port = sep == wstring::npos ? defaultPort : rest.substr(sep + 1);
     if (name.empty() || name.size() > 253 || name.starts_with(L".") || name.ends_with(L".") ||
         name.find(L"..") != wstring::npos || !token(name, L".-") ||
         name.find_first_not_of(L"0123456789.") == wstring::npos ||
@@ -558,6 +556,14 @@ inline bool httpsOrigin(const wstring &url, wstring &name, wstring &port) {
         if (part.size() > 63 || part.front() == L'-' || part.back() == L'-')
             return false;
     return true;
+}
+inline bool httpsOrigin(const wstring &url, wstring &name, wstring &port) {
+    if (!url.starts_with(L"https://") || url.size() > 268)
+        return false;
+    auto rest = url.substr(8);
+    if (rest.ends_with(L"/"))
+        rest.pop_back();
+    return tlsHost(rest, name, port, L"443");
 }
 inline wstring validate(Host &h, const Fleet &f) {
     if (h.name.empty() || h.name.size() > 40)
@@ -697,6 +703,11 @@ inline void mockCheck(Host &h, int count = 0, const wstring &issue = L"") {
         h.evidence.facts[L"origin"] = h.policy.endpoint;
         h.evidence.facts[L"tls"] = L"X25519MLKEM768";
         h.evidence.facts[L"tlsOffer"] = L"X25519MLKEM768";
+    }
+    if (h.canCheckDot() && !h.policy.dot.empty()) {
+        h.evidence.facts[L"dotOrigin"] = h.policy.dot;
+        h.evidence.facts[L"dot"] = L"X25519MLKEM768";
+        h.evidence.facts[L"dotOffer"] = L"X25519MLKEM768";
     }
     h.evidence.items.clear();
     h.evidence.aideFiles.clear();

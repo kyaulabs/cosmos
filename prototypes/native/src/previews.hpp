@@ -54,6 +54,22 @@ inline void previews(App &app) {
     app.showReport(3);
     app.preview(L"preview/security-report.png");
     app.preview(L"preview/security-compact.png", 1130, 720);
+    {
+        auto &host = *app.demo.get(3);
+        auto original = host;
+        host.watch.push_back(L"unbound");
+        host.policy.dot = L"ns1.example.com";
+        host.evidence.facts[L"dotOrigin"] = host.policy.dot;
+        host.evidence.facts[L"dot"] = host.evidence.facts[L"dotOffer"] = L"X25519MLKEM768";
+        app.preview(L"preview/unbound.png");
+        app.openTab(1);
+        app.preview(L"preview/unbound-exchange.png");
+        app.preview(L"preview/unbound-compact.png", 1130, 720);
+        app.customize();
+        app.preview(L"preview/unbound-settings.png", 1130, 720);
+        app.close();
+        host = std::move(original);
+    }
     app.openTab(1);
     app.preview(L"preview/exchange.png");
     app.openTab(2);

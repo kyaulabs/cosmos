@@ -150,7 +150,11 @@ struct Options {
 // Version 4 adds a separate extended security interval. Version 5 stores named server sets and exceptions.
 // Version 6 adds local report settings. Exports continue to use the inventory-only format.
 // Version 7 stores one server or client. Version 8 separates saved clients from the server.
+// Version 9 prefixes a version 6-8 layout with an extra hostname in each policy.
 // Use the oldest compatible format so the default cadence works with earlier profiles.
+inline bool hasDot(const Fleet &fleet) {
+    return std::any_of(fleet.hosts.begin(), fleet.hosts.end(), [](auto &h) { return !h.policy.dot.empty(); });
+}
 // Only explicitly listed configuration fields cross the persistence boundary.
 // Portable inventories use UTF-8. Local profiles retain the native wchar_t representation.
 inline std::string encodeText(const wstring &text) {
@@ -186,7 +190,7 @@ struct Writer {
         auto p = reinterpret_cast<const uint8_t *>(s.data());
         bytes.insert(bytes.end(), p, p + s.size() * sizeof(wchar_t));
     }
-    void fleet(const Fleet &f, bool routes, bool custom, bool local = false, bool policies = false) {
+    void fleet(const Fleet &f, bool routes, bool custom, bool local = false, bool policies = false, bool dot = false) {
         number(f.nextGroup);
         number(f.nextHost);
         number(uint32_t(f.groups.size()));
@@ -220,6 +224,8 @@ struct Writer {
             if (policies) {
                 auto &p = h.policy;
                 string(p.endpoint);
+                if (dot)
+                    string(p.dot);
                 string(p.service);
                 for (bool v : {p.boot, p.disk, p.noexec, p.complain, p.protect, p.strictDns})
                     number(v);
@@ -272,13 +278,18 @@ struct Writer {
         bool remote = !o.remotes.items.empty();
         bool linked = remote || o.link.role != sharing::Role::Standalone;
         bool report = linked || policies(real) || policies(demo);
-        for (auto &other : sets.others)
+        bool dot = hasDot(real) || hasDot(demo);
+        for (auto &other : sets.others) {
             report |= policies(other.servers);
+            dot |= hasDot(other.servers);
+        }
         bool multi = report || sets.next != 2 || sets.current.name != L"Default" || sets.current.background ||
                      exceptions(demo) || exceptions(real);
         bool extended = multi || o.prefs.securityHours != Prefs{}.securityHours;
         bool custom = extended || o.prefs.updateHours != Prefs{}.updateHours || hasHelper(demo) || hasHelper(real);
         bool routes = custom || hasRoute(demo) || hasRoute(real);
+        if (dot)
+            number(9);
         number(remote ? 8 : linked ? 7 : report ? 6 : multi ? 5 : extended ? 4 : custom ? 3 : routes ? 2 : 1);
         string(o.prefs.root);
         number(o.prefs.fish);
@@ -292,8 +303,8 @@ struct Writer {
         number(o.plain);
         number(o.alerts);
         number(o.updates);
-        fleet(demo, routes, custom, multi, report);
-        fleet(real, routes, custom, multi, report);
+        fleet(demo, routes, custom, multi, report, dot);
+        fleet(real, routes, custom, multi, report, dot);
         if (multi) {
             auto label = [&](const Profiles::Label &l) {
                 number(l.id);
@@ -305,7 +316,7 @@ struct Writer {
             number(uint32_t(sets.others.size()));
             for (auto &other : sets.others) {
                 label(other.label);
-                fleet(other.servers, true, true, true, report);
+                fleet(other.servers, true, true, true, report, dot);
             }
         }
         if (linked)
@@ -369,7 +380,7 @@ struct Reader {
             throw Invalid{};
         return s;
     }
-    Fleet fleet(int version) {
+    Fleet fleet(int version, bool dot = false) {
         Fleet f;
         f.groups.clear();
         f.nextGroup = number(maxId, 1);
@@ -407,9 +418,12 @@ struct Reader {
             if (version >= 6) {
                 auto &p = h.policy;
                 p.endpoint = string(268);
+                if (dot)
+                    p.dot = string(259);
                 p.service = string(80);
                 wstring name, port;
                 if ((!p.endpoint.empty() && !httpsOrigin(p.endpoint, name, port)) ||
+                    (!p.dot.empty() && (!h.canCheckDot() || !tlsHost(p.dot, name, port))) ||
                     (!p.service.empty() && !token(p.service, L"._-@")))
                     throw Invalid{};
                 for (auto v : {&p.boot, &p.disk, &p.noexec, &p.complain, &p.protect, &p.strictDns})
@@ -451,7 +465,10 @@ struct Reader {
     }
     bool decode(Options &options, Fleet &demo, Fleet &real) {
         try {
-            int version = number(8, 1);
+            int version = number(9, 1);
+            bool dot = version == 9;
+            if (dot)
+                version = number(8, 6);
             Options o;
             o.prefs.root = string(32767);
 #ifndef _WIN32
@@ -482,7 +499,7 @@ struct Reader {
             o.plain = flag();
             o.alerts = flag();
             o.updates = flag();
-            Fleet samples = fleet(version), servers = fleet(version);
+            Fleet samples = fleet(version, dot), servers = fleet(version, dot);
             if (version >= 5) {
                 auto &sets = o.profiles;
                 sets.next = number(maxId, 2);
@@ -493,7 +510,7 @@ struct Reader {
                     Profiles::Label label{number(sets.next - 1, 1), string(32), flag()};
                     if (sets.label(label.id) || !sets.available(label.name))
                         throw Invalid{};
-                    sets.others.push_back({std::move(label), fleet(version)});
+                    sets.others.push_back({std::move(label), fleet(version, dot)});
                 }
             }
             if (version == 7) {

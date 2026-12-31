@@ -5,16 +5,24 @@ inline void App::applyPolicy() {
         return;
     auto &p = editingPolicy;
     p.endpoint = trim(inputs[9].value);
+    p.dot = h->canCheckDot() ? lower(trim(inputs[2].value)) : L"";
     wstring name, port;
     if (!p.endpoint.empty() && !httpsOrigin(p.endpoint, name, port)) {
         problem = L"Use https://hostname with an optional port. Omit paths and credentials.";
         return;
     }
+    if (!p.dot.empty() && !tlsHost(p.dot, name, port)) {
+        problem = L"Enter an Unbound hostname with an optional port, such as ns1.example:853.";
+        return;
+    }
     auto &old = h->policy;
-    bool renew = old.endpoint != p.endpoint || old.service != p.service ||
+    bool renew = old.endpoint != p.endpoint || old.dot != p.dot || old.service != p.service ||
                  old.boot != p.boot || old.disk != p.disk;
     if (old.endpoint != p.endpoint)
         for (auto key : {L"origin", L"tls", L"tlsOffer"})
+            h->evidence.facts.erase(key);
+    if (old.dot != p.dot)
+        for (auto key : {L"dotOrigin", L"dot", L"dotOffer"})
             h->evidence.facts.erase(key);
     if (old.boot != p.boot)
         h->evidence.facts.erase(L"boot");
@@ -79,11 +87,12 @@ inline void App::reportOverlay() {
     auto heading = [&](const wstring &title) { text(title, a, 69, w, 40, 23, white, 600); };
     if (overlay == ReportScope) {
         heading(L"Report scope");
-        struct Rule { const wchar_t *title, *explanation; int type; };
+        struct Rule { const wchar_t *title, *explanation; int type; bool unboundOnly = false; };
         static constexpr Rule rules[] = {
             {L"SSH session", L"Observe the negotiated exchange", 1},
             {L"Client compatibility", L"COSMOS session only", 2},
             {L"HTTPS", L"Explicit origin only", 3},
+            {L"DNS over TLS", L"Unbound hostname only", 3, true},
             {L"Credential rotation", L"No secrets", 4},
             {L"Provisioning privileges", L"No grant inspection", 4},
             {L"Administrator privileges", L"No elevation", 4},
@@ -106,15 +115,18 @@ inline void App::reportOverlay() {
         for (int i = 0; i < 5; ++i)
             action(a + i * 98, 121, 93, types[i], None, [this, i] { scopeFilter = i; detailScroll = 0; },
                    scopeFilter == i ? 3 : 0, 33);
+        auto visible = [&](const Rule &rule) {
+            return (!scopeFilter || rule.type == scopeFilter) && (!rule.unboundOnly || h.canCheckDot());
+        };
         int number = 0;
         for (auto &rule : rules)
-            number += !scopeFilter || rule.type == scopeFilter;
+            number += visible(rule);
         int capacity = int((H - 246) / 44);
         detailLimit = max(0, number - capacity);
         detailScroll = std::clamp(detailScroll, 0, detailLimit);
         int row = -detailScroll;
         for (auto &rule : rules) {
-            if (scopeFilter && scopeFilter != rule.type)
+            if (!visible(rule))
                 continue;
             if (row >= 0 && row < capacity) {
                 float y = 166.f + row * 44;
@@ -132,8 +144,16 @@ inline void App::reportOverlay() {
         heading(L"Customize checks");
         text(L"HTTPS endpoint", a, 117, w, 25, 14, white, 600);
         input(9, a, 149, w, L"https://service.example");
-        text(L"Optional. Verify the TLS handshake from this server.", a, 195, w, 25, 13, muted);
-        float y = 235;
+        bool unbound = h.canCheckDot();
+        if (unbound) {
+            text(L"Unbound hostname", a, 198, w, 25, 14, white, 600);
+            text(L"DNS over TLS  ·  Port 853 by default", a + 170, 198, w - 170, 25, 13, muted, 400, End);
+            input(2, a, 230, w, L"ns1.example.com");
+        }
+        text(unbound ? L"Leave either field blank to skip that TLS check." :
+                       L"Optional. Verify the TLS handshake from this server.", a, unbound ? 275.f : 195.f, w, 25, 13, muted);
+        float y = unbound ? 305.f : 235.f;
+        float spacing = unbound && H < 780 ? 39.f : 47.f;
         auto fieldRow = [&](wstring label, wstring value, Action save) {
             text(label, a, y, 222, 36, 14, body, 500);
             auto r = at(a + 226, y, w - 226, 36);
@@ -142,7 +162,7 @@ inline void App::reportOverlay() {
             text(value, a + 239, y, w - 276, 36, 14, white, 500);
             icon(Refresh, end - 20, y + 18, 15, purple);
             hit(r, save);
-            y += 47;
+            y += spacing;
         };
         auto toggle = [&](const wchar_t *title, bool SecurityPolicy::*flag, const wchar_t *yes, const wchar_t *no) {
             fieldRow(title, p.*flag ? yes : no, [this, flag] { editingPolicy.*flag = !(editingPolicy.*flag); });
@@ -152,7 +172,7 @@ inline void App::reportOverlay() {
             fill(at(end - 47, y + 6, 44, 24), p.*flag ? purple : 0x393e53, 12);
             circle(end - (p.*flag ? 15 : 35), y + 18, 8, p.*flag ? 0x241b45 : white);
             hit(at(a, y, w, 36), [this, flag] { editingPolicy.*flag = !(editingPolicy.*flag); });
-            y += 47;
+            y += spacing;
         };
         option(L"Secure Boot", &SecurityPolicy::boot);
         option(L"Root volume encryption", &SecurityPolicy::disk);
@@ -364,7 +384,7 @@ inline void App::reportOverlay() {
                        }
                        persist();
                    }, 1);
-    } else if (r->key == L"ssh" || r->key == L"tls") {
+    } else if (r->key == L"ssh" || r->key == L"tls" || r->key == L"dot") {
         action(a, H - 66, 230, L"Exchange evidence", Padlock, [this] { openTab(1); }, 3);
         if (!client())
             action(end - 162, H - 66, 162, L"Customize", Filter, [this] { customize(); });
