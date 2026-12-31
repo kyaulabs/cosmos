@@ -10,7 +10,7 @@ struct Finding {
     Icon symbol;
     int original = -1, item = -1;
     bool policy = false, failed = false;
-    bool hostCheck() const { return item < 0 && key != L"ssh" && key != L"tls"; }
+    bool hostCheck() const { return item < 0 && key != L"ssh" && key != L"tls" && key != L"dot"; }
     Color tint() const { return failed ? pink : colors[status]; }
 };
 struct Assessment {
@@ -122,6 +122,19 @@ inline Finding aideFinding(const Host &h) {
             status, h.securityAttempt, Shield, -1, -1, false, scan.failed};
 }
 
+struct Exchange {
+    const wchar_t *key, *label, *title, *offer, *origin;
+    wstring SecurityPolicy::*target;
+    Icon icon;
+    bool enabled(const Host &h) const {
+        return !target || (!(h.policy.*target).empty() && (target != &SecurityPolicy::dot || h.canCheckDot()));
+    }
+};
+inline constexpr Exchange exchanges[] = {
+    {L"ssh", L"SSH", L"SSH key exchange", L"offer", nullptr, nullptr, Terminal},
+    {L"tls", L"HTTPS", L"HTTPS key exchange", L"tlsOffer", L"origin", &SecurityPolicy::endpoint, Globe},
+    {L"dot", L"DNS", L"DNS over TLS key exchange", L"dotOffer", L"dotOrigin", &SecurityPolicy::dot, Network}};
+
 inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
     Assessment a;
     auto &p = h.policy;
@@ -138,25 +151,28 @@ inline Assessment assess(const Host &h, const Prefs &prefs, Tick current) {
         ++a.totals[All];
         a.rows.push_back(std::move(r));
     };
-    for (bool tls : {false, true}) {
-        if (tls && p.endpoint.empty())
+    for (auto &exchange : exchanges) {
+        if (!exchange.enabled(h))
             continue;
-        auto key = tls ? L"tls" : L"ssh";
+        auto key = exchange.key;
+        bool tls = exchange.target != nullptr;
         auto alg = get(key);
-        bool known = !alg.empty() && (!tls || get(L"origin") == p.endpoint);
+        bool known = !alg.empty() && (!tls || get(exchange.origin) == p.*exchange.target);
         bool pass = monitor::hybrid(alg, tls);
         bool classical = tls ? alg == L"X25519" || alg == L"X448" || alg.starts_with(L"secp") ||
                                alg.starts_with(L"P-") || alg.starts_with(L"ffdhe") || alg == L"DH"
                              : alg.starts_with(L"curve25519-") || alg.starts_with(L"ecdh-sha2-") ||
                                alg.starts_with(L"diffie-hellman-");
         auto v = verdict(known && (pass || classical), pass);
-        add({key, tls ? L"HTTPS key exchange" : L"SSH key exchange",
+        add({key, exchange.title,
              known ? (pass ? L"Hybrid · " : classical ? L"Classical · " : L"Unknown · ") + alg : L"Awaiting a handshake",
              L"Prefer hybrid exchange. Allow classical fallback.",
-             tls ? p.endpoint : L"OpenSSH · monitoring session",
+             tls ? p.*exchange.target : L"OpenSSH · monitoring session",
+             exchange.target == &SecurityPolicy::dot ?
+                 L"OpenSSL checks the Unbound hostname and certificate from this server. This measures key exchange only. No DNS query is sent." :
              tls ? L"TLS is checked from this host. A proxy or load balancer may terminate the connection."
                  : L"Negotiation describes the session key exchange. Authentication is shown separately.",
-             v, tls ? h.securityAttempt : h.lastGood, tls ? Globe : Terminal});
+             v, tls ? h.securityAttempt : h.lastGood, exchange.icon});
     }
     static constexpr Icon icons[] = {Pulse, FolderIcon, Chip, Shield, Server, Clock, Database, Shield};
     static constexpr const wchar_t *expected[] = {L"No failed units", L"No pending files", L"Saved kernel expectations",

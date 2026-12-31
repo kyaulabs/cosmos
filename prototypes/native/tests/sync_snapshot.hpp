@@ -87,6 +87,15 @@ static void checkSyncSnapshot() {
     assert(last != std::string::npos && last != wire.find("lune.example"));
     changed[last] = 'x';
     reject(changed);
+    auto &resolver = source.hosts.front();
+    resolver.watch.push_back(L"unbound");
+    resolver.policy.dot = L"ns1.example";
+    resolver.evidence.facts[L"dotOrigin"] = resolver.policy.dot;
+    resolver.evidence.facts[L"dot"] = L"X25519MLKEM768";
+    auto dnsFrame = sharing::snapshot(source, label, prefs, server);
+    assert(sharing::readSnapshot(dnsFrame, result, client));
+    assert(result.fleet.hosts.front().policy == resolver.policy &&
+           result.fleet.hosts.front().evidence.facts == resolver.evidence.facts);
     assert(sharing::readSnapshot(sharing::snapshot({}, label, prefs, server), result, server + 5000));
     assert(result.fleet.hosts.empty());
     prefs.updateHours = 2;

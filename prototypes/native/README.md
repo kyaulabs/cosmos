@@ -135,9 +135,14 @@ Open [Security](preview/security.png) to compare servers. Filter by **Needs revi
 
 Select a group to filter the fleet. Click a server name in the report to switch servers. The back arrow returns to the filtered table. Search checks by name, evidence or expected value.
 
-The green atom appears when the latest routine SSH check and every configured HTTPS check negotiated a recognized hybrid key exchange. It stays hidden during checks and when evidence is stale, incomplete or classical. The [Post-Quantum tab](preview/exchange.png) separates client preferences, fallback and negotiation from authentication. COSMOS reads the [OpenSSH exchange](https://www.openssh.org/pq.html) from the monitoring connection and discards the diagnostic output.
+The green atom appears when SSH and every configured TLS endpoint negotiate a recognized hybrid key exchange. It stays hidden during checks and when evidence is stale, incomplete or classical. The [Post-Quantum tab](preview/exchange.png) separates client preferences, fallback and negotiation from authentication. COSMOS reads the [OpenSSH exchange](https://www.openssh.org/pq.html) from the monitoring connection and discards the diagnostic output.
 
-Use [Customize](preview/customize.png) to set a server's policy. HTTPS accepts a DNS origin such as `https://service.example:8443`. The monitored host uses [OpenSSL](https://docs.openssl.org/3.5/man1/openssl-s_client/) to verify the certificate and hostname without an HTTP request. Leave the field empty to skip HTTPS. Secure Boot and root device encryption are off by default.
+Use [Customize](preview/customize.png) to set a server's policy. Leave either endpoint blank to skip its check. Secure Boot and root device encryption are off by default.
+
+- **HTTPS endpoint** accepts an origin such as `https://service.example:8443`.
+- **Unbound hostname** appears on servers that watch `unbound` and are outside the built-in **Local** group. Enter a certificate hostname such as `ns1.example.com` for port 853 or `ns1.example.com:8853` for a custom port. Update paired COSMOS clients before enabling this check so they can read the new report format.
+
+During extended checks, the monitored server uses [OpenSSL](https://docs.openssl.org/3.5/man1/openssl-s_client/) to verify each certificate and hostname and record the negotiated group. The checks stop at the TLS handshake. They send no HTTP request or DNS query to the endpoint. **DNS policy** separately checks the server's own resolver settings.
 
 Choose required `/tmp` flags, a watched service for AppArmor and systemd isolation, and a DNS policy. Strict DNS checks per-link DNS over TLS. Accept a specific observed difference or undo it later. These settings and workload expectations stay in the local encrypted profile. Earlier versions cannot read profiles saved with the new settings.
 

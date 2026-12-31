@@ -11,6 +11,7 @@ struct Snapshot {
 };
 
 constexpr uint32_t snapshotFormat = 0x43534e01;
+constexpr uint32_t dotSnapshotFormat = snapshotFormat + 1;
 
 inline bool validSnapshot(const profile::Profiles::Label &label, int seconds, int updates, int security) {
     auto has = [](const auto &allowed, int value) {
@@ -27,7 +28,8 @@ inline vector<uint8_t> snapshot(const Fleet &fleet, const profile::Profiles::Lab
         return {};
     profile::Writer out;
     out.portable = true;
-    out.number(snapshotFormat);
+    bool dot = profile::hasDot(fleet);
+    out.number(dot ? dotSnapshotFormat : snapshotFormat);
     out.number(uint32_t(current / 1000000000));
     out.number(uint32_t(current % 1000000000));
     out.number(label.id);
@@ -36,7 +38,7 @@ inline vector<uint8_t> snapshot(const Fleet &fleet, const profile::Profiles::Lab
     out.number(prefs.seconds);
     out.number(prefs.updateHours);
     out.number(prefs.securityHours);
-    out.fleet(fleet, true, true, true, true);
+    out.fleet(fleet, true, true, true, true, dot);
     // Length-prefix the existing cache payload so clients can reuse its
     // validators and then restore transient UI state the disk cache omits.
     size_t offset = out.bytes.size();
@@ -61,8 +63,7 @@ inline bool readSnapshot(std::span<const uint8_t> bytes, Snapshot &out, Tick cur
         return false;
     profile::Reader in{bytes, true};
     try {
-        if (in.number(snapshotFormat) != snapshotFormat)
-            return false;
+        bool dot = in.number(dotSnapshotFormat, snapshotFormat) == dotSnapshotFormat;
         Tick server = Tick(in.number(999999)) * 1000000000;
         server += in.number(999999999);
         Snapshot next;
@@ -72,7 +73,7 @@ inline bool readSnapshot(std::span<const uint8_t> bytes, Snapshot &out, Tick cur
         next.securityHours = in.number(updateIntervals.back());
         if (!server || !validSnapshot(next.label, next.seconds, next.updateHours, next.securityHours))
             return false;
-        next.fleet = in.fleet(6);
+        next.fleet = in.fleet(6, dot);
         size_t size = in.number(profile::maxBytes, 1);
         if (size > in.bytes.size() ||
             !profile::restoreObservations(in.bytes.first(size), next.fleet, server, true))

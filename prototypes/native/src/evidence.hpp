@@ -9,10 +9,13 @@ inline bool hybrid(const wstring &name, bool tls = false) {
 }
 inline bool quantumBadge(const Host &h, const Prefs &p, Tick current) {
     auto &e = h.evidence;
+    auto verified = [&](const wstring &endpoint, const wchar_t *origin, const wchar_t *group) {
+        return endpoint.empty() || (e.get(origin) == endpoint && !p.securityDue(h.securityAttempt, current) &&
+                                    hybrid(e.get(group), true));
+    };
     return h.online() && !h.busy && h.checked && !p.servicesDue(h.lastGood, current) &&
-           hybrid(e.get(L"ssh")) && (h.policy.endpoint.empty() ||
-           (e.get(L"origin") == h.policy.endpoint && !p.securityDue(h.securityAttempt, current) &&
-            hybrid(e.get(L"tls"), true)));
+           hybrid(e.get(L"ssh")) && verified(h.policy.endpoint, L"origin", L"tls") &&
+           (!h.canCheckDot() || verified(h.policy.dot, L"dotOrigin", L"dot"));
 }
 inline void session(Evidence &e, const wstring &diagnostics) {
     for (auto k : {L"ssh", L"hostKey", L"userKey", L"offer", L"sshPolicy", L"fallback"})
@@ -300,7 +303,8 @@ case "$root" in /dev/*)
 esac
 )SH";
 
-inline wstring policyQuery(const SecurityPolicy &p, const wstring &only = {}) {
+inline wstring policyQuery(const Host &h, const wstring &only = {}) {
+    const auto &p = h.policy;
     auto wants = [&](const wchar_t *key) { return only.empty() || only == key; };
     wstring script, service;
     if (wants(L"tmp"))
@@ -334,23 +338,37 @@ inline wstring policyQuery(const SecurityPolicy &p, const wstring &only = {}) {
     if (script.empty())
         return {};
     script.insert(0, policyHeader);
-    wstring name, port;
-    if (!only.empty() || !httpsOrigin(p.endpoint, name, port))
+    if (!only.empty())
         return query(script, 10, service);
-    // Explicit origin only. Check the certificate and SNI on a new connection
-    // from the monitored host. No HTTP request or response body is needed.
+    // Pass only validated, explicit TLS destinations. No HTTP or DNS payload is sent.
+    wstring name, port, targets;
+    int seconds = 10;
+    auto target = [&](const wchar_t *key) {
+        targets += L" " + wstring(key) + L" " + name + L" " + port;
+        seconds += 7;
+    };
+    if (httpsOrigin(p.endpoint, name, port))
+        target(L"tls");
+    if (h.canCheckDot() && tlsHost(p.dot, name, port))
+        target(L"dot");
+    if (targets.empty())
+        return query(script, 10, service);
     script += LR"SH(
+shift
 groups=
 if openssl list -tls-groups -tls1_3 | grep -qw X25519MLKEM768; then
     groups='-groups X25519MLKEM768:X25519:P-256:P-384'
-    fact tlsOffer X25519MLKEM768
 fi
-if tls=$(timeout 6 openssl s_client -connect "$2:$3" -servername "$2" -verify_hostname "$2" -verify_return_error -brief $groups </dev/null 2>&1); then
-    printf '%s\n' "$tls" | awk '/^Negotiated TLS1.3 group: / {g=$4} /^(Peer|Server) Temp Key: /{if(!g)g=$4=="ECDH,"?$5:$4}
-        /^Verification: OK$/{ok=1} END{sub(/,$/,"",g); if(ok && g!="")print "COSMOS_FACT=tls=" g}'
-fi
+while [ "$#" -ge 3 ]; do
+    [ -z "$groups" ] || fact "$1Offer" X25519MLKEM768
+    if tls=$(timeout 6 openssl s_client -connect "$2:$3" -servername "$2" -verify_hostname "$2" -verify_return_error -brief $groups </dev/null 2>&1); then
+        printf '%s\n' "$tls" | awk -v key="$1" '/^Negotiated TLS1.3 group: / {g=$4} /^(Peer|Server) Temp Key: /{if(!g)g=$4=="ECDH,"?$5:$4}
+            /^Verification: OK$/{ok=1} END{sub(/,$/,"",g); if(ok && g!="")print "COSMOS_FACT=" key "=" g}'
+    fi
+    shift 3
+done
 )SH";
-    return query(script, 17, service + L" " + name + L" " + port);
+    return query(script, seconds, service + targets);
 }
 
 inline bool digits(const wstring &v) {
@@ -365,13 +383,15 @@ inline void readEvidence(Host &h, const vector<wstring> &lines, bool routine, bo
     }
     static constexpr const wchar_t *extendedKeys[] = {
         L"tmp", L"aa", L"unit", L"service", L"dns", L"links", L"aide", L"timer", L"aideRun", L"aideCounts",
-        L"aideDb", L"pools", L"kernel", L"runningKernel", L"rebootRequired", L"boot", L"disk", L"tls", L"tlsOffer"};
+        L"aideDb", L"pools", L"kernel", L"runningKernel", L"rebootRequired", L"boot", L"disk", L"tls", L"tlsOffer",
+        L"dot", L"dotOffer"};
     if (extended) {
         bool hadAide = e.facts.contains(L"aide");
         e.aideFiles.clear();
         for (auto k : extendedKeys)
             e.facts.erase(k);
         e.facts.erase(L"origin");
+        e.facts.erase(L"dotOrigin");
         e.facts.erase(L"aideResult"); // Pre-0.0.19 cache lacked the scan exit status.
         if (hadAide)
             e.facts[L"aide"] = L"unknown";
@@ -446,6 +466,8 @@ inline void readEvidence(Host &h, const vector<wstring> &lines, bool routine, bo
     }
     if (extended && !h.policy.endpoint.empty())
         e.facts[L"origin"] = h.policy.endpoint;
+    if (extended && h.canCheckDot() && !h.policy.dot.empty())
+        e.facts[L"dotOrigin"] = h.policy.dot;
     for (int i = 0; i < 2; ++i)
         if (partial[i])
             e.facts.erase(i ? L"vm" : L"docker");

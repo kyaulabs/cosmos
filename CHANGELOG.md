@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.0.28
+
+**Security** now shows DNS over TLS alongside SSH and HTTPS. Check whether your Unbound resolver negotiated a hybrid key exchange.
+
+- Choose **Customize** on a server that watches `unbound`. Enter the certificate hostname in **Unbound hostname**. COSMOS uses port 853 by default and accepts a custom port such as `ns1.example.com:8853`.
+- Open **Post-Quantum** to see the negotiated group. The monitored server verifies the certificate and hostname during the TLS handshake. The check sends no DNS query to the resolver.
+- The green atom requires a verified hybrid exchange for every configured endpoint. Leaving the hostname blank skips DNS. Servers in the built-in **Local** group are exempt.
+
+Exit COSMOS and back up `profile.cosmos` before upgrading. Update paired clients and the COSMOS server before entering an Unbound hostname. Older builds cannot read profiles or sync reports saved with this check enabled.
+
+### 0.0.28 commits
+
+- 🚀 **Security** — Check hybrid key exchange for Unbound DNS over TLS ([1cb0aa2](https://github.com/kyaulabs/cosmos/commit/1cb0aa224bb2caa9312ea4506de3c197ed35e40c)).
+
 ## 0.0.27
 
 Monitor local hosts and several paired COSMOS servers from one desktop. The selected profile and any profiles with **Background** enabled stay active.
